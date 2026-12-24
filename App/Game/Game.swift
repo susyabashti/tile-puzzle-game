@@ -248,7 +248,7 @@ final class Game {
             goal = 1
             pace = dt * 0.06
             // the ramp only goes once nobody is on it
-            if site.isTopLayer, crew.isDown || time - since > 7 { site.finish() }
+            if site.isTopLayer, crew.isDown || time - since > 9 { site.finish() }
             if runsItself, time - since > (site.isTopLayer ? 17 : 9) { darken(dt, then: (number + 1) % Journey.count) }
         }
         hour += min(max(goal - hour, -dt), pace)

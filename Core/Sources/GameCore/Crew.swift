@@ -617,7 +617,7 @@ public final class Crew {
         case .back:
             let onRamp = w.at.y > ground + 0.05
             if isGathered, !onRamp { return go(w, .home, wayHome(w)) }
-            if walk(w, isGathered ? 3 : (onRamp ? 1.9 : 2.2) * hurry, dt) {
+            if walk(w, isGathered ? 3.5 : (onRamp ? 1.9 : 2.2) * hurry, dt) {
                 if !findStone(w) { go(w, .home, wayHome(w)) }
             }
         case .toStone, .dress: break
@@ -699,7 +699,7 @@ public final class Crew {
                 go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] : []) + [w.home])
             }
         case .home:
-            if walk(w, isGathered ? 3 : 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
+            if walk(w, isGathered ? 3.5 : 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
         default: w.task = .rest
         }
     }

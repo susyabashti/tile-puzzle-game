@@ -231,7 +231,8 @@ final class Director {
             // when the whole wonder is done, step back and see it from its foot to its tip
             fly(game.site.isTopLayer ? .finished : .wonder(aside: -0.20), over: game.site.isTopLayer ? 5 : 3)
             record()
-            if t > (game.site.isTopLayer ? 9 : 2.6) { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
+            let isSeen = game.site.isTopLayer ? t > 14 || (t > 8 && game.site.casing > 0.6) : t > 2.6
+            if isSeen { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
         case .striking(let t):
             fly(.crew, over: 2)
             if t > 2.4 { turn { self.sheets = [.strike] } }

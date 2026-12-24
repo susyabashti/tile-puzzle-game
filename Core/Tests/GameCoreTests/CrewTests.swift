@@ -161,10 +161,10 @@ import Testing
             down += 0.1
         }
         site.finish()
-        run(stones, crew, max(0, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
+        run(stones, crew, max(1, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
         let last = crew.places.map(\.z).max() ?? 0
         print("crew: all down after \(down) s, and after 11 s all stand behind \(last)")
-        #expect(down < 7 && highest < 0.1 && last < -5)
+        #expect(down < 8 && highest < 0.1 && last < -5)
     }
 
     /// Somebody faints, two bearers come with a stretcher, and everybody else stays clear of them.

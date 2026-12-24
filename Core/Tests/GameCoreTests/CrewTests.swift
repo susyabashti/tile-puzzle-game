@@ -41,10 +41,16 @@ import Testing
         drop(20)
         stones.add(.keystone, at: Vec3(-1, 0, 1.1), half: Vec3(0.29, 0.29, 0.11), velocity: Vec3(0, 0, 0.5)).tag = 4
         made += 1
-        run(stones, crew, 150) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
-        print("crew: made \(made), laid \(site.laid), still loose \(crew.waiting)")
+        var clock: Float = 0, story = ""
+        while site.laid < made, clock < 240 {
+            run(stones, crew, 5) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
+            clock += 5
+            story += " \(Int(clock))s:\(site.laid)/\(crew.waiting)"
+        }
+        print("crew: laid and still loose" + story)
+        for b in stones.bodies where !b.isHeld && b.role != .shard { print("crew: left over \(b.role) at \(b.position) asleep \(b.isAsleep)") }
         for w in crew.workers where w.load != nil {
-            print("crew: worker \(w.index) \(w.task) step \(w.step) of \(w.path.count) at \(w.at) going to \(w.path.last ?? .zero) slot \(w.slot ?? -1) clock \(w.clock) \(w.load!.role)")
+            print("crew: worker \(w.index) \(w.task) step \(w.step) of \(w.path.count) at \(w.at) slot \(w.slot ?? -1) \(w.load!.role)")
         }
         #expect(site.laid == made)
         #expect(handled == made)

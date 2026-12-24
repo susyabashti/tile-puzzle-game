@@ -385,9 +385,9 @@ public final class RigidWorld {
                 var p = contacts[i].points[j]
                 func mass(_ d: Vec3) -> Float {
                     let ra = cross(p.rA, d)
-                    var k = a.invMass + dot(ra, a.applyInverseInertia(ra))
-                    if let b { let rb = cross(p.rB, d); k += b.invMass + dot(rb, b.applyInverseInertia(rb)) }
-                    return 1 / k
+                    var k = a.isAsleep ? 0 : a.invMass + dot(ra, a.applyInverseInertia(ra))
+                    if let b, !b.isAsleep { let rb = cross(p.rB, d); k += b.invMass + dot(rb, b.applyInverseInertia(rb)) }
+                    return 1 / max(k, 1e-6)
                 }
                 p.massN = mass(n)
                 p.mass1 = mass(contacts[i].t1)
@@ -416,10 +416,13 @@ public final class RigidWorld {
         let q = b.turn * Turn(v: -b.lastTurn.v, w: b.lastTurn.w)
         return q.v * (q.w < 0 ? -2 : 2)
     }
+    /// A sleeping stone is as good as part of the ground: it takes no push, or it would store the motion and jump when it wakes.
     @inline(__always) private func push(_ a: Body, _ b: Body?, _ p: Point, _ j: Vec3) {
-        a.velocity += j * a.invMass
-        a.spin += a.applyInverseInertia(cross(p.rA, j))
-        if let b, !b.isHeld {
+        if !a.isAsleep {
+            a.velocity += j * a.invMass
+            a.spin += a.applyInverseInertia(cross(p.rA, j))
+        }
+        if let b, !b.isAsleep {
             b.velocity -= j * b.invMass
             b.spin -= b.applyInverseInertia(cross(p.rB, j))
         }

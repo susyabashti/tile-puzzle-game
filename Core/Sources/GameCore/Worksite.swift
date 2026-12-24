@@ -157,7 +157,15 @@ public final class Worksite: Site {
         guard isRampUp, l > 0.1 else { return nil }
         let along = (q.x * d.x + q.z * d.z) / (l * l), aside = abs(q.x * d.z - q.z * d.x) / l
         guard along > 0, along < 1, aside < 1 else { return nil }
-        return foot.y + d.y * along + 0.04 * clamp(along * 12)  // the sleepers stand out a little
+        let y = d.y * along + 0.04 * clamp(along * 12) - rampSunk * (d.y + 0.6)  // the sleepers stand out a little
+        return y > 0 ? foot.y + y : nil
+    }
+    override func wayAround(from a: Vec3, to b: Vec3) -> [Vec3] {
+        guard isRampUp, wayLength > 0.1 else { return [] }
+        let d = head - foot
+        func side(_ p: Vec3) -> Float { ((p.z - foot.z) * d.x - (p.x - foot.x) * d.z) / wayLength }
+        let from = side(a), to = side(b)
+        return from * to > 0 && abs(from) > 1.1 ? [] : [onTheWay(-0.04, to < 0 ? -1.5 : 1.5)]
     }
 
     /// How far the sand has risen inside a course.

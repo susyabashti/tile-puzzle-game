@@ -61,6 +61,8 @@ public class Site {
         let d = head - foot, l = max(wayLength, 0.01)
         return Vec3(foot.x + d.x * along - d.z / l * aside, foot.y + d.y * clamp(along), foot.z + d.z * along + d.x / l * aside)
     }
+    /// Where to go first so as not to cut across the way itself, or nothing when the line is free.
+    func wayAround(from a: Vec3, to b: Vec3) -> [Vec3] { [] }
     var wayLength: Float { length(Vec3(head.x - foot.x, 0, head.z - foot.z)) }
     /// A slope or a floor under this place, or nothing when it is on the ground.
     func height(at p: Vec3) -> Float? { nil }

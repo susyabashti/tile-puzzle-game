@@ -163,7 +163,7 @@ import Testing
         site.finish()
         run(stones, crew, max(1, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
         let last = crew.places.map(\.z).max() ?? 0
-        print("crew: all down after \(down) s, and after 11 s all stand behind \(last)")
+        print("crew: all down after \(down) s, then nobody was higher than \(highest), and after 11 s all stand behind \(last)")
         #expect(down < 8 && highest < 0.1 && last < -5)
     }
 

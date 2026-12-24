@@ -368,7 +368,8 @@ public final class Crew {
         if isGathered {
             // round the corner of the temple, unless they are past it already
             let isPast = a.z < corner.z - 1 || a.x > corner.x - 0.4
-            return isPast ? [b] : [Vec3(corner.x + (w.own - 0.5) * 1.2, ground, corner.z + 0.2 + w.own * 0.9), b]
+            let turn = isPast ? [] : [Vec3(corner.x + (w.own - 0.5) * 1.2, ground, corner.z + 0.2 + w.own * 0.9)]
+            return turn + site.wayAround(from: turn.last ?? a, to: b) + [b]
         }
         guard abs(d) > 1.8 else { return [b] }
         let z = min(max(lane, 3.7) + w.own * 1.2, 5.0), way: Float = d > 0 ? 1 : -1
@@ -696,7 +697,7 @@ public final class Crew {
                 go(w, .toStone, [before] + site.masonWay(s))
             } else if w.clock > w.dressing + 2.5 || isGathered, let before {
                 w.slot = nil
-                go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] : []) + [w.home])
+                go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] + site.wayAround(from: site.foot, to: w.home) : []) + [w.home])
             }
         case .home:
             if walk(w, isGathered ? 3.5 : 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }

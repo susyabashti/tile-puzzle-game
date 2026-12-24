@@ -1,0 +1,23 @@
+name: Rules and physics
+on:
+  push:
+    branches: ["**"]
+    paths: ["Core/**", ".github/workflows/rules.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: rules-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest  # nothing in here needs a Mac, and these start at once
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test --package-path Core 2>&1

@@ -53,9 +53,10 @@ final class Rescue {
         feet = Vec3(patient.at.x, ground, patient.at.z)
         spot = Vec3(feet.x + head * Self.tall / 2, ground, feet.z + 0.42)
         stretcher = Vec3(self.edge + Self.arm, ground + Self.high, spot.z)
+        let start = self.edge, lane = spot.z
         bearers = (0..<2).map { i in
             let look = WorkerLook(skin: i == 0 ? 1.15 : 0.7, hair: 2, accent: 1, extra: 0, beard: i == 0 ? 0 : 0.6, grey: 0, girth: i == 0 ? 1.04 : 0.99)
-            let w = Crew.Worker(workers.count + i, mason: nil, look: look, home: Vec3(self.edge + Float(i) * 2 * Self.arm, ground, spot.z))
+            let w = Crew.Worker(workers.count + i, mason: nil, look: look, home: Vec3(start + Float(i) * 2 * Self.arm, ground, lane))
             w.turn = -.pi / 2
             w.facing = w.turn
             return w

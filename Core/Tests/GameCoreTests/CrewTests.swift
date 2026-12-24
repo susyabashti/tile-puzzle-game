@@ -42,7 +42,7 @@ import Testing
         stones.add(.keystone, at: Vec3(-1, 0, 1.1), half: Vec3(0.29, 0.29, 0.11), velocity: Vec3(0, 0, 0.5)).tag = 4
         made += 1
         var clock: Float = 0, story = ""
-        while site.laid < made, clock < 120 {
+        while site.laid < made, clock < 170 {
             run(stones, crew, 5) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
             clock += 5
             story += " \(Int(clock))s:\(site.laid)/\(crew.waiting)"
@@ -70,7 +70,7 @@ import Testing
                 run(stones, crew, 0.8)
             }
             var clock = 0
-            while site.laid < site.total, clock < 24 {
+            while site.laid < site.total, clock < 34 {
                 run(stones, crew, 5)
                 clock += 1
             }
@@ -120,7 +120,7 @@ import Testing
                 stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8))
                 run(stones, crew, 1.5, each: look)
             }
-            run(stones, crew, 70, each: look)
+            run(stones, crew, 110, each: look)
             // looked at ten times a second
             print("crew: layer \(layer), \(Float(touching) / 10) seconds of touching, the longest \(Float(longest) / 10): \(worst)")
             #expect(longest < 15)

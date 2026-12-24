@@ -547,7 +547,7 @@ public final class Crew {
             w.setDown = max(0, w.setDown - dt / 0.7)
             return
         }
-        let hurry: Float = mood == .grumble ? 0.85 : 1 + (isLate ? 1 : clamp((Float(waiting) - 4) / 12)) * 0.18, jogs = w.isJogging && mood != .grumble
+        let hurry: Float = mood == .grumble ? 0.85 : 1 + (isLate ? 1 : clamp((Float(waiting) - 4) / 12)) * 0.15, jogs = w.isJogging && mood != .grumble
         if w.mason != nil { return dress(w, dt) }
 
         switch w.task {
@@ -609,7 +609,7 @@ public final class Crew {
                 takeFirstPlace(w)
                 if let s = w.slot, !site.isReady(s) { w.speed = 0; return }
             }
-            if walk(w, (onRamp ? 1.10 : 1.18) * hurry, dt) {
+            if walk(w, (onRamp ? 1.20 : 1.28) * hurry, dt) {
                 w.task = .lay
                 w.clock = 0
                 w.speed = 0

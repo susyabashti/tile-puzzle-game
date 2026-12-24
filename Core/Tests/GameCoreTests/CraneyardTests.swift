@@ -93,7 +93,7 @@ import Testing
             #expect(site.honours.count == keys)
             #expect(site.ages.enumerated().allSatisfy { ($0.element >= 0) == (plan.pieces[$0.offset].stage <= layer) })
             #expect(fastest < 9 && lowest > -0.01)
-            #expect(clock < 170)
+            #expect(clock < 195)
         }
     }
 

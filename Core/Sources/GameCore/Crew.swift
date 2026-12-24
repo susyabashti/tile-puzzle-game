@@ -153,7 +153,7 @@ public final class Crew {
     private var time: Float = 0
     /// Counts down while everyone looks up at the board after something broke.
     private var alert: Float = 0
-    private var isGathered = false
+    private(set) var isGathered = false
     /// Who faints and who carries them off, once everybody is on strike.
     private var rescue: Rescue?
     private var edge: Float = 10.6
@@ -436,7 +436,8 @@ public final class Crew {
         return aroundTheHeap(w, to: out) + [site.onTheWay(before, file), site.onTheWay(0, file), site.onTheWay(1, file)]
     }
     private func wayDown(_ w: Worker) -> [Vec3] {
-        let file = Self.downFile, before = -1.1 / max(site.wayLength, 1)
+        // when all is done nobody comes up any more, and there is room for two files
+        let file = isGathered && w.index % 2 == 0 ? Self.upFiles.1 : Self.downFile, before = -1.1 / max(site.wayLength, 1)
         return [site.onTheWay(1, file), site.onTheWay(0, file), site.onTheWay(before, file), corner + Vec3(0.42, 0, 0.20)]
     }
     /// Whoever gets to the top first takes the first place that is still empty, so that the rows close from the back
@@ -711,6 +712,10 @@ public final class Crew {
                 w.mallet = a.mallet
                 if a.hit, !w.hits, let s = w.slot { events.append(.tapped(site.chiselPoint(s))) }
                 w.hits = a.hit
+            case .fetch, .back, .home, .toStone:  // about to go, or letting somebody pass
+                p = Pose()
+                if w.isForeman { Acting.staff(&p) }
+                doing = "stand"
             default:
                 if resting, mood == .cheer {
                     (p, doing) = (Acting.cheer(time, w.own), "cheer")

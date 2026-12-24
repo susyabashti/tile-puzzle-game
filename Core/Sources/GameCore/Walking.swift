@@ -34,7 +34,7 @@ extension Crew {
         w.veer += (veer - w.veer) * (1 - exp(-6 * dt))
         let way = turned(direct, w.veer)
         let allowed = isClose ? limit : paceBehind(w, way, limit, pushing, near)
-        if top > 1.6, allowed < 1.7, allowed < limit { w.calm = 1.5 }
+        if top > 1.6, allowed < 1.7, allowed < limit { w.calm = isGathered ? 0.3 : 1.5 }
         let want = min(limit, allowed, limit * clamp(free / 0.7))
         w.isClose = isClose
 

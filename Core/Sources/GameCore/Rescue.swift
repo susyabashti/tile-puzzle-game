@@ -41,7 +41,8 @@ final class Rescue {
         for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.z > 2.2 && w.at.x > -2 {
             for s in [Float(1), -1] {
                 let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + 0.42
-                var cost = abs(middle - 4.6) + (w.load == nil ? 0 : 1.5)
+                // the further to the left, the longer the way for everybody
+                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : 1.5)
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }

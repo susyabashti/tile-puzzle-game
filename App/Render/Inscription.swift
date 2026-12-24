@@ -59,8 +59,9 @@ enum Inscription {
             c.move(to: CGPoint(x: cx + side * (w + 0.055), y: -4.86 + h))
             c.addLine(to: CGPoint(x: cx + side * (w + 0.055), y: -4.86 - h))
             c.strokePath()
-            for (i, g) in (side < 0 ? [0, 6, 2, 9] : [4, 10, 3, 7]).enumerated() {
-                put(signs[g], cx + (CGFloat(i) - 1.5) * 0.43, -4.86, 0.34, 0.34, side > 0, (i + (side > 0 ? 2 : 0)) % 4)
+            let name: [Int] = side < 0 ? [0, 6, 2, 9] : [4, 10, 3, 7]
+            for i in name.indices {
+                put(signs[name[i]], cx + (CGFloat(i) - 1.5) * 0.43, -4.86, 0.34, 0.34, side > 0, (i + (side > 0 ? 2 : 0)) % 4)
             }
             // sun discs at the ends of the lintel, with their hanging serpents
             gold()

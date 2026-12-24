@@ -190,7 +190,6 @@ struct Carver {
         s.rough = .8;
         s.sss = 0.;
         if (!m) return s;
-        float r;
         s.alb = mix(float3(.60, .52, .40), float3(.72, .65, .53), fbm(p * 4.)) * (.68 + .50 * fbm(p * 9. + 2.));
         s.rough = .74;
         float me = max(max(sstep(.002, -.002, g.x), gr), max(g2, ros)), tn = fbm(p * 9.);
@@ -342,7 +341,7 @@ struct Carver {
         s.alb = rock(p * .55, r) * (.74 + .42 * bid);
         s.alb *= mix(1., .55, pit * .7) * mix(1., .30, jo) * mix(1., 1.22, sstep(.05, .0, min(o, e)) + chip * .5);
         s.rough = r;
-        float f6 = fbm(p * 6. + 2.), f2 = fbm(p * 2.3 + 7.), ci = clamp(iv.b / max(iv.r, .02), 0., 1.) * 4.;
+        float f6 = fbm(p * 6. + 2.), f2 = fbm(p * 2.3 + 7.);
         float keep = sstep(.34, .56, f6 * .62 + f2 * .45), leaf = sstep(.34, .50, f6 * .6 + f2 * .45);
         s.alb = mix(s.alb, s.alb * float3(.86, .74, .62), inP * .6);
         s.alb = mix(s.alb, s.alb * float3(.42, .30, .22), ik);

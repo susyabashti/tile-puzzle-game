@@ -1,5 +1,6 @@
 // Data layouts shared by Swift and Metal.
-#pragma once
+#ifndef SHADER_TYPES_H
+#define SHADER_TYPES_H
 #ifdef __METAL_VERSION__
 #include <metal_stdlib>
 #endif
@@ -145,3 +146,4 @@ struct StoneMaterial {
     float pits;
     int32_t worn;            // 1 for unit blocks with worn edges
 };
+#endif

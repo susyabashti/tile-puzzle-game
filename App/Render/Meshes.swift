@@ -144,7 +144,9 @@ func templeOutline(_ x: Float, _ y: Float) -> Float {
 
 extension MTLDevice {
     func buffer<T>(_ list: [T]) -> MTLBuffer {
-        makeBuffer(bytes: list, length: MemoryLayout<T>.stride * max(list.count, 1), options: .storageModeShared)!
+        list.withUnsafeBytes { bytes in
+            bytes.isEmpty ? makeBuffer(length: 16, options: .storageModeShared)! : makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)!
+        }
     }
 }
 

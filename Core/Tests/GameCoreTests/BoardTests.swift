@@ -114,6 +114,19 @@ private func stripes() -> [[RuneKind]] {
         }
     }
 
+    @Test func everyTurnStartsItsOwnChain() {
+        let b = Board(level: .preview)
+        settle(b)
+        for _ in 0..<30 {
+            guard let m = b.possibleMove() else { break }
+            _ = b.takeEvents()
+            b.swap(m.0, m.1)
+            settle(b)
+            let combos = b.takeEvents().compactMap { if case .matched(let combo) = $0 { combo } else { nil } }
+            #expect(combos.first == 1 || combos.first == 3, "a turn began with a chain of \(combos.first ?? 0)")  // a star counts for three
+        }
+    }
+
     @Test func swappingAtAnyMomentIsSafe() {
         let b = Board(level: .preview)
         settle(b)

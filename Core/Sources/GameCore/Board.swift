@@ -186,6 +186,9 @@ public final class Board {
     }
 
     private func begin(_ a: Rune, _ b: Rune, goal: Float, accepted: Bool, isDrag: Bool) {
+        // a new turn: nothing is left of the chains of the one before
+        forEachRune { $0.chain = 0 }
+        spawnChain = Array(repeating: 0, count: n)
         a.state = .swapping
         b.state = .swapping
         swaps.append(Swap(a: a, b: b, fromA: SIMD2(a.x, a.y), fromB: SIMD2(b.x, b.y), progress: 0, speed: 0, goal: goal, accepted: accepted, isDrag: isDrag))

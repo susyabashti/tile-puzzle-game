@@ -96,15 +96,16 @@ import Testing
 
     /// People keep a distance: on the ramp, at the pile and on the way home.
     @Test func nobodyWalksThroughAnybody() {
-        for layer in [0, 2, 5] {
+        // the last one in a narrow window, where everybody rests close together
+        for (layer, half) in [(0, Float(10)), (2, 10), (5, 10), (3, 6)] {
             let (stones, site, crew) = makeSite(layer)
             site.begin(layer: layer, loads: 25)
-            crew.fit(halfWidth: 10)
+            crew.fit(halfWidth: half)
             var touching = 0, seen = 0, worst = "", longest = 0
             var runs: [Int: Int] = [:]
             func look() {
                 for i in 0..<crew.count {
-                    for j in i + 1..<crew.count where crew.workers[i].mason == nil && crew.workers[j].mason == nil {
+                    for j in i + 1..<crew.count {
                         let a = crew.workers[i], b = crew.workers[j], d = a.at - b.at, key = i * 100 + j
                         seen += 1
                         guard length(Vec3(d.x, 0, d.z)) < 0.27, abs(d.y) < 0.6 else { runs[key] = 0; continue }

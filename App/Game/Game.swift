@@ -144,8 +144,8 @@ final class Game {
         settleDown()
     }
 
-    /// How many blocks come out of the board in this level: about two for every layer of tile, as many as the crew can carry in the time.
-    private var loads: Int { min(max(board.tilesTotal * 2 + board.keystonesTotal, 24), 64) }
+    /// How many blocks come out of the board in this level: three for every two layers of tile, as many as the crew can carry in the time.
+    private var loads: Int { min(max(board.tilesTotal * 3 / 2 + board.keystonesTotal, 20), 48) }
 
     /// Fits the site and the crew into what a window of this shape can see.
     func fit(aspect a: Float) {
@@ -234,13 +234,15 @@ final class Game {
             goal = hour
             if runsItself, time - since > 9 { darken(dt, then: number) }
         case .lastStones:
-            crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 9, 1.4, 3.5)
+            crew.isLate = true
+            crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 24, 1, 1.35)
             guard site.isBuilt, !crew.isBusy else { break }  // the last block is up
             if site.needsCapstone {
                 if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: SIMD3(0.226, 0.153, 0.226), velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
                 break
             }
             crew.rush = 1
+            crew.isLate = false
             crew.celebrate(true)
             sound?.play(.win)
             stage = .celebration(since: time)

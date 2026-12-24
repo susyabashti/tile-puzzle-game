@@ -2,61 +2,32 @@ import Foundation
 
 /// Walk cycles, lifting, carrying, laying stone, and the many small ways people wait. All in the body's own metres.
 enum Acting {
-    private static let ankle: Float = 0.082, toe: Float = 0.15
+    private static let ankle: Float = 0.082
 
     // MARK: Walking
 
-    /// One foot through its cycle. The planted foot moves back at exactly walking speed, so it never slides.
-    private static func foot(_ u: Float, stride: Float, side: Float, rise: Float, planted duty: Float, apart x: Float) -> Pose.Foot {
-        var z: Float, y = ankle, pitch: Float = 0
-        if u < duty {
-            let k = u / duty
-            z = mix(stride / 2, -stride / 2, k)
-            pitch = k < 0.16 ? mix(-0.32, 0, k / 0.16) : k > 0.68 ? 0.62 * smooth((k - 0.68) / 0.32) : 0
-        } else {
-            let k = (u - duty) / (1 - duty)
-            z = mix(-stride / 2, stride / 2, smooth(k))
-            y += rise * pow(max(0, sin(.pi * min(1, k * 1.08))), 1.2)
-            pitch = k < 0.45 ? mix(0.62, 0.25, k / 0.45) : mix(0.25, -0.32, (k - 0.45) / 0.55)
-        }
-        if pitch > 0 {
-            y += sin(pitch) * toe * 0.92
-            z += (1 - cos(pitch)) * toe
-        } else {
-            y -= sin(pitch) * 0.035
-        }
-        return Pose.Foot(at: Vec3(side * x, y, z - 0.02), pitch: pitch, yaw: side * 0.10)
-    }
-
-    private static func stride(_ speed: Float, _ load: Float) -> Float { clamp(speed * mix(1.02, 0.80, load) * 0.62, 0.12, 0.92) }
-    /// Cycles per second that keep the feet planted.
-    static func cycleRate(_ speed: Float, _ load: Float) -> Float { speed / stride(speed, load) * 0.62 }
+    /// Cycles per second that keep the feet planted. `run` goes from 0, a walk, to 1, a run.
+    static func cycleRate(_ speed: Float, _ load: Float, run: Float = 0) -> Float { Gait.rate(speed, load, run: run) }
 
     /// `phase` in cycles, `speed` in body metres per second. `load` leans the walker back and shortens the step.
-    static func walk(phase: Float, speed: Float, load: Float) -> Pose {
-        var p = Pose()
-        let step = stride(speed, load), a = phase * 2 * .pi, c = cos(a), amp = clamp(step / 0.62, 0.2, 1.1)
-        func cycle(_ x: Float) -> Float { x - x.rounded(.down) }
-        let apart = mix(0.085, 0.115, load)
-        p.leftFoot = foot(cycle(phase), stride: step, side: 1, rise: 0.085 * amp, planted: 0.62, apart: apart)
-        p.rightFoot = foot(cycle(phase + 0.5), stride: step, side: -1, rise: 0.085 * amp, planted: 0.62, apart: apart)
-        let bob = cos(2 * a - 0.9), sway = cos(a - 0.8)
-        p.hip = Vec3(-0.020 * cos(a - 0.75) * (1 + load * 0.6), -0.030 - 0.018 * amp - 0.020 * load + 0.016 * bob * amp, 0)
-        p.hipTurn = Vec3(mix(0.05, -0.03, load), -0.13 * amp * c, 0.045 * amp * sway)
-        p.chest = Vec3(mix(0.06, -0.13, load) + 0.02 * bob, 0.24 * amp * c * (1 - load * 0.7), -0.05 * amp * sway)
-        p.head = Vec3(mix(0.02, -0.10, load) - 0.015 * bob, 0, 0)
-        if load < 0.5 {
-            // the arms trail the legs a little, and the hand comes up as it swings forward
-            func arm(_ side: Float) -> Pose.Hand {
-                let w = -cos(a - 0.18) * side * 0.30 * amp, f = max(0, w)
-                return Pose.Hand(at: Vec3(side * (0.275 - 0.03 * f), 0.815 + 0.10 * f + 0.02 * abs(w), 0.05 + w), elbow: Vec3(side * 0.35, -0.1, -1))
-            }
-            p.leftHand = arm(1)
-            p.rightHand = arm(-1)
-        } else {
-            hold(&p, wide: 0.70)
+    static func walk(phase: Float, speed: Float, load: Float, run: Float = 0, style: Gait.Style = Gait.Style()) -> Pose {
+        var p = run < 1 ? Gait.walking(speed, load).pose(phase, speed: speed, load: load, style) : Pose()
+        if run > 0 {
+            let r = Gait.running(speed).pose(phase, speed: speed, load: load, style)
+            p = run < 1 ? Pose.between(p, r, smooth(run)) : r
         }
+        if load >= 0.5 { hold(&p, wide: 0.70) }
         return p
+    }
+    /// Small steps on the spot, while turning round.
+    static func shuffle(_ p: inout Pose, phase: Float, _ k: Float) {
+        let a = phase * 2 * .pi, l = max(0, sin(a)), r = max(0, -sin(a))
+        p.leftFoot.at.y += 0.055 * k * l
+        p.leftFoot.pitch += 0.30 * k * l
+        p.rightFoot.at.y += 0.055 * k * r
+        p.rightFoot.pitch += 0.30 * k * r
+        p.hip.x -= 0.022 * k * sin(a)
+        p.hip.y -= 0.012 * k
     }
 
     /// Going up or down a slope: the feet follow it and the body leans into it.
@@ -77,11 +48,14 @@ enum Acting {
     /// From the middle of the block to the hands: low on its sides and close to the body, where arms can bear a weight.
     private static let grasp = (y: Float(-0.115), z: Float(-0.127))
 
+    /// How far a carried block follows the hips up and down.
+    static func give(_ p: Pose) -> Float { (p.hip.y + 0.045) * 0.8 }
+
     /// A block held against the belly, gripped from both sides.
     static func hold(_ p: inout Pose, wide w: Float) {
         for side in [Float(1), -1] {
             let hand = Pose.Hand(
-                at: Vec3(side * (w / 2 + 0.012), carried.y + grasp.y, carried.z + grasp.z), elbow: Vec3(side * 0.75, -0.50, -0.75),
+                at: Vec3(side * (w / 2 + 0.012), carried.y + grasp.y + give(p), carried.z + grasp.z), elbow: Vec3(side * 0.75, -0.50, -0.75),
                 fingers: Vec3(-side * 0.05, -0.22, 0.96), palm: Vec3(-side * 0.95, 0.15, 0))
             if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
         }

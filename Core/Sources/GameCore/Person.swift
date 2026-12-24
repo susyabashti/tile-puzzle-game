@@ -71,8 +71,23 @@ public struct Pose: Sendable {
 
     public init() {}
 
-    static func between(_ a: Pose, _ b: Pose, _ k: Float) -> Pose {
-        func foot(_ a: Foot, _ b: Foot) -> Foot { Foot(at: mix(a.at, b.at, k), pitch: mix(a.pitch, b.pitch, k), yaw: mix(a.yaw, b.yaw, k)) }
+    /// From one pose to another in a straight line.
+    static func between(_ a: Pose, _ b: Pose, _ k: Float) -> Pose { between(a, b, k, feet: (k, k)) }
+
+    /// From one pose to another by stepping there: one foot after the other, and each is lifted on its way. `t` runs evenly.
+    static func stepping(_ a: Pose, _ b: Pose, _ t: Float) -> Pose {
+        let first = clamp(t / 0.6), second = clamp((t - 0.4) / 0.6), isLeftFirst = a.leftFoot.at.y >= a.rightFoot.at.y
+        let l = isLeftFirst ? first : second, r = isLeftFirst ? second : first
+        var p = between(a, b, smooth(t), feet: (smooth(l), smooth(r)))
+        func lift(_ from: Foot, _ to: Foot, _ k: Float) -> Float {
+            min(0.075, 0.28 * length(Vec3(to.at.x - from.at.x, 0, to.at.z - from.at.z))) * sin(.pi * k)
+        }
+        p.leftFoot.at.y += lift(a.leftFoot, b.leftFoot, l)
+        p.rightFoot.at.y += lift(a.rightFoot, b.rightFoot, r)
+        return p
+    }
+    private static func between(_ a: Pose, _ b: Pose, _ k: Float, feet: (left: Float, right: Float)) -> Pose {
+        func foot(_ a: Foot, _ b: Foot, _ k: Float) -> Foot { Foot(at: mix(a.at, b.at, k), pitch: mix(a.pitch, b.pitch, k), yaw: mix(a.yaw, b.yaw, k)) }
         func hand(_ a: Hand, _ b: Hand) -> Hand {
             Hand(at: mix(a.at, b.at, k), elbow: mix(a.elbow, b.elbow, k), fingers: mix(a.fingers, b.fingers, k), palm: mix(a.palm, b.palm, k))
         }
@@ -81,8 +96,8 @@ public struct Pose: Sendable {
         p.hipTurn = mix(a.hipTurn, b.hipTurn, k)
         p.chest = mix(a.chest, b.chest, k)
         p.head = mix(a.head, b.head, k)
-        p.leftFoot = foot(a.leftFoot, b.leftFoot)
-        p.rightFoot = foot(a.rightFoot, b.rightFoot)
+        p.leftFoot = foot(a.leftFoot, b.leftFoot, feet.left)
+        p.rightFoot = foot(a.rightFoot, b.rightFoot, feet.right)
         p.leftHand = hand(a.leftHand, b.leftHand)
         p.rightHand = hand(a.rightHand, b.rightHand)
         p.gaze = a.gaze + (b.gaze - a.gaze) * k
@@ -123,7 +138,15 @@ public enum Skeleton {
         }
     }
     private static let left = Side(1), right = Side(-1)
-    private static let upperArm = length(elbow - shoulder), foreArm = length(wrist - elbow), thigh = length(knee - hip), shin = length(ankle - knee)
+    static let upperArm = length(elbow - shoulder), foreArm = length(wrist - elbow)
+    private static let thigh = length(knee - hip), shin = length(ankle - knee)
+
+    /// Where the shoulder of one side is in this pose, before the arm is raised.
+    static func shoulder(_ p: Pose, _ side: Float) -> Vec3 {
+        let hips = Axes(turn: p.hipTurn), low = hips * Axes(turn: p.chest * 0.45), high = low * Axes(turn: p.chest * 0.55)
+        let c = pelvis + p.hip + hips * (spine - pelvis) + low * (chest - spine)
+        return c + high * ((side > 0 ? shoulder : mirrored(shoulder)) - chest)
+    }
 
     /// Two bones from `a` towards `t`, bending towards `pole`. Returns the joint in the middle and the end.
     private static func bend(_ a: Vec3, _ t: Vec3, _ l1: Float, _ l2: Float, _ pole: Vec3) -> (Vec3, Vec3) {

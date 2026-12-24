@@ -203,7 +203,7 @@ import Testing
     @Test func limbsKeepTheirLength() {
         var bones = [Bone](repeating: .zero, count: Skeleton.boneCount)
         for i in 0..<200 {
-            let p = Acting.walk(phase: Float(i) * 0.07, speed: 2, load: i % 2 == 0 ? 0 : 1)
+            let p = Acting.walk(phase: Float(i) * 0.07, speed: Float(i % 7) * 0.5, load: i % 2 == 0 ? 0 : 1, run: i % 2 == 0 ? Float(i % 3) / 2 : 0)
             bones.withUnsafeMutableBufferPointer { _ = Skeleton.solve(p, .init(at: .zero, yaw: 0.4, scale: 1), girth: 1, into: $0.baseAddress!) }
             for b in bones {
                 #expect(abs(length(b.x) - 1) < 0.01 && abs(length(b.y) - 1) < 0.01 && abs(length(b.z) - 1) < 0.01)

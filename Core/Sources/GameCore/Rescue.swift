@@ -113,7 +113,7 @@ final class Rescue {
             speed = 0
             if u >= 1 { next() }
         case .leaving:
-            speed = min(speed + 2.6 * dt, 2.3)
+            speed = min(speed + 2.0 * dt, 1.75)
             slide(speed * dt, dt)
             if stretcher.x > edge + 2 { next() }
         case .over: break
@@ -228,8 +228,9 @@ final class Rescue {
             var p: Pose
             if w.isMoving {
                 let v = w.speed / w.scale
-                w.phase += dt * Acting.cycleRate(v, 0.2)
-                p = Acting.walk(phase: w.phase + (i == 0 ? 0 : 0.5), speed: v, load: 0.2)
+                w.run = clamp(w.run + (v > 2.1 ? dt : -dt) / 0.35)
+                w.phase += dt * Acting.cycleRate(v, 0.2, run: w.run)
+                p = Acting.walk(phase: w.phase + (i == 0 ? 0 : 0.5), speed: v, load: 0.2, run: w.run, style: w.style)
             } else {
                 p = Pose()
             }
@@ -248,7 +249,7 @@ final class Rescue {
             guard w.isMoving else { return (Pose(), "stand", 0.2) }
             let v = w.speed / w.scale
             w.phase += dt * Acting.cycleRate(v, 0)
-            return (Acting.walk(phase: w.phase, speed: v, load: 0), "walk", 0.2)
+            return (Acting.walk(phase: w.phase, speed: v, load: 0, style: w.style), "walk", 0.2)
         }
     }
 }

@@ -335,7 +335,7 @@ public final class Crew {
         // corners are cut, and coming back the last point is only a place to look round from: nobody queues for it
         let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : 0.32
         if l <= max(stride, near) {
-            if isLast, near == 0 { w.at = goal } else { w.at.y = goal.y }
+            if isLast, near == 0 { w.at = goal }
             w.step += 1
             return w.step >= w.path.count
         }

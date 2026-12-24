@@ -51,7 +51,7 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
     float4 s = c.frame.shadow[0] * float4(world + n * .02, 1.);
     uint map = 0;
     float softness = c.frame.shadowSoftness.x;
-    if (any(abs(s.xy - .5) > .496)) {
+    if (any(abs(s.xy - .5) > .496) || s.z > 1.) {
         s = c.frame.shadow[1] * float4(world + n * .05, 1.);
         map = 1;
         softness = c.frame.shadowSoftness.y;
@@ -103,6 +103,12 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     Lobe direct = {float3(0.), float3(0.), float3(0.)};
     addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);
     addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, f);
+
+    for (int i = 0; i < 4; i++) {  // the fire bowls
+        float3 d = c.frame.fires[i].xyz - world;
+        float away = dot(d, d), strength = c.frame.fires[i].w * pow(max(away, .09), -.8);
+        if (strength > .004) addLight(direct, d / sqrt(max(away, 1e-4)), c.frame.fireColour * strength, n, v, nv, alpha, f0, f);
+    }
 
     float3 wide = reflected(c, n, 1.) * f.environment;
     float3 around = mix(c.frame.groundColour, c.frame.skyColour, .5 * n.y + .5) / M_PI_F + wide;

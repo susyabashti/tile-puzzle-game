@@ -1,0 +1,82 @@
+import Metal
+
+/// Makes the pipelines that every part of the renderer needs.
+struct PipelineKit {
+    enum Blend { case none, over }
+
+    let device: MTLDevice
+    let library: MTLLibrary
+
+    func function(_ name: String, ground: Bool = false) throws -> MTLFunction {
+        let c = MTLFunctionConstantValues()
+        var g = ground
+        c.setConstantValue(&g, type: .bool, index: 0)
+        return try library.makeFunction(name: name, constantValues: c)
+    }
+
+    func render(_ v: String, _ f: String, _ format: MTLPixelFormat, samples: Int = 1, depth: Bool = false, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
+        let d = MTLRenderPipelineDescriptor()
+        d.label = f
+        d.vertexFunction = try function(v)
+        d.fragmentFunction = try function(f, ground: ground)
+        d.rasterSampleCount = samples
+        let a = d.colorAttachments[0]!
+        a.pixelFormat = format
+        if blend == .over {
+            a.isBlendingEnabled = true
+            a.sourceRGBBlendFactor = .one
+            a.sourceAlphaBlendFactor = .one
+            a.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            a.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        }
+        if depth { d.depthAttachmentPixelFormat = .depth32Float }
+        return try device.makeRenderPipelineState(descriptor: d)
+    }
+    /// Something that stands in the scene: multisampled, in high range, with depth.
+    func scene(_ v: String, _ f: String, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
+        try render(v, f, .rgba16Float, samples: 4, depth: true, blend: blend, ground: ground)
+    }
+    func shadow(_ v: String) throws -> MTLRenderPipelineState {
+        let d = MTLRenderPipelineDescriptor()
+        d.label = v
+        d.vertexFunction = try function(v)
+        d.depthAttachmentPixelFormat = .depth32Float
+        return try device.makeRenderPipelineState(descriptor: d)
+    }
+    func compute(_ name: String) throws -> MTLComputePipelineState {
+        try device.makeComputePipelineState(function: library.makeFunction(name: name)!)
+    }
+}
+
+/// Memory for the numbers of one frame, handed out piece by piece.
+final class Arena {
+    let buffer: MTLBuffer
+    private var used = 0
+
+    init(_ device: MTLDevice, bytes: Int) { buffer = device.makeBuffer(length: bytes, options: .storageModeShared)! }
+
+    func reset() { used = 0 }
+    func push<T>(_ list: [T]) -> Int {
+        let start = (used + 255) & ~255, bytes = MemoryLayout<T>.stride * list.count
+        precondition(start + bytes <= buffer.length, "frame arena is full")
+        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: bytes) } }
+        used = start + bytes
+        return start
+    }
+    func push<T>(_ value: T) -> Int { push([value]) }
+}
+
+extension MTLRenderCommandEncoder {
+    /// Draws copies of a mesh; `memory` holds one `InstanceData` for each, starting at `offset`.
+    func draw(_ mesh: Mesh, _ memory: MTLBuffer, at offset: Int = 0, count: Int = 1) {
+        guard count > 0 else { return }
+        setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+        setVertexBuffer(memory, offset: offset, index: 1)
+        drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: count)
+    }
+    func set(_ surface: Carving) {
+        setFragmentTexture(surface.relief, index: 0)
+        setFragmentTexture(surface.colour, index: 1)
+        setFragmentTexture(surface.finish, index: 2)
+    }
+}

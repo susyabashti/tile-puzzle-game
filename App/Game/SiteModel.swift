@@ -1,0 +1,126 @@
+import GameCore
+import simd
+
+/// Turns the worksite into things to draw: every laid stone, the earth ramp, the capstone, the casing.
+struct SiteScene {
+    var stones: [InstanceData] = []
+    /// Place and normal of every corner of the ramp, three to a triangle.
+    var ramp: [Float] = []
+    var sleepers: [InstanceData] = []
+    var kerb: [InstanceData] = []
+    /// How far the ramp has sunk into the ground.
+    var rampDrop: Float = 0
+    /// From the site's own space to the world.
+    var base = matrix_identity_float4x4
+    /// Golden capstones: the one in its place, and one on its way there.
+    var capstones: [simd_float4x4] = []
+    /// 0 none, 1 all the way down.
+    var casing: Float = 0
+    var showsSurveyLine = true
+}
+
+final class SiteModel {
+    private struct Look {
+        let shift: SIMD3<Float>
+        let tint: SIMD3<Float>
+        let vary: Float
+    }
+    private let looks: [Look]
+    private(set) var scene = SiteScene()
+    private var shownStones = -1
+    private var shownRamp: Float = -1
+    private var shownPlace = SIMD4<Float>(repeating: .infinity)
+
+    init(_ site: Worksite) {
+        var dice = Dice(seed: 4242)
+        looks = site.slots.map { s in
+            let k = 0.84 + dice.unit() * 0.30, w = (dice.unit() - 0.5) * 0.10, at = s.at
+            return Look(
+                shift: SIMD3((dice.unit() - 0.5) * 0.022, 0, (dice.unit() - 0.5) * 0.022), tint: SIMD3(0.88, 0.69, 0.47) * k * SIMD3(1 - w, 1, 1 + w),
+                vary: abs(at.x * 0.371 + at.y * 0.713 + at.z * 0.517).truncatingRemainder(dividingBy: 1))
+        }
+    }
+
+    func update(_ site: Worksite) {
+        let place = SIMD4(site.centre, site.turn), moved = place != shownPlace
+        shownPlace = place
+        scene.base = .translation(site.centre) * .yawed(site.turn)
+
+        let settling = site.plan.contains { site.slots[$0].isLaid && site.slots[$0].age < 0.4 }, standing = site.plan.lowerBound * 1000 + site.laid
+        if moved || settling || standing != shownStones {
+            shownStones = settling ? -1 : standing
+            scene.stones = stones(site)
+        }
+        if moved || site.rampLevel != shownRamp {
+            shownRamp = site.rampLevel
+            buildRamp(site)
+        }
+        let height = site.rampLevel * Worksite.courseHeight
+        scene.rampDrop = site.rampSunk * (height + 0.6)
+        if height < 0.05 || site.rampSunk >= 1 { (scene.ramp, scene.sleepers, scene.kerb) = ([], [], []); shownRamp = -1 }
+
+        scene.capstones = []
+        if site.capstone > 0 {
+            let u = site.capstone, k = mix(0.42, 1, Self.spring(u)), ease = u * u * (3 - 2 * u)
+            scene.capstones.append(scene.base * .translation([0, Float(Worksite.courses) * Worksite.courseHeight, 0]) * .yawed((1 - ease) * .pi) * .scale(SIMD3(repeating: k)))
+        }
+        scene.casing = site.casing * site.casing * (3 - 2 * site.casing)
+        scene.showsSurveyLine = site.casing <= 0
+    }
+
+    /// Overshoots a little before it settles.
+    private static func spring(_ u: Float) -> Float { 1 + 2.4 * powf(u - 1, 3) + 1.4 * powf(u - 1, 2) }
+
+    private func stones(_ site: Worksite) -> [InstanceData] {
+        // a stone deep inside is never seen
+        var isFull = [Bool](repeating: true, count: Worksite.courses + 1)
+        isFull[Worksite.courses] = false
+        for s in site.slots where !s.isLaid { isFull[s.course] = false }
+        var out: [InstanceData] = []
+        for (i, s) in site.slots.enumerated() where s.isLaid && (s.isFront || s.column == 0 || !isFull[s.course + 1]) {
+            let l = looks[i], grow = mix(0.70, 1, Self.spring(clamp(s.age / 0.30)))
+            let size = SIMD3(Worksite.stone - 0.016, Worksite.courseHeight - 0.012, Worksite.stone - 0.016) * grow
+            let at = s.at + l.shift - SIMD3(0, (Worksite.courseHeight - 0.012) * (1 - grow) / 2, 0)
+            out.append(InstanceData(scene.base * .place(at, size: size), vary: l.vary, tint: l.tint))
+        }
+        return out
+    }
+
+    /// Earth piled up from the foot to the course that is being laid, with sleepers across and rubble along its edges.
+    private func buildRamp(_ site: Worksite) {
+        let f = site.foot, height = site.rampLevel * Worksite.courseHeight, dx = site.head.x - f.x, dz = site.head.z - f.z
+        let l = max((dx * dx + dz * dz).squareRoot(), 0.01), side = SIMD3(-dz / l, 0, dx / l), steps = 14
+        var rings: [[SIMD3<Float>]] = []
+        for i in 0...steps {
+            let t = Float(i) / Float(steps) * (1 + 0.5 / l), y = max(0.02, height * min(1, t)), half = 0.92 + 0.05 * sin(Float(i) * 2.3), spread = 0.42 + 0.05 * sin(Float(i) * 1.7)
+            let at = SIMD3(f.x + dx * t, f.y, f.z + dz * t)
+            let profile: [(Float, Float)] = [(-(half + spread * y), -0.05), (-half, y), (0, y + 0.03), (half, y), (half + spread * y, -0.05)]
+            rings.append(profile.map { at + side * $0.0 + SIMD3(0, $0.1, 0) })
+        }
+        var out: [Float] = []
+        func triangle(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) {
+            var n = simd_normalize(simd_cross(b - a, c - a))
+            if n.y < 0 { n = -n }
+            for p in [a, b, c] { out += [p.x, p.y, p.z, n.x, n.y, n.z] }
+        }
+        for i in 0..<steps {
+            for j in 0..<4 {
+                let a = rings[i][j], b = rings[i][j + 1], c = rings[i + 1][j + 1], d = rings[i + 1][j]
+                triangle(a, b, c)
+                triangle(a, c, d)
+            }
+        }
+        let end = rings[steps]
+        for j in 1..<4 { triangle(end[0], end[j], end[j + 1]) }
+        scene.ramp = out
+
+        let yaw = atan2(dx, dz), pitch = atan2(height, l)
+        func on(_ t: Float) -> SIMD3<Float> { SIMD3(f.x + dx * t, f.y + height * t, f.z + dz * t) }
+        scene.sleepers = (0..<20).map { InstanceData(.translation(on((Float($0) + 0.7) / 20.6) + [0, 0.035, 0]) * .yawed(yaw, roll: .pi / 2)) }
+        scene.kerb = (0..<52).map { n in
+            let i = Float(n / 2), e: Float = n % 2 == 0 ? -1 : 1, t = (i + 0.5 + (e > 0 ? 0.3 : 0)) / 26.6, r = sin(i * 12.9 + e * 4.1) * 0.5 + 0.5
+            let size = SIMD3(0.17 + 0.1 * r, 0.15 + 0.09 * r, l / 26 * (0.72 + 0.2 * r))
+            return InstanceData(.translation(on(t) + [0, 0.06, 0] + side * (e * (0.90 + r * 0.06))) * .yawed(yaw + (r - 0.5) * 0.7, pitch: -pitch) * .scale(size), vary: r, tint: [0.50, 0.3375, 0.20])
+        }
+    }
+}

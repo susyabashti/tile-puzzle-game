@@ -165,7 +165,7 @@ struct Solid {
     init() {}
 
     /// A grid wrapped over a surface given by two parameters.
-    private init(_ nu: Int, _ nv: Int, _ point: (Float, Float) -> (SIMD3<Float>, SIMD3<Float>)) {
+    init(_ nu: Int, _ nv: Int, _ point: (Float, Float) -> (SIMD3<Float>, SIMD3<Float>)) {
         for j in 0...nv {
             for i in 0...nu {
                 let (p, n) = point(Float(i) / Float(nu), Float(j) / Float(nv))

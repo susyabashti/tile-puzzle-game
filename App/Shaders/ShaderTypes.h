@@ -54,6 +54,26 @@ struct FrameUniforms {
     vector_float2 viewport;
     float near;
     float far;
+    vector_float4 fires[4];       // place and strength of the fire bowls
+    vector_float3 fireColour;
+    float pad3;
+    vector_float3 skinLight;      // the light that glows through skin
+    float pad4;
+};
+
+// The land beyond the forecourt has its own, simpler light.
+struct FarUniforms {
+    matrix_float4x4 shadow;       // world to its shadow map, 0..1
+    vector_float3 light;          // towards the sun or the moon
+    float fog;
+    vector_float3 sun;            // already scaled
+    float environment;
+    vector_float3 sky;
+    float lamp;                   // how bright the windows of the village are
+    vector_float3 ground;
+    float shadowTexel;
+    vector_float3 water;
+    float river;                  // where the middle of the Nile runs, along z
 };
 
 struct InstanceData {
@@ -145,5 +165,16 @@ struct StoneMaterial {
     float tone;
     float pits;
     int32_t worn;            // 1 for unit blocks with worn edges
+    float cut;               // casing: everything below this height is still missing
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+// How one worker looks. The painting itself is in People.metal.
+struct PersonData {
+    vector_float4 dress;     // skin, hair, accent, extras
+    vector_float4 face;      // beard, grey, eyes closed, girth
+    vector_float4 gaze;      // where the eyes look (x, y), scale, which bones
 };
 #endif

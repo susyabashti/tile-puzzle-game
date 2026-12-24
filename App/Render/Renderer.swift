@@ -3,22 +3,6 @@ import Metal
 import QuartzCore
 import simd
 
-/// Memory for the numbers of one frame, handed out piece by piece.
-private final class Arena {
-    let buffer: MTLBuffer
-    private var used = 0
-    init(_ device: MTLDevice, bytes: Int) { buffer = device.makeBuffer(length: bytes, options: .storageModeShared)! }
-    func reset() { used = 0 }
-    func push<T>(_ list: [T]) -> Int {
-        let start = (used + 255) & ~255, bytes = MemoryLayout<T>.stride * list.count
-        precondition(start + bytes <= buffer.length, "frame arena is full")
-        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: bytes) } }
-        used = start + bytes
-        return start
-    }
-    func push<T>(_ value: T) -> Int { push([value]) }
-}
-
 final class Renderer {
     static let framesInFlight = 3
 
@@ -52,10 +36,13 @@ final class Renderer {
     private let grade, gradeForFile: MTLRenderPipelineState
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
     private let solid, readOnly: MTLDepthStencilState
+    private let crowd: Crowd
+    private let wonder: Wonder
+    private let landscape: Landscape
 
     // sized with the window
     private var size = SIMD2<Int>.zero
-    private var colourMS, depthMS, colour, depth, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB: MTLTexture!
+    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB: MTLTexture!
     private var glow: [MTLTexture] = []
     private let shadowMap, air, haze, cloudsRaw, cloudsSmooth, noInterface: MTLTexture
     private var scattered: Float = 100
@@ -80,65 +67,36 @@ final class Renderer {
         arenas = (0..<Self.framesInFlight).map { _ in Arena(device, bytes: 4 << 20) }
 
         // ---- pipelines ----
-        func function(_ name: String, ground: Bool = false) throws -> MTLFunction {
-            let c = MTLFunctionConstantValues()
-            var g = ground
-            c.setConstantValue(&g, type: .bool, index: 0)
-            return try library.makeFunction(name: name, constantValues: c)
-        }
-        enum Blend { case none, over }
-        func pipeline(_ v: String, _ f: String, _ format: MTLPixelFormat, samples: Int = 1, depth: Bool = false, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            d.label = f
-            d.vertexFunction = try function(v)
-            d.fragmentFunction = try function(f, ground: ground)
-            d.rasterSampleCount = samples
-            let a = d.colorAttachments[0]!
-            a.pixelFormat = format
-            if blend == .over {
-                a.isBlendingEnabled = true
-                a.sourceRGBBlendFactor = .one
-                a.sourceAlphaBlendFactor = .one
-                a.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                a.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            }
-            if depth { d.depthAttachmentPixelFormat = .depth32Float }
-            return try device.makeRenderPipelineState(descriptor: d)
-        }
-        func shadow(_ v: String) throws -> MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            d.label = v
-            d.vertexFunction = try function(v)
-            d.depthAttachmentPixelFormat = .depth32Float
-            return try device.makeRenderPipelineState(descriptor: d)
-        }
-        func compute(_ name: String) throws -> MTLComputePipelineState { try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
+        let kit = PipelineKit(device: device, library: library)
         let hdr = Self.hdr
-        carvedPipeline = try pipeline("carvedVertex", "carvedFragment", hdr, samples: 4, depth: true)
-        groundPipeline = try pipeline("carvedVertex", "carvedFragment", hdr, samples: 4, depth: true, blend: .over, ground: true)
-        stonePipeline = try pipeline("stoneVertex", "stoneFragment", hdr, samples: 4, depth: true, blend: .over)
-        chipPipeline = try pipeline("stoneVertex", "chipFragment", hdr, samples: 4, depth: true, blend: .over)
-        tubePipeline = try pipeline("plainVertex", "tubeFragment", hdr, samples: 4, depth: true)
-        gemPipeline = try pipeline("plainVertex", "gemFragment", hdr, samples: 4, depth: true)
-        contactPipeline = try pipeline("contactVertex", "contactFragment", hdr, samples: 4, depth: true, blend: .over)
-        particlePipeline = try pipeline("particleVertex", "particleFragment", hdr, samples: 4, depth: true, blend: .over)
-        groundContactPipeline = try pipeline("groundContactVertex", "contactFragment", hdr, samples: 4, depth: true, blend: .over)
-        backgroundPipeline = try pipeline("farVertex", "backgroundFragment", hdr, samples: 4, depth: true)
-        shaftPipeline = try pipeline("screenVertex", "shaftFragment", .r16Float)
-        blurPipeline = try pipeline("screenVertex", "blurFragment", hdr)
-        domePipeline = try pipeline("domeVertex", "domeFragment", hdr)
-        grade = try pipeline("screenVertex", "gradeFragment", output)
-        gradeForFile = try pipeline("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
-        carvedShadow = try shadow("carvedShadow")
-        stoneShadow = try shadow("stoneShadow")
-        bloomDown = try compute("bloomDown")
-        bloomUp = try compute("bloomUp")
-        shadeFind = try compute("contactShade")
-        shadeSmooth = try compute("contactSmooth")
-        scatter = try compute("scatterSky")
-        march = try compute("marchClouds")
-        smoothClouds = try compute("smoothClouds")
-        mixHours = try compute("mixHours")
+        carvedPipeline = try kit.scene("carvedVertex", "carvedFragment")
+        groundPipeline = try kit.scene("carvedVertex", "carvedFragment", blend: .over, ground: true)
+        stonePipeline = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
+        chipPipeline = try kit.scene("stoneVertex", "chipFragment", blend: .over)
+        tubePipeline = try kit.scene("plainVertex", "tubeFragment")
+        gemPipeline = try kit.scene("plainVertex", "gemFragment")
+        contactPipeline = try kit.scene("contactVertex", "contactFragment", blend: .over)
+        particlePipeline = try kit.scene("particleVertex", "particleFragment", blend: .over)
+        groundContactPipeline = try kit.scene("groundContactVertex", "contactFragment", blend: .over)
+        backgroundPipeline = try kit.scene("farVertex", "backgroundFragment")
+        shaftPipeline = try kit.render("screenVertex", "shaftFragment", .r16Float)
+        blurPipeline = try kit.render("screenVertex", "blurFragment", hdr)
+        domePipeline = try kit.scene("domeVertex", "domeFragment")
+        grade = try kit.render("screenVertex", "gradeFragment", output)
+        gradeForFile = try kit.render("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
+        carvedShadow = try kit.shadow("carvedShadow")
+        stoneShadow = try kit.shadow("stoneShadow")
+        bloomDown = try kit.compute("bloomDown")
+        bloomUp = try kit.compute("bloomUp")
+        shadeFind = try kit.compute("contactShade")
+        shadeSmooth = try kit.compute("contactSmooth")
+        scatter = try kit.compute("scatterSky")
+        march = try kit.compute("marchClouds")
+        smoothClouds = try kit.compute("smoothClouds")
+        mixHours = try kit.compute("mixHours")
+        crowd = try Crowd(kit)
+        wonder = try Wonder(kit)
+        landscape = try Landscape(kit)
         func state(_ compare: MTLCompareFunction, write: Bool) -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
             d.depthCompareFunction = compare
@@ -234,7 +192,9 @@ final class Renderer {
         depthMS = target(.depth32Float, w, h, .renderTarget, samples: 4)
         colour = target(hdr, w, h, [.renderTarget, .shaderRead])
         depth = target(.depth32Float, w, h, [.renderTarget, .shaderRead])
-        let bw = w * 5 / 8, bh = h * 5 / 8  // the sky is a little out of focus anyway
+        let bw = w * 5 / 8, bh = h * 5 / 8  // the distance is a little out of focus anyway
+        skyMS = target(hdr, bw, bh, .renderTarget, samples: 4)
+        skyDepthMS = target(.depth32Float, bw, bh, .renderTarget, samples: 4)
         sky = target(hdr, bw, bh, [.renderTarget, .shaderRead])
         skyBlurA = target(hdr, bw, bh, [.renderTarget, .shaderRead])
         skyBlurB = target(hdr, bw, bh, [.renderTarget, .shaderRead])
@@ -307,6 +267,11 @@ final class Renderer {
         u.shadow = (near.matrix, far.matrix)
         u.shadowSoftness = SIMD2(near.softness, far.softness)
         u.shadowTexel = 1 / Float(Self.shadowSize)
+        var lights = [SIMD4<Float>](repeating: .zero, count: 4)
+        for (i, b) in scene.bowls.prefix(4).enumerated() { lights[i] = SIMD4(b.at + SIMD3<Float>(0, 3.0, 0.9) * b.size, b.size * h.fire * b.burning) }
+        u.fires = (lights[0], lights[1], lights[2], lights[3])
+        u.fireColour = [1, 0.46, 0.13]
+        u.skinLight = h.skin
         return u
     }
 
@@ -424,7 +389,9 @@ final class Renderer {
 
         updateReflections(c, hour)
         updateSky(c, skyLook)
-        let list = drawList(scene, arena)
+        let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun)
+        landscape.shadows(c, farUniforms, arena, depth: solid)
+        let list = drawList(scene, h, arena)
         for which in 0..<2 { shadows(c, list, memory, frameAt, which) }
 
         var g = GradeUniforms()
@@ -444,7 +411,7 @@ final class Renderer {
         g.time = scene.time
         g.fade = scene.fade
         g.headroom = headroom
-        background(c, skyLook, &g, memory, frameAt)
+        background(c, skyLook, farUniforms, &g, arena, frameAt)
 
         // ---- the main picture ----
         let pass = MTLRenderPassDescriptor()
@@ -471,22 +438,24 @@ final class Renderer {
         e.setDepthStencilState(solid)
         e.setRenderPipelineState(carvedPipeline)
         for item in list.carved { draw(item, e, memory, shading: true) }
+        crowd.draw(list.crowd, e, memory)
 
         e.setRenderPipelineState(tubePipeline)
         var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, 0), lit = scene.gems
         e.setFragmentBytes(&state, length: 16, index: 3)
-        draw(rod, e, memory, instances: list.tube, count: 1)
+        e.draw(rod, memory, at: list.tube)
         e.setRenderPipelineState(gemPipeline)
         e.setFragmentBytes(&lit, length: 16, index: 3)
-        draw(ball, e, memory, instances: list.gems, count: 4)
+        e.draw(ball, memory, at: list.gems, count: 4)
 
         if list.blockCount > 0 {
             e.setRenderPipelineState(stonePipeline)
             setStone(e)
-            draw(block, e, memory, instances: list.blocks, count: list.blockCount)
+            e.draw(block, memory, at: list.blocks, count: list.blockCount)
         }
+        wonder.draw(list.wonder, e, memory, quarry: quarry)
         e.setRenderPipelineState(chipPipeline)
-        for (i, run) in list.chips.enumerated() where run.count > 0 { draw(chipShapes[i], e, memory, instances: run.at, count: run.count) }
+        for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
 
         // the sky fills what is left, then the ground fades into it
         e.setDepthStencilState(readOnly)
@@ -549,10 +518,15 @@ final class Renderer {
         var carved: [Item] = []
         var tube = 0, gems = 0, blocks = 0, blockCount = 0
         var chips: [(at: Int, count: Int)] = []
+        var crowd = Crowd.Load()
+        var wonder = Wonder.Load()
     }
 
-    private func drawList(_ scene: Scene, _ arena: Arena) -> DrawList {
+    private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena) -> DrawList {
         var out = DrawList()
+        out.crowd = crowd.load(scene, arena)
+        let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
+        out.wonder = wonder.load(scene.site, bowls: scene.bowls.map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
@@ -594,23 +568,14 @@ final class Renderer {
         e.setVertexTexture(item.look.relief, index: 0)
         if shading {
             e.setFragmentBuffer(memory, offset: item.material, index: 3)
-            e.setFragmentTexture(item.look.relief, index: 0)
-            e.setFragmentTexture(item.look.colour, index: 1)
-            e.setFragmentTexture(item.look.finish, index: 2)
+            e.set(item.look)
         }
-        draw(item.mesh, e, memory, instances: item.instances, count: item.count)
-    }
-    private func draw(_ mesh: Mesh, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, instances: Int, count: Int) {
-        e.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
-        e.setVertexBuffer(memory, offset: instances, index: 1)
-        e.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: count)
+        e.draw(item.mesh, memory, at: item.instances, count: item.count)
     }
     private func setStone(_ e: MTLRenderCommandEncoder) {
-        var m = StoneMaterial(scale: 3.2, bump: 1, roughness: 1, environment: 1, dust: 0.1, tone: 1, pits: 1, worn: 1)
+        var m = StoneMaterial.cut(scale: 3.2, bump: 1, dust: 0.1, worn: true)
         e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
-        e.setFragmentTexture(quarry.relief, index: 0)
-        e.setFragmentTexture(quarry.colour, index: 1)
-        e.setFragmentTexture(quarry.finish, index: 2)
+        e.set(quarry)
     }
     private func drawGround(_ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, _ arena: Arena) {
         var m = Self.material(paving, environment: 1, fine: SIMD4(1.1, 1, 1.2, 0.9), polish: 0.3, patina: 1)
@@ -696,14 +661,45 @@ final class Renderer {
             draw(i, e, memory, shading: false)
         }
         e.setRenderPipelineState(stoneShadow)
-        draw(rod, e, memory, instances: list.tube, count: 1)
-        draw(ball, e, memory, instances: list.gems, count: 4)
-        if list.blockCount > 0 { draw(block, e, memory, instances: list.blocks, count: list.blockCount) }
-        for (i, run) in list.chips.enumerated() where run.count > 0 { draw(chipShapes[i], e, memory, instances: run.at, count: run.count) }
+        e.draw(rod, memory, at: list.tube)
+        e.draw(ball, memory, at: list.gems, count: 4)
+        e.draw(block, memory, at: list.blocks, count: list.blockCount)
+        for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
+        crowd.draw(list.crowd, e, memory, shadow: true)
+        wonder.shadow(list.wonder, e, memory, nearOnly: which == 0)
         e.endEncoding()
     }
 
-    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ g: inout GradeUniforms, _ memory: MTLBuffer, _ frameAt: Int) {
+    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int) {
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture = skyMS
+        p.colorAttachments[0].resolveTexture = sky
+        p.colorAttachments[0].loadAction = .dontCare
+        p.colorAttachments[0].storeAction = .multisampleResolve
+        p.depthAttachment.texture = skyDepthMS
+        p.depthAttachment.loadAction = .clear
+        p.depthAttachment.clearDepth = 1
+        p.depthAttachment.storeAction = .dontCare
+        clock?.time(p, "Distance")
+        let e = c.makeRenderCommandEncoder(descriptor: p)!
+        e.label = "Distance"
+        var u = look
+        e.setVertexBuffer(arena.buffer, offset: frameAt, index: 2)
+        e.setFragmentBuffer(arena.buffer, offset: frameAt, index: 2)
+        e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
+        e.setFragmentTexture(reflectionsNow, index: 5)
+        e.setDepthStencilState(solid)
+        let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
+        landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena)
+        e.setDepthStencilState(readOnly)
+        e.setRenderPipelineState(domePipeline)
+        e.setFragmentTexture(air, index: 0)
+        e.setFragmentTexture(haze, index: 1)
+        e.setFragmentTexture(cloudsSmooth, index: 2)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        landscape.drawLamps(e, far)
+        e.endEncoding()
+
         func pass(_ target: MTLTexture, _ label: String, _ body: (MTLRenderCommandEncoder) -> Void) {
             let p = MTLRenderPassDescriptor()
             p.colorAttachments[0].texture = target
@@ -715,15 +711,6 @@ final class Renderer {
             body(e)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
-        }
-        pass(sky, "Dome") { e in
-            var u = look
-            e.setRenderPipelineState(domePipeline)
-            e.setVertexBuffer(memory, offset: frameAt, index: 2)
-            e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
-            e.setFragmentTexture(air, index: 0)
-            e.setFragmentTexture(haze, index: 1)
-            e.setFragmentTexture(cloudsSmooth, index: 2)
         }
         pass(shafts, "Shafts") { e in
             e.setRenderPipelineState(shaftPipeline)

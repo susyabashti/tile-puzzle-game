@@ -106,7 +106,7 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.)));
         float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
         float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples) * (1. + near_ * .30 * (vn(q * 34.) - .5));
-        dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)));
+        dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)) * near_);
         colour = mix(colour, dune, sand);
         n = normalize(mix(n, float3(-.10 * cos(phase) * ripples, -.40 * cos(phase) * ripples, 1.), sand));
         finish.x = mix(finish.x, .96, sand);

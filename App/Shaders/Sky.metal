@@ -1,5 +1,5 @@
 // The sky: sunlight scattered through a real atmosphere, clouds with volume, a sun that sets, a moon that rises, stars.
-#include "Common.h"
+#include "Atmosphere.h"
 #include "ShaderTypes.h"
 
 constexpr sampler kVolume(filter::linear, address::repeat);
@@ -49,13 +49,6 @@ kernel void scatterSky(texture2d<float, access::write> air [[texture(0)]], textu
     }
     air.write(float4(R * kRayleigh, 1.), id);
     haze.write(float4(M * kMie, 1.), id);
-}
-
-static float3 atmosphere(texture2d<float> air, texture2d<float> haze, float exposure, float e, float da, float mu) {
-    float2 q = clamp(float2(sqrt(clamp(da / M_PI_F, 0., 1.)), sqrt(clamp((e + .02) / 1.2, 0., 1.))), .004, .996);
-    const float g = .78;
-    float pr = .0597 * (1. + mu * mu), pm = .1194 * (1. - g * g) * (1. + mu * mu) / ((2. + g * g) * pow(max(1e-4, 1. + g * g - 2. * g * mu), 1.5));
-    return (air.sample(kLinear, q).rgb * pr + haze.sample(kLinear, q).rgb * pm) * exposure;
 }
 
 // ---- clouds: marched through a slab of drifting vapour, each step shaded by the vapour towards the light ----
@@ -210,7 +203,7 @@ fragment float4 domeFragment(DomeOut in [[stage_in]], constant SkyUniforms& u [[
         float4 face = moonFace(n, u.moon);
         float away = acos(clamp(dot(n, u.moon), -1., 1.));
         c += u.moonStrength * float3(.40, .55, .95) * (.16 * exp(-away * 6.) + .26 * exp(-away * 20.) + .30 * exp(-max(0., away - .027) * 90.));
-        c = mix(c, face.rgb * u.moonStrength, face.a * u.moonStrength);
+        c = mix(c, c * .3 + max(c * .7, face.rgb * u.moonStrength), face.a);  // by day the air in front of it is brighter
     }
     c += disc;
 

@@ -16,7 +16,7 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
     init(frame: NSRect, options: LaunchOptions) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
         renderer = try Renderer(device: device, output: .rgba16Float)
-        game = Game(fractures: renderer.fractures)
+        game = Game(layer: options.layer, fractures: renderer.fractures)
         game.heldHour = options.hour
         game.autoplay = options.plays
         game.sound = Sound()
@@ -112,7 +112,8 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
     override func keyDown(with e: NSEvent) {
         switch e.charactersIgnoringModifiers {
         case "h": game.board.showHint()
-        case "r": game.restart()
+        case "r": game.begin(game.layer)
+        case "n": game.begin((game.layer + 1) % 7)
         case "p", " ": isPaused.toggle()
         case "[": game.heldHour = max(0, (game.heldHour ?? game.hour) - 0.02)
         case "]": game.heldHour = min(1, (game.heldHour ?? game.hour) + 0.02)

@@ -1,0 +1,171 @@
+import GameCore
+import Metal
+import simd
+
+/// Draws the building site and everything on the forecourt around it.
+final class Wonder {
+    /// Things of stone that share a shape and a way of being cut.
+    fileprivate struct Run {
+        var mesh: Mesh
+        var material: StoneMaterial
+        var memory: MTLBuffer
+        var offset = 0
+        var count = 1
+        var isPainted = false
+    }
+    fileprivate struct Thing {
+        var mesh: Mesh
+        var memory: MTLBuffer
+        var offset = 0
+        var count = 1
+        /// Stands by the board, where shadows are finest.
+        var isNear = false
+    }
+    struct Load {
+        fileprivate var stones: [Run] = []
+        fileprivate var ramp = 0, rampCount = 0, rampPlace = 0
+        fileprivate var painted: [Thing] = []
+        fileprivate var casing: Run?
+    }
+
+    private let device: MTLDevice
+    private let stone, paintedStone, casing, painted: MTLRenderPipelineState
+    private let stoneShadow, paintedShadow: MTLRenderPipelineState
+    private let block, bed, casingShape, capstone, sleeper, crane, line, bowl, coals: Mesh
+    private var fixed: [Run] = []
+    private var fixedPainted: [Thing] = []
+
+    init(_ kit: PipelineKit) throws {
+        device = kit.device
+        stone = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
+        paintedStone = try kit.scene("paintedStoneVertex", "stoneFragment", blend: .over)
+        casing = try kit.scene("stoneVertex", "casingFragment")
+        painted = try kit.scene("paintedVertex", "paintedFragment")
+        stoneShadow = try kit.shadow("stoneShadow")
+        paintedShadow = try kit.shadow("paintedShadow")
+        block = Solid.block(worn: 0.045).mesh(device)
+        bed = Solid.block(worn: 0.01).mesh(device)
+        // the casing is a shell a little larger than the steps
+        casingShape = Solid.pyramid(half: 7 * Worksite.stone + 0.144, height: Worksite.apex + 0.2).mesh(device)
+        var cap = Painted()
+        cap.add(.pyramid(half: Worksite.stone + 0.035, height: Worksite.apex - Float(Worksite.courses) * Worksite.courseHeight + 0.02), Props.gold, rough: 0.16, metal: 1)
+        capstone = cap.mesh(device)
+        sleeper = Props.sleeper().mesh(device)
+        crane = Props.crane().mesh(device)
+        line = Props.surveyLine(Worksite.half(0) + 0.30).mesh(device)
+        bowl = Props.bowl().mesh(device)
+        coals = Props.coals().mesh(device)
+        furnish()
+    }
+
+    /// What never moves: steps, jars, timber, the colonnade.
+    private func furnish() {
+        let y = Place.ground
+        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData], painted: Bool = false) { fixed.append(Run(mesh: mesh, material: m, memory: device.buffer(list), count: list.count, isPainted: painted)) }
+
+        let step = Solid.block(worn: 0.03).mesh(device), pale = SIMD3<Float>(0.80, 0.62, 0.41)
+        var steps: [InstanceData] = []
+        for i in 0..<7 { steps.append(InstanceData(.place([Float(i - 3) * 1.76, y + 0.06, -0.12], size: [1.74, 0.13, 2.6]), vary: 0.37, tint: pale)) }
+        for i in 0..<6 { steps.append(InstanceData(.place([(Float(i) - 2.5) * 1.92, y + 0.19, -0.2], size: [1.90, 0.13, 2.0]), vary: 0.37, tint: pale)) }
+        run(step, StoneMaterial.cut(scale: 0.8, bump: 0.35, dust: 0, tone: 0.6, pits: 0.5), steps)
+
+        let clay: [SIMD3<Float>] = [[0.52, 0.24, 0.12], [0.60, 0.33, 0.17], [0.40, 0.19, 0.10]]
+        let jars: [(Float, Float, Float)] = [(-9.0, 0.7, 0.95), (-8.45, 0.45, 0.75), (-9.55, 0.35, 0.8), (8.9, 0.75, 0.9), (9.45, 1.1, 0.7)]
+        run(Props.jar().mesh(device), StoneMaterial.cut(scale: 5, bump: 0.35, dust: 0, rough: 0.85), jars.enumerated().map { i, j in
+            InstanceData(.place([j.0, y, j.1], turn: [0, Float(i) * 1.7, 0], size: SIMD3(repeating: j.2)), vary: 0.37, tint: clay[i % 3])
+        })
+
+        let columns = [SIMD2<Float>(-12.4, -6.5), SIMD2(-14.6, -12.5), SIMD2(-16.8, -18.5)].map { InstanceData(.place([$0.x, y, $0.y], turn: [0, 0.3, 0]), vary: 0.37) }
+        run(Props.column().mesh(device), StoneMaterial.cut(scale: 1.2, bump: 1, dust: 0.1), columns, painted: true)
+        run(step, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.35),
+            [InstanceData(.place([-14.6, y + 9.75, -12.5], turn: [0, atan2(2.2, 6), 0], size: [1.7, 1.1, 15.6]), vary: 0.37, tint: [0.66, 0.49, 0.32])])
+
+        fixedPainted.append(Thing(mesh: Props.logs().mesh(device), memory: device.buffer([InstanceData(.translation([-9.6, y, -1.3]))])))
+    }
+
+    func load(_ s: SiteScene, bowls: [(at: SIMD3<Float>, size: Float, heat: Float)], goldGlow: Float, _ arena: Arena) -> Load {
+        var out = Load()
+        let memory = arena.buffer
+        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData]) {
+            if !list.isEmpty { out.stones.append(Run(mesh: mesh, material: m, memory: memory, offset: arena.push(list), count: list.count)) }
+        }
+        func paint(_ mesh: Mesh, _ list: [InstanceData], near: Bool = false) {
+            if !list.isEmpty { out.painted.append(Thing(mesh: mesh, memory: memory, offset: arena.push(list), count: list.count, isNear: near)) }
+        }
+
+        let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
+        if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, worn: true), s.stones) }
+        run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)])
+        run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
+        paint(sleeper, s.sleepers.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
+        if !s.ramp.isEmpty {
+            out.ramp = arena.push(s.ramp)
+            out.rampCount = s.ramp.count / 6
+            out.rampPlace = arena.push(InstanceData(.translation([0, -s.rampDrop, 0]), vary: 0.37, tint: [0.40, 0.27, 0.16]))
+        }
+        let beside = s.base * .translation([Worksite.half(0) + 2.0, 0, -1.5])
+        paint(crane, [InstanceData(beside)])
+        run(block, StoneMaterial.cut(scale: 2.3, bump: 1, dust: 0.35, worn: true), [InstanceData(beside * .place([-3.0, 0.8, 0.2], size: [0.62, 0.44, 0.5]), vary: 0.6, tint: limestone)])
+        if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
+        paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
+        paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
+        paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
+        if s.casing > 0 {
+            var m = StoneMaterial.cut(scale: 1.2, bump: 0.13, dust: 0, rough: 0.62, tone: 0.16, pits: 0.30)
+            m.cut = mix(Worksite.apex - 0.9, -0.01, s.casing)
+            out.casing = Run(mesh: casingShape, material: m, memory: memory, offset: arena.push(InstanceData(s.base, vary: 0.37, tint: [0.80, 0.74, 0.62])))
+        }
+        return out
+    }
+
+    func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {
+        e.set(quarry)
+        func set(_ m: StoneMaterial) {
+            var m = m
+            e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
+        }
+        e.setRenderPipelineState(stone)
+        for r in load.stones + fixed where !r.isPainted {
+            set(r.material)
+            e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
+        }
+        if load.rampCount > 0 {
+            set(StoneMaterial.cut(scale: 1.3, bump: 0.9, dust: 0.7))
+            drawRamp(load, e, memory)
+        }
+        e.setRenderPipelineState(paintedStone)
+        for r in fixed where r.isPainted {
+            set(r.material)
+            e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
+        }
+        if let c = load.casing {
+            e.setRenderPipelineState(casing)
+            set(c.material)
+            e.draw(c.mesh, c.memory, at: c.offset)
+        }
+        e.setRenderPipelineState(painted)
+        for p in load.painted + fixedPainted { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+    }
+
+    /// Casts shadows into the map around the board (only what stands there) or into the one for the whole site.
+    func shadow(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, nearOnly: Bool) {
+        e.setRenderPipelineState(stoneShadow)
+        for r in (nearOnly ? fixed : load.stones + fixed) where !r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) }
+        if load.rampCount > 0, !nearOnly { drawRamp(load, e, memory) }
+        e.setRenderPipelineState(paintedShadow)
+        if !nearOnly { for r in fixed where r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) } }
+        for p in load.painted + fixedPainted where p.isNear || !nearOnly { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+    }
+
+    private func drawRamp(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer) {
+        e.setVertexBuffer(memory, offset: load.ramp, index: 0)
+        e.setVertexBuffer(memory, offset: load.rampPlace, index: 1)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: load.rampCount)
+    }
+}
+
+extension StoneMaterial {
+    static func cut(scale: Float, bump: Float, dust: Float, rough: Float = 1, tone: Float = 1, pits: Float = 1, worn: Bool = false) -> StoneMaterial {
+        StoneMaterial(scale: scale, bump: bump, roughness: rough, environment: 1, dust: dust, tone: tone, pits: pits, worn: worn ? 1 : 0, cut: 0, pad0: 0, pad1: 0, pad2: 0)
+    }
+}

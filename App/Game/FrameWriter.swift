@@ -15,7 +15,8 @@ struct FrameWriter {
             let began = CFAbsoluteTimeGetCurrent()
             let renderer = try Renderer(device: device, output: .bgra8Unorm_srgb)
             print(String(format: "ready in %.2f s on %@", CFAbsoluteTimeGetCurrent() - began, device.name))
-            let game = Game(fractures: renderer.fractures)
+            let game = Game(layer: options.layer, fractures: renderer.fractures)
+            game.fit(aspect: Float(options.width) / Float(options.height))
             game.heldHour = options.hour
             game.autoplay = options.plays
             var time: Float = 0

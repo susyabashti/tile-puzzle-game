@@ -1,41 +1,43 @@
 // Blocks of limestone and flying chips: solids without a carved face of their own.
-#include "Lighting.h"
+#include "Stone.h"
 
 struct SolidVertex {
     packed_float3 position;
     packed_float3 normal;
 };
-struct StoneOut {
-    float4 position [[position]];
-    float3 world;
-    float3 local;       // in world units along the block's own axes
-    float3 localNormal;
-    float3 half_ [[flat]];
-    float3 axisX [[flat]];
-    float3 axisY [[flat]];
-    float3 axisZ [[flat]];
-    float4 effect [[flat]];
-    float4 tint [[flat]];
+struct PaintedStoneVertex {
+    packed_float3 position;
+    packed_float3 normal;
+    packed_float3 colour;
+    packed_float2 finish;
 };
 
-vertex StoneOut stoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
-                            const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
-    float4x4 m = instances[iid].model;
+static StoneOut placeStone(float3 p, float3 n, float3 paint, const device InstanceData& inst, constant FrameUniforms& frame) {
+    float4x4 m = inst.model;
     float3 size = float3(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz)) + 1e-6;
-    float3 p = float3(v[vid].position);
     float4 w = m * float4(p, 1.);
     StoneOut o;
     o.position = frame.viewProjection * w;
     o.world = w.xyz;
     o.local = p * size;
-    o.localNormal = float3(v[vid].normal);
+    o.localNormal = n;
+    o.paint = paint;
     o.half_ = size * .5;
     o.axisX = m[0].xyz / size.x;
     o.axisY = m[1].xyz / size.y;
     o.axisZ = m[2].xyz / size.z;
-    o.effect = instances[iid].effect;
-    o.tint = instances[iid].tint;
+    o.effect = inst.effect;
+    o.tint = inst.tint;
     return o;
+}
+vertex StoneOut stoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
+                            const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
+    return placeStone(float3(v[vid].position), float3(v[vid].normal), float3(1.), instances[iid], frame);
+}
+// Stone with paint on it, such as the columns of the temple.
+vertex StoneOut paintedStoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedStoneVertex* v [[buffer(0)]],
+                                   const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
+    return placeStone(float3(v[vid].position), float3(v[vid].normal), float3(v[vid].colour), instances[iid], frame);
 }
 vertex float4 stoneShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
                           const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
@@ -44,50 +46,31 @@ vertex float4 stoneShadow(uint vid [[vertex_id]], uint iid [[instance_id]], cons
     return float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.);
 }
 
-static float2 flip(float2 u) { return 1. - 2. * gmod(floor(u), 2.); }  // mirrored tiles turn their slopes around
-
 fragment float4 stoneFragment(StoneOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant StoneMaterial& m [[buffer(3)]],
                               texture2d<float> relief [[texture(0)]], texture2d<float> colourMap [[texture(1)]], texture2d<float> finishMap [[texture(2)]],
                               texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
-    float vary = in.effect.z;
-    float3 ln = normalize(in.localNormal), W = pow(abs(ln), float3(6.));
-    W /= W.x + W.y + W.z;
-    float3 q = in.local * m.scale * .25 + vary * float3(7.13, 3.71, 5.37);
-    float2 a = q.zy, b = q.xz + float2(.37, .11), c = q.xy + float2(.19, .63);
-    float3 al = colourMap.sample(kMirror, a).rgb * W.x + colourMap.sample(kMirror, b).rgb * W.y + colourMap.sample(kMirror, c).rgb * W.z;
-    al = mix(float3(.80), al, m.tone);
-    al *= al * 1.5;
-    float4 na = relief.sample(kMirror, a), nb = relief.sample(kMirror, b), nc = relief.sample(kMirror, c);
-    na.xy *= flip(a);
-    nb.xy *= flip(b);
-    nc.xy *= flip(c);
-    float3 n = normalize(ln + m.bump * (float3(0., na.y, na.x) * W.x + float3(nb.x, 0., nb.y) * W.y + float3(nc.xy, 0.) * W.z));
-    float ao = mix(1., na.w * W.x + nb.w * W.y + nc.w * W.z, m.pits), rough = finishMap.sample(kMirror, b).r;
-    float3 colour = in.tint.rgb * al * (.93 + .14 * vary);
-    if (m.worn) {  // edges catch the light where they are chipped
-        float3 e3 = in.half_ - abs(in.local) + W * 9.;
-        float edge = min3(e3.x, e3.y, e3.z), broken = (nc.z + na.z) * .4;
-        colour *= 1. + .13 * exp(-pow((edge - .020 - broken * .12) / .016, 2.));
-        ao *= mix(.42, 1., sstep(.0, .030, edge));
-    }
-    float3x3 axes = float3x3(in.axisX, in.axisY, in.axisZ);
-    float3 normal = normalize(axes * n);
-    float up = sstep(.55, .95, (axes * ln).y);
-    colour = mix(colour, frame.dustColour * (.75 + .5 * nb.z * 8.), up * m.dust * sstep(.35, .75, al.g + .3 * fract(vary * 7.)));
-
-    Finish f;
-    f.albedo = colour;
-    f.roughness = clamp(rough * m.roughness, .05, 1.);
-    f.metallic = 0.;
-    f.coat = 0.;
-    f.coatRoughness = .1;
-    f.environment = m.environment;
-    f.occlusion = ao;
-    f.glass = 0.;
-    f.emission = float3(1., .7, .3) * in.effect.x;
-    LightContext c_ = {frame, environment, shadowMap};
-    float3 lit = shade(c_, f, in.world, normal, normalize(frame.camera - in.world), in.position.xy);
+    StoneFace face = stoneFace(in, frame, m, relief, colourMap, finishMap);
+    LightContext c = {frame, environment, shadowMap};
+    float3 lit = shade(c, face.finish, in.world, face.normal, normalize(frame.camera - in.world), in.position.xy);
     return float4(throughAir(frame, lit, in.world), 1.) * in.effect.w;
+}
+
+// The smooth white casing that slides down over the steps when all is built. `cut` is how low it has come.
+fragment float4 casingFragment(StoneOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant StoneMaterial& m [[buffer(3)]],
+                               texture2d<float> relief [[texture(0)]], texture2d<float> colourMap [[texture(1)]], texture2d<float> finishMap [[texture(2)]],
+                               texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
+    float y = in.local.y;
+    if (y < m.cut || y > 6.02) discard_fragment();
+    StoneFace face = stoneFace(in, frame, m, relief, colourMap, finishMap);
+    float row = floor(y / .5), up = fract(y / .5), odd = gmod(row, 2.) * .5;
+    float along = (abs(in.localNormal.x) > abs(in.localNormal.z) ? in.local.z : in.local.x) / 1.1, u = along + odd, across = fract(u);
+    float a = max(.013, 1.1 * fwidth(y / .5)), b = max(.008, 1.1 * fwidth(along));
+    float joint = max(1. - sstep(0., a, min(up, 1. - up)), (1. - sstep(0., b, min(across, 1. - across))) * min(1., .012 / b + .35));
+    face.finish.albedo *= (.86 + .20 * h21(float2(row, floor(u)))) * (1. - .50 * joint);
+    face.finish.emission += float3(1., .72, .34) * 2.2 * exp(-(y - m.cut) * 9.) * step(.02, m.cut);
+    LightContext c = {frame, environment, shadowMap};
+    float3 lit = shade(c, face.finish, in.world, face.normal, normalize(frame.camera - in.world), in.position.xy);
+    return float4(throughAir(frame, lit, in.world), 1.);
 }
 
 // Small broken pieces of gold, gem or stone. Effect: x glow, y metal, z roughness, w opacity.

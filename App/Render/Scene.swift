@@ -1,3 +1,4 @@
+import GameCore
 import simd
 
 /// Everything the renderer needs to know to draw one frame. The game fills it in; the renderer only reads it.
@@ -24,6 +25,13 @@ struct Scene {
     /// The same under things that lie on the ground: x, z, half width and strength.
     var groundContacts: [SIMD4<Float>] = []
     var particles: [ParticleData] = []
+    /// Everybody's skeletons, one after the other, and how they look.
+    var bones: [Bone] = []
+    var people: [(isNear: Bool, data: PersonData)] = []
+    var tools: [Crew.Tool: [InstanceData]] = [:]
+    var site = SiteScene()
+    /// Bowls of fire: where they stand, how big they are, and how brightly each burns just now (0...1).
+    var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] = []
     var patience: Float = 1
     var alarm: Float = 0
     var gems: SIMD4<Float> = .zero

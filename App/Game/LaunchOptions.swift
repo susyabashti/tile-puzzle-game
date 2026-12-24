@@ -7,6 +7,7 @@ import Foundation
 ///   --hour 0.7          hold the light at one time of day (0 sunrise, 1 night)
 ///   --day 0,0.3,0.6     then one more picture for each of these hours
 ///   --play              the game plays by itself
+///   --layer 3           start with this part of the wonder, 0 to 6
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --window            stay in a window instead of filling the screen
 struct LaunchOptions {
@@ -17,6 +18,7 @@ struct LaunchOptions {
     var hour: Float?
     var day: [Float] = []
     var plays = false
+    var layer = 0
     var measure: Double?
     var staysInWindow = false
 
@@ -32,6 +34,7 @@ struct LaunchOptions {
             case "--hour": hour = rest.popFirst().flatMap { Float($0) }
             case "--day": day = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? []
             case "--play": plays = true
+            case "--layer": layer = min(max(rest.popFirst().flatMap { Int($0) } ?? 0, 0), 6)
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true

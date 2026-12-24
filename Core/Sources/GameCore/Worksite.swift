@@ -52,6 +52,8 @@ public final class Worksite {
     public private(set) var claimed = 0
     public private(set) var laid = 0
     public var hasCapstone: Bool { capstone > 0 }
+    /// The last level of a wonder also brings the capstone.
+    public var isTopLayer: Bool { layer == Self.layers.count - 1 }
     /// Stones just laid, waiting for a mason.
     var fresh: [Int] = []
 

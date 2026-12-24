@@ -2,10 +2,14 @@ import Foundation
 import GameCore
 import simd
 
-/// The living world: the board, the stones that fall out of it, the light of the day and everything that sparkles.
+/// The living world: the board, the stones that fall out of it, the people who carry them, the wonder they build,
+/// the light of the day and everything that sparkles.
 final class Game {
     let board: Board
-    private(set) var stones = RigidWorld(ground: Place.ground)
+    let stones = RigidWorld(ground: Place.ground)
+    let site: Worksite
+    let crew: Crew
+    private let siteModel: SiteModel
     private(set) var particles = Particles()
     private var chips: [Chip] = []
     private var time: Float = 0
@@ -26,7 +30,6 @@ final class Game {
         let body: Body
         let vary: Float
         let tint: SIMD3<Float>
-        var fade: Float = 1
     }
     private var blocks: [Stone] = []
     private struct Leaving {
@@ -36,6 +39,23 @@ final class Game {
         var body: Body?
     }
     private var keystones: [Leaving] = []
+    /// Keystones that have found their place in the wall.
+    private var plaques: [(slot: Int, seed: Float)] = []
+    private var golden: Body?
+
+    /// Where the evening of a level has got to.
+    private enum Stage { case playing, lastStones, celebration(since: Float), strike(since: Float) }
+    private var stage = Stage.playing
+    /// Which of the seven levels of this wonder is being played.
+    private(set) var layer: Int
+    private var level: Level
+    private var broken = 0
+    private var stonesMade = 0
+    private var joy: Float = 0
+    /// 0 open, 1 closed: the short dark between two days.
+    private var curtain: Float = 0
+    private var aspect: Float = 0
+    private var emberClock: Float = 0
 
     private var shake: Float = 0
     private var pointer = SIMD2<Float>.zero
@@ -43,7 +63,6 @@ final class Game {
     private var gems = SIMD4<Float>.zero
     private var patience: Float = 1
     private var shownPatience: Float = 1
-    private var dealtAgainIn: Float?
 
     var autoplay = false
     private var nextMove: Float = 1.2
@@ -58,10 +77,25 @@ final class Game {
     private static let dust = SIMD3<Float>(0.78, 0.56, 0.34)
     private static let limestone = SIMD3<Float>(0.95, 0.74, 0.51)
 
-    init(level: Level = .preview, fractures: [Fracture]) {
+    init(level: Level = .preview, layer: Int = 0, fractures: [Fracture]) {
         board = Board(level: level)
         self.fractures = fractures
+        self.layer = layer
+        self.level = level
+        site = Worksite(layer: layer)
         stones.fixed = [Fixed(centre: [0, -4.95, -0.2], half: [5.3, 0.6, 0.62])]  // the sill of the temple
+        crew = Crew(site: site, stones: stones)
+        siteModel = SiteModel(site)
+    }
+
+    /// Fits the site and the crew into what a window of this shape can see.
+    func fit(aspect a: Float) {
+        guard a != aspect else { return }
+        aspect = a
+        let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * a, spread = (distance + 19) / distance
+        let x = clamp(half * spread - 4.4, 5.45 * spread + 3.2, 5.45 * spread + 5.6)
+        site.place(centre: [x, Place.ground, -19], turn: 0.25, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
+        crew.fit(halfWidth: half)
     }
 
     // MARK: Time
@@ -82,6 +116,10 @@ final class Game {
         for _ in 0..<stoneSteps { stones.step(dt / Float(stoneSteps)) }
         for i in stones.takeImpacts() { landed(i) }
 
+        crew.update(dt, mood: mood)
+        for e in crew.takeEvents() { answer(e) }
+        siteModel.update(site)
+
         particles.update(dt)
         chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
         updateLoose(dt)
@@ -91,23 +129,86 @@ final class Game {
         ease(&sway.x, to: pointer.x, rate: 3.6, dt)
         ease(&sway.y, to: pointer.y, rate: 3.6, dt)
         for i in 0..<4 { ease(&gems[i], to: i < board.charge ? 1 : 0, rate: 6, dt) }
-        if !board.isCleared { patience = max(0.02, patience - dt / 150) }
         ease(&shownPatience, to: patience, rate: 5, dt)
+        joy = max(0, joy - dt)
+        followTheDay(dt)
+    }
 
-        let built = 1 - Float(board.tilesLeft) / Float(max(board.tilesTotal, 1))
-        let goal = board.isCleared ? 1 : 0.02 + 0.84 * built
-        hour += min(max(goal - hour, -dt), dt * (board.isCleared ? 0.05 : 0.02))
-        if let left = dealtAgainIn {
-            dealtAgainIn = left - dt
-            if left < 0 { restart() }
+    // MARK: The course of a level
+
+    private var mood: Crew.Mood {
+        switch stage {
+        case .strike: return .strike
+        case .celebration: return .cheer
+        case .lastStones: return .work
+        case .playing: return joy > 0 ? .cheer : patience < 0.25 ? .grumble : .work
         }
     }
 
-    func restart() {
-        var level = Level.preview
+    private func followTheDay(_ dt: Float) {
+        // the sun moves as the wonder grows
+        var goal = 0.02 + 0.84 * site.progress, pace = dt * 0.02
+        switch stage {
+        case .playing:
+            patience -= dt / level.patience
+            if patience <= 0 {
+                patience = 0
+                board.isLocked = true
+                stage = .strike(since: time)
+            }
+        case .strike(let since):
+            goal = hour
+            if time - since > 9 { darken(dt, then: layer) }
+        case .lastStones:
+            crew.rush = clamp(1 + Float(site.total - site.laid) / 9, 1.6, 5)
+            guard site.laid == site.total, !crew.isBusy else { break }
+            if site.isTopLayer, !site.hasCapstone {
+                if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: [0.317, 0.214, 0.317], velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
+                break
+            }
+            crew.rush = 1
+            crew.celebrate(true)
+            if site.isTopLayer { site.finish() }
+            sound?.play(.win)
+            stage = .celebration(since: time)
+        case .celebration(let since):
+            goal = 1
+            pace = dt * 0.06
+            if time - since > (site.isTopLayer ? 15 : 9) { darken(dt, then: (layer + 1) % Worksite.layers.count) }
+        }
+        hour += min(max(goal - hour, -dt), pace)
+        if !isDarkening { curtain = max(0, curtain - dt / 1.2) }
+        isDarkening = false
+    }
+    private var isDarkening = false
+
+    /// Darkness, and then a new morning for this level or the next.
+    private func darken(_ dt: Float, then next: Int) {
+        isDarkening = true
+        curtain += dt
+        if curtain >= 1 {
+            curtain = 1
+            begin(next)
+        }
+    }
+
+    func begin(_ next: Int) {
         level.seed = UInt64.random(in: 0...UInt64.max)
+        layer = next
         board.deal(level)
-        dealtAgainIn = nil
+        board.isLocked = false
+        stones.removeAll()
+        blocks = []
+        fragments = []
+        keystones = []
+        plaques = []
+        golden = nil
+        site.begin(layer: next)
+        crew.reset()
+        crew.fit(halfWidth: 6.55 * aspect)
+        stage = .playing
+        broken = 0
+        stonesMade = 0
         patience = 1
         hour = 0
     }
@@ -123,21 +224,14 @@ final class Game {
             let u = clamp(keystones[i].age / 0.30), k = u * u * (3 - 2 * u)
             keystones[i].at.z = mix(0.02, 1.15, k)
             if u >= 1 {
-                keystones[i].body = stones.add(.keystone, at: keystones[i].at, half: [0.44, 0.44, 0.16], velocity: [0, 0, 0.5], spin: [-0.8, 0, 0], bounce: 0.1)
+                let body = stones.add(.keystone, at: keystones[i].at, half: SIMD3(0.44, 0.44, 0.16) * Self.keystoneSize, velocity: [0, 0, 0.5], spin: [-0.8, 0, 0], bounce: 0.1)
+                body.tag = i
+                keystones[i].body = body
             }
         }
-        // without the crew the heap would grow for ever: the oldest stones wear away
-        var spare = blocks.count - 70
-        for i in blocks.indices where spare > 0 && blocks[i].body.isAsleep {
-            blocks[i].fade -= dt * 1.5
-            spare -= 1
-        }
-        blocks.removeAll { b in
-            guard b.fade <= 0 else { return false }
-            stones.remove(b.body)
-            return true
-        }
     }
+    /// A keystone shrinks a little on its way out, so that one worker can carry it.
+    private static let keystoneSize: Float = 0.66
 
     // MARK: Hands
 
@@ -228,9 +322,11 @@ final class Game {
         case .refused: sound?.play(.refuse)
         case .matched(let combo): sound?.play(.match(combo - 1))
         case .popped(let kind, let at, let combo): burst(kind, world(at), combo > 1 ? 1.15 : 1)
-        case .tileBroken(let c, let r, let finished, _):
+        case .tileBroken(let c, let r, _, _):
             patience = min(1, patience + 0.012)
-            if finished { breakTile(c, r) }
+            broken += 1
+            crew.lookUp()
+            breakTile(c, r)
         case .bareMatch: break
         case .born(_, let at):
             particles.add(Particle(at: world(at, 0.7), size: 0.5, endSize: 3, colour: Self.spark, opacity: 0.9, life: 0.6))
@@ -256,10 +352,45 @@ final class Game {
         case .keystoneOut(let seed, let at, _):
             keystones.append(Leaving(at: world(at, 0.02), seed: seed))
             patience = min(1, patience + 0.18)
+            joy = 2.2
         case .redrawn: sound?.play(.swap)
         case .cleared:
             sound?.play(.win)
-            dealtAgainIn = 18
+            stage = .lastStones
+        }
+    }
+
+    // MARK: What the crew does
+
+    private func answer(_ event: Crew.Event) {
+        switch event {
+        case .lifted(let b):
+            puff(b.position - [0, b.half.y, 0], 2, 0.6, tint: 0.9)
+        case .laid(let b, let slot, let at):
+            sound?.play(.drop, volume: 0.35)
+            puff(at + [0, 0.1, 0.3], 3, 0.6, tint: 0.95)
+            if b === golden {
+                golden = nil
+                shake = max(shake, 0.5)
+                for _ in 0..<26 {
+                    let a = around(any(0, 6.28)), v = any(1, 5)
+                    particles.add(Particle(at: at + [0, 0.5, 0.3], velocity: SIMD3(a.x * v, a.y * v + 1, 0), gravity: 1.5, drag: 1.5, size: 0.30, endSize: 0.03, colour: Self.spark, life: any(1, 2)))
+                }
+                particles.add(Particle(at: at + [0, 0.5, 0.5], size: 1, endSize: 9, colour: Self.spark, opacity: 0.9, life: 1.3))
+            }
+            if let slot, let i = keystones.firstIndex(where: { $0.body === b }) {
+                plaques.append((slot, keystones[i].seed))
+                particles.add(Particle(at: at + [0, 0, 0.6], size: 0.8, endSize: 2.4, colour: Self.spark * 0.7, opacity: 0.8, life: 0.9, fadeIn: 0.05))
+            }
+            keystones.removeAll { $0.body === b }
+            blocks.removeAll { $0.body === b }
+        case .tapped(let at):
+            sound?.play(.tink, volume: 0.12)
+            for _ in 0..<3 {
+                particles.add(Particle(kind: .dust, at: at, velocity: [any(-0.7, 0.7), any(0.7, 1.7), any(0, 1)], gravity: 5, size: 0.05, endSize: 0.02, colour: light(on: Self.dust), opacity: 0.9, life: 0.4, fadeIn: 0.01))
+            }
+        case .stepped(let at):
+            particles.add(Particle(kind: .dust, at: at + [0, 0.05, 0], velocity: [0, 0.15, 0], size: 0.10, endSize: 0.35, colour: light(on: Self.dust), opacity: 0.28, life: 0.8))
         }
     }
 
@@ -318,13 +449,17 @@ final class Game {
                 at: centre + [any(-0.4, 0.4), any(-0.4, 0.4), 0.15], velocity: [any(-2.4, 2.4), any(0.6, 4), any(2, 5)], size: [s * any(1, 1.6), s, s],
                 colour: Self.limestone * any(0.5, 0.75), life: any(1.0, 1.8)))
         }
-        for i in 0..<2 {
-            let side: Float = i == 0 ? -1 : 1, half = SIMD3<Float>(0.2425 * any(0.95, 1.03), 0.20, 0.22 * any(0.95, 1.03))
+        // as many blocks as the wonder needs, spread evenly over all the tiles
+        let done = Float(broken) / Float(max(board.tilesTotal, 1)), due = Int((Float(site.total - board.keystonesTotal) * done).rounded())
+        let corners: [SIMD2<Float>] = [[-0.25, -0.24], [0.25, 0.24], [0.25, -0.24], [-0.25, 0.24]]
+        for i in 0..<max(0, due - stonesMade) {
+            let o = corners[i % 4], half = SIMD3<Float>(0.2425 * any(0.95, 1.03), 0.20, 0.22 * any(0.95, 1.03))
             let body = stones.add(
-                .block, at: centre + [side * 0.24, side * 0.16, 0.42], half: half, turn: Turn(axis: [any(-1, 1), any(-1, 1), any(-1, 1)], angle: any(-0.25, 0.25)),
-                velocity: [side * any(0.1, 1.3), any(0.9, 2.6), any(3.0, 4.6)], spin: [any(-4, 4), any(-3, 3), any(-4, 4)], bounce: 0.16)
+                .block, at: centre + [o.x, o.y, 0.42 + Float(i / 4) * 0.45], half: half, turn: Turn(axis: [any(-1, 1), any(-1, 1), any(-1, 1)], angle: any(-0.25, 0.25)),
+                velocity: [o.x * any(0.4, 5), any(0.9, 2.6), any(3.0, 4.6)], spin: [any(-4, 4), any(-3, 3), any(-4, 4)], bounce: 0.16)
             blocks.append(Stone(body: body, vary: any(0, 1), tint: Self.limestone * any(0.93, 1.05)))
         }
+        stonesMade = max(stonesMade, due)
         puff(centre + [0, 0, 0.35], 6)
         particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.6, endSize: 0.8, colour: [1.5, 1.0, 0.5], opacity: 0.35, life: 0.25, fadeIn: 0.01))
         shake = max(shake, 0.10)
@@ -364,7 +499,43 @@ final class Game {
         shake = max(shake, 0.3)
     }
 
+    /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
+    private var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] {
+        let fire = Hour.at(heldHour ?? hour).hour.fire, r = Worksite.half(0) + 1, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
+        let late = clamp((fire - 1.6) / 2) * finished
+        let places: [(SIMD3<Float>, Float, Float)] = [
+            ([-6.45, Place.ground, 0.55], 1, 1), ([10.4, Place.ground, 0.10], 1, 1),
+            (site.world([-r - 0.9, 0, r + 0.5]), 0.66, late), (site.world([r + 0.9, 0, r + 0.5]), 0.66, late),
+        ]
+        return places.map { p in
+            let flicker: Float = 0.95 + 0.20 * sin(time * 11 + p.0.x) + 0.13 * sin(time * 23.7 + p.0.x * 2)
+            return (at: p.0, size: p.1, burning: p.2 * flicker)
+        }
+    }
+
+    private func flames(_ dt: Float) {
+        emberClock += dt
+        let h = Hour.at(heldHour ?? hour).hour
+        while emberClock > 0.05 {
+            emberClock -= 0.05
+            for b in bowls where b.burning > 0.25 {
+                let k = b.size, on = min(1, b.burning), top = b.at + [0, 2.05 * k, 0]
+                particles.add(Particle(
+                    kind: .flame, at: top + [any(-0.25, 0.25) * k, 0.67 * k, 0.3 * k], velocity: [0, 0.8 * k, 0], size: any(1.15, 1.65) * k * min(1, 0.4 + on), aspect: 1.45,
+                    colour: [2.6, 1, 1], opacity: 0.55, life: 0.55, fadeIn: 0.12))
+                if any(0, 1) < 0.3 {
+                    particles.add(Particle(
+                        at: top + [any(-0.3, 0.3) * k, 0.55 * k, 0.4], velocity: [any(-0.4, 0.4), any(1.6, 3.2) * k, 0], drag: 0.3, size: 0.09 * k, endSize: 0.02, colour: [4, 1.6, 0.4], life: any(1.1, 2.1)))
+                }
+            }
+        }
+        for b in bowls where b.burning > 0.3 && any(0, 1) < dt * 8 {
+            particles.add(Particle(at: b.at + [0, 2.8 * b.size, 0], size: 3.6 * b.size, colour: [1.1, 0.42, 0.1], opacity: 0.05 + 0.03 * h.fire, life: 0.4, fadeIn: 0.15))
+        }
+    }
+
     private func ambience(_ dt: Float) {
+        flames(dt)
         board.forEachRune { r in
             guard r.y < 7.6, r.state != .popping else { return }
             let p = world(r.place)
@@ -384,7 +555,7 @@ final class Game {
         if any(0, 1) < dt * 8 {  // motes in the light
             let h = Hour.at(heldHour ?? hour).hour
             particles.add(Particle(
-                at: [any(-10, 10), any(-5, 6), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.05, 0.11), colour: h.motes, opacity: 0.4, life: 4, fadeIn: 1.2))
+                at: [any(-10, 10), any(-5, 6), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.10, 0.24), colour: h.motes, opacity: 0.16, life: 4, fadeIn: 1.2))
         }
     }
 
@@ -398,12 +569,17 @@ final class Game {
     }
 
     func scene(aspect: Float) -> Scene {
+        fit(aspect: aspect)
+        siteModel.update(site)
         var s = Scene(camera: Self.camera(aspect: aspect, sway: sway, shake: shake, time: time), steadyCamera: Self.camera(aspect: aspect))
         s.hour = heldHour ?? hour
         s.time = time
         s.patience = shownPatience
         s.alarm = smooth(0.24, 0.16, patience)
         s.gems = gems
+        s.fade = curtain
+        s.site = siteModel.scene
+        s.bowls = bowls
 
         board.forEachRune { r in
             guard r.y < 8.05 else { return }  // still behind the lintel
@@ -419,11 +595,18 @@ final class Game {
         }
         for k in keystones {
             if let b = k.body {
-                s.runes[7].append(InstanceData(pose(b) * .translation([0, 0, -0.12]), vary: k.seed * 10))
+                s.runes[7].append(InstanceData(pose(b) * .scale(SIMD3(repeating: Self.keystoneSize)) * .translation([0, 0, -0.12]), vary: k.seed * 10))
             } else {
-                s.runes[7].append(InstanceData(.translation(k.at), vary: k.seed * 10))
+                let u = clamp(k.age / 0.30)
+                s.runes[7].append(InstanceData(.translation(k.at) * .scale(SIMD3(repeating: mix(1, Self.keystoneSize, u * u))), vary: k.seed * 10))
             }
         }
+        for p in plaques {
+            let at = site.world(site.slots[p.slot].at + [0, 0, Worksite.stone / 2 - 0.01])
+            s.runes[7].append(InstanceData(.translation(at) * .yawed(site.turn) * .scale(SIMD3(0.54, 0.46, 0.5)), vary: p.seed * 10))
+        }
+        if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: 0.42))) }
+        people(&s)
         for c in 0..<8 {
             for r in 0..<8 where board.layers[c][r] > 0 {
                 let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
@@ -437,7 +620,7 @@ final class Game {
                 instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), vary: 1)))
         }
         for b in blocks {
-            let grow = clamp(0.55 + b.body.age * 4) * max(b.fade, 0.01)
+            let grow = clamp(0.55 + b.body.age * 4)
             s.blocks.append(InstanceData(pose(b.body) * .scale(b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
             if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
@@ -445,6 +628,21 @@ final class Game {
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()
         return s
+    }
+    private func people(_ s: inout Scene) {
+        s.bones = crew.bones
+        for i in 0..<crew.count {
+            let l = crew.look(i), e = crew.eyes(i), at = crew.place(i)
+            var p = PersonData()
+            p.dress = [l.skin, l.hair, l.accent, l.extra]
+            p.face = [l.beard, l.grey, e.closed ? 1 : 0, l.girth]
+            p.gaze = [e.gaze.x, e.gaze.y, 0.8, Float(i)]
+            s.people.append((at.z > -8, p))
+            if at.y < Place.ground + 0.05 { s.groundContacts.append(SIMD4(at.x, at.z, 0.24, 0.75)) }
+        }
+        for p in crew.props {
+            s.tools[p.tool, default: []].append(InstanceData(.translation(p.at) * .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))) * .scale(SIMD3(repeating: 0.8))))
+        }
     }
     private func pose(_ b: Body) -> simd_float4x4 { .translation(b.position) * .rotation(simd_quatf(vector: SIMD4(b.turn.v, b.turn.w))) }
 }

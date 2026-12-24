@@ -142,7 +142,7 @@ extension Particles {
     /// A rune is spent. Every kind goes in its own way, and all of them grow with the chain.
     mutating func burst(_ kind: RuneKind, at p: SIMD3<Float>, combo: Int) {
         let c = Radiance.of(kind), chain = Float(min(max(combo, 1), 6) - 1), grow = 1 + 0.10 * chain, front = p + SIMD3<Float>(0, 0, 0.25)
-        add(Particle(at: p, size: 0.8, endSize: 1.8 * grow, colour: c * 1.7, opacity: 0.75, life: 0.32, fadeIn: 0.015))
+        add(Particle(at: p, size: 0.8, endSize: 1.8 * grow, colour: c * 1.3, opacity: 0.55, life: 0.28, fadeIn: 0.015))
         switch kind {
         case .sun:  // flares up, and throws embers
             add(Particle(kind: .sun, at: front, size: 1.1 * grow, endSize: 2.25 * grow, angle: between(0, 6.28), turning: 0.7, colour: [1.9, 0.85, 0.14], life: 0.60, fadeIn: 0.02))
@@ -154,10 +154,10 @@ extension Particles {
                 let way = anyWay(), v = between(1.2, 3.4), fly = SIMD3<Float>(way.x * v, way.y * v + 1.8, between(0, 1.5))
                 add(Particle(at: p + SIMD3<Float>(way * 0.25, 0.1), velocity: fly, gravity: 8, drag: 0.8, size: between(0.10, 0.19), endSize: 0.06, colour: [0.5, 1.4, 3.4], life: between(0.4, 0.75), fadeIn: 0.01))
             }
-        case .scarab:  // spreads its wings and rises
-            add(Particle(kind: .wings, at: front, velocity: [0, 0.75, 0], drag: 1.2, size: 1.85 * grow, endSize: 2.5 * grow, colour: [0.12, 1.75, 0.80], life: 0.68, fadeIn: 0.02))
+        case .scarab:  // spreads golden wings and rises
+            add(Particle(kind: .wings, at: front, velocity: [0, 0.75, 0], drag: 1.2, size: 1.45 * grow, endSize: 2.0 * grow, colour: [0.05, 1.10, 0.36], life: 0.58, fadeIn: 0.02))
             for side in [Float(-1), 1] {
-                add(Particle(kind: .glint, at: front + SIMD3<Float>(side * 0.35, 0, 0.1), velocity: [side * 1.5, 0.8, 0], size: 0.4, endSize: 1.3, turning: side, colour: [1.3, 2.8, 1.9], life: 0.42, fadeIn: 0.08, delay: 0.10))
+                add(Particle(kind: .glint, at: front + SIMD3<Float>(side * 0.35, 0, 0.1), velocity: [side * 1.5, 0.8, 0], size: 0.4, endSize: 1.1, turning: side, colour: [2.6, 1.9, 0.8], life: 0.38, fadeIn: 0.08, delay: 0.10))
             }
             sparks(8, at: p, [0.7, 2.8, 1.3], speed: 1.5...4.5, gravity: 4, up: 2)
         case .ankh:  // the sign of life beats twice and goes up
@@ -289,13 +289,13 @@ extension Particles {
 
     /// Molten light wells up as a tile breaks. When nothing is left of it, the blue below lights up.
     mutating func tileBreaks(at p: SIMD3<Float>, isBare: Bool) {
-        add(Particle(at: p + [0, 0, 0.45], size: 1.6, endSize: 0.9, colour: Radiance.molten * 2.2, opacity: 0.6, life: 0.30, fadeIn: 0.01))
-        add(Particle(kind: .cell, at: p + [0, 0, 0.24], size: 1.5, colour: Radiance.molten * 2.6, opacity: 0.9, life: 0.36, fadeIn: 0.01))
+        add(Particle(at: p + [0, 0, 0.45], size: 1.6, endSize: 0.9, colour: Radiance.molten * 1.7, opacity: 0.5, life: 0.26, fadeIn: 0.01))
+        add(Particle(kind: .cell, at: p + [0, 0, 0.24], size: 1.5, colour: Radiance.molten * 1.9, opacity: 0.7, life: 0.30, fadeIn: 0.01))
         sparks(8, at: p + [0, 0, 0.3], [3.4, 1.35, 0.25], speed: 1.5...4.6, gravity: 11, up: 2.4, life: 0.5)
         guard isBare else { return }
         let floor = p + SIMD3<Float>(0, 0, 0.10)
-        add(Particle(at: floor, size: 1.1, endSize: 1.65, colour: Radiance.water * 2.6, opacity: 0.75, life: 0.75, fadeIn: 0.12, delay: 0.08))
-        add(Particle(kind: .cell, at: floor + [0, 0, 0.14], size: 1.5, colour: [0.35, 1.15, 3.0], opacity: 0.9, life: 0.75, fadeIn: 0.10, delay: 0.12))
+        add(Particle(at: floor, size: 1.1, endSize: 1.65, colour: Radiance.water * 1.8, opacity: 0.6, life: 0.6, fadeIn: 0.12, delay: 0.08))
+        add(Particle(kind: .cell, at: floor + [0, 0, 0.14], size: 1.5, colour: [0.22, 0.80, 2.4], opacity: 0.7, life: 0.6, fadeIn: 0.10, delay: 0.12))
         motes(4, at: p + [0, 0, 0.35], [0.7, 1.7, 3.4], speed: 0.4, rise: 1.1, size: 0.10, life: 0.6)
     }
 

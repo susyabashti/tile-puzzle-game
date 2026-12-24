@@ -225,10 +225,10 @@ extension Director {
     }
     private func wrath() {
         let t = game.sinceWrath
-        guard t < 2.2, sheets.isEmpty else { return }
-        let a = clamp(t / 0.16) * clamp((2.2 - t) / 0.5), grow: Float = canvas.isStill ? 1 : 1 + 0.35 * powf(1 - clamp(t / 0.28), 3) + 0.02 * t
+        guard t < 1.6, sheets.isEmpty else { return }
+        let a = clamp(t / 0.16) * clamp((1.6 - t) / 0.4), grow: Float = canvas.isStill ? 1 : 1 + 0.35 * powf(1 - clamp(t / 0.28), 3) + 0.02 * t
         canvas.group(alpha: a, zoom: grow, live: false) {
-            canvas.glow(Box(300, 380, 1132, 320), Ink(0x260C02, 0.88), Ink(0x260C02, 0))
+            canvas.glow(Box(300, 380, 1132, 320), Ink(0x260C02, 0.6), Ink(0x260C02, 0))
             let b = Box(437, 452, 854, 180)
             canvas.halo(.wrath, b, blur: 30, Ink(0x1E0800, 0.95), strength: 1.7)
             canvas.halo(.wrath, b, blur: 7, Ink(0xFF8A1E, 0.8))

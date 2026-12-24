@@ -59,7 +59,7 @@ static float4 sunSign(float2 p, float t, float seed, float3 c) {
     float3 light = mix(float3(1., .90, .55) * max3(c.r, c.g, c.b), c * float3(1.1, .80, .6), sstep(.0, .8, u)) * ray + float3(1., .70, .24) * (1.7 * disc * (.6 + .4 * sstep(.24, .05, r)) + 1.6 * rim);
     return float4(light, saturate(ray + disc + rim));
 }
-/// The scarab spreads its wings round a golden sun, and a glint runs over the feathers as they open.
+/// The scarab spreads golden wings with emerald in them round a sun, and a glint runs over the feathers as they open.
 static float4 wingSign(float2 p, float t, float3 c) {
     float2 q = float2(abs(p.x) - .02, (p.y + .24) * 1.12);
     float r = length(q), an = atan2(q.y, q.x), open = 1. - sq(1. - min(1., t * 2.0)), low = -.10, high = mix(.15, 1.30, open);
@@ -67,11 +67,11 @@ static float4 wingSign(float2 p, float t, float3 c) {
     float tip = (1.02 - .040 * floor(row)) * (.55 + .45 * open), end = tip * (1. - .5 * side * side), band = r / tip;
     float inside = step(0., f) * step(f, 1.) * sstep(end, end - .025, r) * sstep(.24, .27, r);
     float edge = max(sstep(.36, .48, abs(side)) * sstep(.40, .55, band), max(bell((band - .52) / .022), bell((band - .74) / .018)));
-    float3 feather = band < .52 ? c * float3(.5, .75, 2.2) : band < .74 ? c * float3(.4, 1., 1.7) : c;
+    float3 feather = band < .52 ? float3(1.35, .26, .06) : band < .74 ? c : float3(1.55, .92, .20);
     float glint = bell((f - (t * 2.6 - .35)) * 4.5) + bell((band - 1. + 1.2 * t) * 6.) * .35;
-    float3 light = mix(feather * (.55 + .45 * sq(side * 2.)), float3(1., .80, .40) * 1.7, edge * .85) + (feather + .5) * glint * 1.3;
+    float3 light = mix(feather * (.60 + .40 * sq(side * 2.)), float3(1., .74, .30) * 1.7, edge * .85) + (feather + .3) * glint * .9;
     float sun = length(p - float2(0., -.04)), disc = sstep(.145, .125, sun);
-    return float4(light * inside + float3(1., .72, .28) * 2. * disc * (.55 + .45 * sstep(.05, .13, sun)), saturate(inside * .8 + disc));
+    return float4(light * inside + float3(1., .72, .28) * 2. * disc * (.55 + .45 * sstep(.05, .13, sun)), saturate(inside * .7 + disc));
 }
 /// A ring of cold light round a crescent, the way the moon wears one on a clear night.
 static float4 moonSign(float2 p, float t, float seed, float3 c) {

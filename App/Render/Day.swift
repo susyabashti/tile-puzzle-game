@@ -63,11 +63,11 @@ struct Hour {
     static let all: [Hour] = [
         // sunrise
         Hour(
-            time: 0, direction: [-0.86, 0.46, 0.6], key: [1, 0.84, 0.64], keyStrength: 3.7, sky: [0.42, 0.58, 1.1], ground: [0.6, 0.42, 0.36],
+            time: 0, direction: [-0.86, 0.46, 0.6], key: [1, 0.87, 0.74], keyStrength: 3.7, sky: [0.42, 0.58, 1.1], ground: [0.6, 0.42, 0.36],
             hemisphere: 0.52, rim: [1, 0.6, 0.34], rimStrength: 1, rimDirection: [-8, 2.5, -4], ambient: 0.34, sunElevation: 0.075, skyExposure: 13,
             night: 0, moon: 0, disc: [6.5, 4, 1.7], discRadius: 0.015, sunGlow: [1.05, 0.6, 0.36], warmth: [1.08, 0.91, 0.98],
             cloudSun: [1.9, 0.92, 0.44], cloudAmbient: [0.3, 0.36, 0.66], cloudLow: [0.34, 0.25, 0.36], cloudCover: 0.47, belt: [0.26, 0.06, 0.2],
-            zenith: [0.04, 0.13, 0.48], fog: [0.56, 0.54, 0.9], fogSun: [1.35, 0.86, 0.64], fogDensity: 0.0038, farSun: [1, 0.8, 0.58],
+            zenith: [0.04, 0.13, 0.48], fog: [0.56, 0.54, 0.9], fogSun: [1.25, 0.86, 0.78], fogDensity: 0.0034, farSun: [1, 0.84, 0.68],
             farSunStrength: 2.1, farSky: [0.5, 0.62, 1.1], farGround: [0.5, 0.4, 0.38], farHemisphere: 0.62, skyReflection: [0.2, 0.22, 0.34],
             fire: 0.75, skin: [0.56, 0.38, 0.25], water: [0.36, 0.44, 0.6], dust: 1, motes: [1.5, 1, 0.55], lamp: 0.25,
             grade: Grade(bloom: 0.16, threshold: 1.25, vignette: 0.2, exposure: 0.98, saturation: 1.32, contrast: 1.14, lift: [0.005, 0.004, 0.007],
@@ -96,12 +96,12 @@ struct Hour {
                          gain: [1.015, 1, 0.99], rays: 0.14, rayColour: [1, 0.85, 0.6])),
         // golden hour
         Hour(
-            time: 0.68, direction: [0.64, 0.66, 0.7], key: [1, 0.82, 0.56], keyStrength: 4.2, sky: [0.42, 0.46, 1.1], ground: [0.62, 0.4, 0.3], hemisphere: 0.42,
+            time: 0.68, direction: [0.64, 0.66, 0.7], key: [1, 0.85, 0.66], keyStrength: 4.0, sky: [0.42, 0.46, 1.1], ground: [0.62, 0.4, 0.3], hemisphere: 0.42,
             rim: [1, 0.5, 0.2], rimStrength: 1.5, rimDirection: [8, 2.6, -5], ambient: 0.28, sunElevation: 0.062, skyExposure: 14, night: 0, moon: 0,
-            disc: [6.2, 2.7, 0.62], discRadius: 0.0165, sunGlow: [1.3, 0.6, 0.24], warmth: [1.14, 0.9, 0.9], cloudSun: [2.3, 0.86, 0.26],
+            disc: [6.2, 2.7, 0.62], discRadius: 0.0165, sunGlow: [1.3, 0.6, 0.24], warmth: [1.10, 0.92, 0.96], cloudSun: [2.3, 0.86, 0.26],
             cloudAmbient: [0.26, 0.26, 0.52], cloudLow: [0.34, 0.17, 0.24], cloudCover: 0.52, belt: [0.34, 0.05, 0.2], zenith: [0.08, 0.09, 0.5],
-            fog: [0.5, 0.38, 0.72], fogSun: [1.15, 0.56, 0.36], fogDensity: 0.0031, farSun: [1, 0.68, 0.4], farSunStrength: 2.7,
-            farSky: [0.48, 0.5, 0.95], farGround: [0.5, 0.34, 0.28], farHemisphere: 0.62, skyReflection: [0.24, 0.2, 0.28], fire: 1.1,
+            fog: [0.5, 0.38, 0.72], fogSun: [1.12, 0.56, 0.46], fogDensity: 0.0031, farSun: [1, 0.74, 0.52], farSunStrength: 2.7,
+            farSky: [0.48, 0.5, 0.95], farGround: [0.5, 0.34, 0.28], farHemisphere: 0.62, skyReflection: [0.24, 0.2, 0.30], fire: 0.9,
             skin: [0.62, 0.4, 0.24], water: [0.52, 0.26, 0.16], dust: 0.95, motes: [1.6, 1, 0.5], lamp: 0.45,
             grade: Grade(bloom: 0.16, threshold: 1.2, vignette: 0.26, exposure: 0.97, saturation: 1.3, contrast: 1.15, lift: [0.005, 0.003, 0.006],
                          gain: [1.02, 1, 0.985], rays: 0.56, rayColour: [1, 0.58, 0.3])),
@@ -123,7 +123,7 @@ struct Hour {
             night: 1, moon: 1, disc: [0, 0, 0], discRadius: 0.0165, sunGlow: [0, 0, 0], warmth: [1, 1, 1], cloudSun: [0.17, 0.22, 0.36],
             cloudAmbient: [0.02, 0.032, 0.074], cloudLow: [0.016, 0.026, 0.058], cloudCover: 0.44, belt: [0, 0, 0], zenith: [0, 0, 0],
             fog: [0.045, 0.095, 0.25], fogSun: [0.075, 0.115, 0.21], fogDensity: 0.0072, farSun: [0.55, 0.7, 1], farSunStrength: 1.15,
-            farSky: [0.16, 0.25, 0.5], farGround: [0.06, 0.06, 0.1], farHemisphere: 0.7, skyReflection: [0.055, 0.07, 0.12], fire: 5,
+            farSky: [0.16, 0.25, 0.5], farGround: [0.06, 0.06, 0.1], farHemisphere: 0.7, skyReflection: [0.055, 0.07, 0.12], fire: 4.2,
             skin: [0.24, 0.26, 0.34], water: [0.05, 0.08, 0.16], dust: 0.34, motes: [1.8, 0.8, 0.25], lamp: 1,
             grade: Grade(bloom: 0.23, threshold: 0.95, vignette: 0.32, exposure: 1.2, saturation: 1.3, contrast: 1.12, lift: [0.004, 0.005, 0.01],
                          gain: [0.99, 1, 1.03], rays: 0.14, rayColour: [0.35, 0.5, 0.9])),

@@ -149,11 +149,11 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
             float3 iris = .5 + .5 * cos(6.283 * (float3(0., .33, .67) + length(p) * 1.6 - frame.time * .25 + .12 * sin(a * 8. + frame.time)));
             emission += iris * (1. - finish.y) * (.55 + .45 * sin(a * 8. - frame.time * 2.)) * 1.1 * sstep(.40, .1, length(p));
         }
-        emission += (colour * 1.4 + float3(1., .75, .4) * finish.y * .6) * glow * 1.5;
+        emission += (colour * .95 + float3(1., .66, .26) * finish.y * .22) * glow;
         if (in.world.z > -2.) {  // now and then a gleam runs over the whole board
             float at = dot(in.world.xy, float2(.84, .54)) - (fract(frame.time * .13) * 32. - 11.);
             float gleam = exp(-sq(at * 1.5)) + .55 * exp(-sq((at + 1.25) * 4.5));
-            emission += (colour * 1.5 * w + float3(1., .78, .42) * finish.y * (.25 + .75 * sq(saturate(n.x * .6 + n.y * .8 + .35)))) * gleam;
+            emission += (colour * .8 * w + float3(1., .72, .34) * finish.y * .8 * (.25 + .75 * sq(saturate(n.x * .6 + n.y * .8 + .35)))) * gleam;
         }
         if (in.effect.y > .5) {  // a line rune pulses along its row and column
             float dim = 1. - .6 * dot(colour, float3(.33)), cross_ = max(exp(-sq(p.x * 13.)), exp(-sq(p.y * 13.))), f = fract(frame.time * .9);
@@ -168,8 +168,8 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         wave *= wave;
         float2 q = abs(in.local);
         float rim = sstep(.36, .42, max(q.x, q.y));
-        emission += float3(1., .62, .25) * max(glow - .45, 0.) * 1.6 + colour * min(glow, .45) * 3.;  // the call of the last ones, and the heat before it breaks
-        emission += float3(2.0, 1.45, .55) * embers * (.55 + 1.3 * wave + 2. * glow);
+        emission += float3(1., .62, .25) * max(glow - .45, 0.) * 1.6 + colour * min(glow, .45) * 2.2;  // the call of the last ones, and the heat before it breaks
+        emission += float3(2.0, 1.45, .55) * embers * (.55 + 1.3 * wave + 1.4 * glow);
         emission += colour * rim * (onWall ? 0. : .42 + .55 * wave);
     }
 

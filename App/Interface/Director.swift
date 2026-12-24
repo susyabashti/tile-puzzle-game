@@ -283,7 +283,7 @@ final class Director {
         case "wrath":
             playFor(9, first + 2)
             game.board.setCharge(4)
-            game.skip(1.3)
+            game.skip(after ?? 1.3)
         case "paused":
             playFor(12, first + 2)
             sheets = [.paused]

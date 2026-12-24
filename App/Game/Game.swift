@@ -25,7 +25,7 @@ final class Game {
     private var time: Float = 0
 
     /// 0 sunrise, 1 deep night. It follows the work, unless it is set by hand.
-    var hour: Float = 0
+    var hour: Float = 0.05
     var heldHour: Float?
 
     private struct Fragment {
@@ -156,8 +156,8 @@ final class Game {
         settleDown()
     }
 
-    /// How many blocks come out of the board in this level: three for every two layers of tile, as many as the crew can carry in the time.
-    private var loads: Int { min(max(board.tilesTotal * 3 / 2 + board.keystonesTotal, 20), 48) }
+    /// How many blocks come out of the board in this level: one for every layer of tile, as many as the crew can carry in the time.
+    private var loads: Int { min(max(board.tilesTotal + board.keystonesTotal, 18), 34) }
 
     /// Fits the site and the crew into what a window of this shape can see.
     func fit(aspect a: Float) {
@@ -231,7 +231,7 @@ final class Game {
 
     private func followTheDay(_ dt: Float) {
         // the sun moves as the wonder grows
-        var goal = 0.02 + 0.84 * site.progress, pace = dt * 0.02
+        var goal = 0.07 + 0.79 * site.progress, pace = dt * 0.02
         warn()
         switch stage {
         case .playing where isWaiting: goal = hour
@@ -248,7 +248,7 @@ final class Game {
             if runsItself, time - since > 9 { darken(dt, then: number) }
         case .lastStones:
             crew.isLate = true
-            crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 24, 1, 1.35)
+            crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 16, 1, 1.45)
             guard site.isBuilt, !crew.isBusy else { break }  // the last block is up
             if site.needsCapstone {
                 if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: SIMD3(0.226, 0.153, 0.226), velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
@@ -326,7 +326,7 @@ final class Game {
         shownPatience = 1
         joy = 0
         sinceWrath = 100
-        hour = 0
+        hour = 0.05
     }
     /// The wonder that begins with this level, finished, in the peace of the night.
     func showFinished(_ first: Int, lap: Int) {
@@ -610,7 +610,7 @@ final class Game {
     private func burst(_ kind: RuneKind, _ p: SIMD3<Float>, _ combo: Int) {
         let c = Self.colours[kind.rawValue], chain = Float(min(max(combo, 1), 6) - 1)
         particles.burst(kind, at: p, combo: combo)
-        flares.add(Flare(at: p + [0, 0, 0.4], colour: Radiance.of(kind), strength: 11 + chain, reach: 2.8 + 0.15 * chain, life: 0.48))
+        flares.add(Flare(at: p + [0, 0, 0.4], colour: Radiance.of(kind), strength: 8 + chain, reach: 2.7 + 0.15 * chain, life: 0.44))
         for i in 0..<11 {
             let a = around(any(0, 6.28)), v = any(0.8, 3.4), isGold = i % 3 == 0, s = any(0.035, 0.085) * (isGold ? 0.8 : 1)
             chips.append(Chip(
@@ -643,14 +643,14 @@ final class Game {
         let pattern = Int.random(in: 0..<fractures.count)
         for (i, piece) in fractures[pattern].pieces.enumerated() {
             let from = q.act(SIMD3(piece.centre, 0.05)), out = simd_length(SIMD2(from.x, from.y)) > 0.01 ? simd_normalize(SIMD2(from.x, from.y)) : .zero
-            let small = 1 - min(1, piece.area / 0.16), v = SIMD3(out * any(0.6, 2.6), 0) + [any(-0.5, 0.5), any(0.8, 3.0), any(3.2, 5.6) + small * 1.6]
+            let small = 1 - min(1, piece.area / 0.16), v = SIMD3(out * any(0.6, 2.6), 0) + [any(-0.5, 0.5), any(-0.6, 1.4), any(3.2, 5.6) + small * 1.6]
             let body = stones.add(
                 .shard, at: centre + from, half: [piece.half.x, piece.half.y, 0.05], turn: Turn(v: q.imag, w: q.real), velocity: v,
                 spin: [any(-6, 6), any(-6, 6), any(-3, 3)], bounce: 0.22)
-            fragments.append(Fragment(body: body, slab: look.slab, pattern: pattern, piece: i, life: any(1.7, 3.0)))
+            fragments.append(Fragment(body: body, slab: look.slab, pattern: pattern, piece: i, life: any(1.4, 2.3)))
         }
-        for _ in 0..<7 {
-            let s = any(0.025, 0.06)
+        for _ in 0..<5 {
+            let s = any(0.025, 0.055)
             chips.append(Chip(
                 at: centre + [any(-0.4, 0.4), any(-0.4, 0.4), 0.15], velocity: [any(-2.4, 2.4), any(0.6, 4), any(2, 5)], size: [s * any(1, 1.6), s, s],
                 colour: Self.limestone * any(0.5, 0.75), life: any(1.0, 1.8)))
@@ -1047,7 +1047,7 @@ final class Game {
         for c in 0..<8 {
             for r in 0..<8 where seesBoard && board.layers[c][r] > 0 {
                 let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
-                let glow: Float = beacon + 0.8 * heat[c][r]  // hot under a rune that bursts
+                let glow: Float = beacon + 0.5 * heat[c][r]  // hot under a rune that bursts
                 var tile = InstanceData(m, glow: glow, vary: Float((c * 13 + r * 7) % 11))
                 tile.effect.y = Float(board.layers[c][r])
                 s.slabs[look.slab].append(tile)
@@ -1057,7 +1057,7 @@ final class Game {
             let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35), ember: Float = 0.8 * exp(-4.5 * f.body.age)
             s.shards.append(Scene.Shard(
                 slab: f.slab, pattern: f.pattern, piece: f.piece,
-                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), glow: ember, vary: 1)))
+                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left * (1 - 0.28 * clamp(f.body.age / 0.25)), 0.01))) * .translation([-c.x, -c.y, -0.05]), glow: ember, vary: 1)))
         }
         for b in blocks where seesBoard || b.body.position.z < -6 {
             let grow = clamp(0.55 + b.body.age * 4)

@@ -252,6 +252,8 @@ public final class Crew {
         for w in workers where w.mason == nil {
             if on {
                 w.home = site.gathering(w.index, of: workers.filter { $0.mason == nil }.count)
+                // a mason who stands there already keeps the place
+                if workers.contains(where: { $0.mason != nil && length(Vec3($0.home.x - w.home.x, 0, $0.home.z - w.home.z)) < 0.7 }) { w.home.x += 0.55 }
             } else {
                 let h = Self.homes[w.index % Self.homes.count]
                 w.home = Vec3(h.0 * spread, ground, h.1)

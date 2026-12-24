@@ -297,7 +297,7 @@ final class Renderer {
         var lights = [SIMD4<Float>](repeating: .zero, count: 4)
         for (i, l) in scene.lights.prefix(4).enumerated() { lights[i] = SIMD4(l.x, l.y, l.z, l.w * h.fire) }
         u.fires = (lights[0], lights[1], lights[2], lights[3])
-        u.fireColour = [1, 0.46, 0.13]
+        u.fireColour = [1, 0.50, 0.19]
         setFlares(scene.flares, h, &u)
         u.skinLight = h.skin
         return u

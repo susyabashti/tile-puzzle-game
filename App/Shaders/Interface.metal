@@ -55,16 +55,6 @@ fragment float4 flatFragment(FlatOut in [[stage_in]], texture2d<float> picture [
         c.a *= k;
         return float4(c.rgb * c.a, c.a);
     }
-    if (in.kind == 7) {  // four corners, in order, filled
-        float2 q[4] = {in.shape.xy, in.shape.zw, in.colour2.xy, in.colour2.zw};
-        float2 u = q[1] - q[0], v = q[2] - q[0];
-        float turn = u.x * v.y - u.y * v.x > 0. ? 1. : -1.;
-        for (int i = 0; i < 4; i++) {
-            float2 e = q[(i + 1) & 3] - q[i], w = in.at - q[i];
-            c.a *= saturate(turn * (e.x * w.y - e.y * w.x) / max(length(e), 1e-3) + .5);
-        }
-        return float4(c.rgb * c.a, c.a);
-    }
     if (in.kind == 1) {  // a box with round corners: shape = corner radius, softness, inset, line width (0 is filled)
         float d = sdRB(in.at, in.half_ - in.shape.z, in.shape.x), soft = max(in.shape.y, .5);
         float k = sstep(soft, -soft, d);

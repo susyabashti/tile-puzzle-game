@@ -18,13 +18,16 @@ if (process.env.CARVE) { // one sculpture, in a process of its own
 { const todo = names.filter(n => SHAPES[n].slow && !fs.existsSync(kept(n))).reverse(); await Promise.all(Array.from({ length: Math.min(os.cpus().length, todo.length) }, async () => { while (todo.length) { const n = todo.shift(); await new Promise((yes, no) => spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, CARVE: n }, stdio: 'inherit' }).on('exit', c => c ? no(new Error('could not carve ' + n)) : yes())); } })); }
 for (const n of names) shapes.push({ name: n, ...(SHAPES[n].slow ? JSON.parse(fs.readFileSync(kept(n))) : made(n)) });
 
+/// Where the normals of neighbours cancel each other out, a triangle there lends its own.
+function mend(s) { const at = i => [s.p[i * 3], s.p[i * 3 + 1], s.p[i * 3 + 2]], short = i => !(Math.hypot(s.n[i * 3], s.n[i * 3 + 1], s.n[i * 3 + 2]) > .3); for (let t = 0; t < s.i.length; t += 3) for (let k = 0; k < 3; k++) { const v = s.i[t + k]; if (!short(v)) continue; const [a, b, c] = [0, 1, 2].map(q => at(s.i[t + q])), u = b.map((x, q) => x - a[q]), w = c.map((x, q) => x - a[q]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n); if (l > 1e-12) for (let q = 0; q < 3; q++) s.n[v * 3 + q] = n[q] / l; } for (let v = 0; v < s.p.length / 3; v++) if (short(v)) s.n[v * 3 + 1] = 1; }
+
 const out = []; let size = 0; const w = b => { out.push(b); size += b.length; }, pad = () => { while (size % 4) w(Buffer.from([0])); };
 const u32 = (...v) => w(Buffer.from(new Uint32Array(v).buffer)), f32 = (...v) => w(Buffer.from(new Float32Array(v).buffer)), text = t => { const b = Buffer.from(t); u32(b.length); w(b); pad(); };
 u32(0x31444E57, STUFFS.length, shapes.length, plans.length); // "WND1"
 for (const n of STUFFS) { const s = STUFF[n]; f32(s.scale, s.bump, s.dust, s.rough, s.tone, s.pits, ...s.raw); }
 const hasPaint = s => !!(s.c && s.c.length);
 for (const s of shapes) {
-  const n = s.p.length / 3, lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; for (let i = 0; i < s.p.length; i++) { lo[i % 3] = Math.min(lo[i % 3], s.p[i]); hi[i % 3] = Math.max(hi[i % 3], s.p[i]); }
+  mend(s); const n = s.p.length / 3, lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; for (let i = 0; i < s.p.length; i++) { lo[i % 3] = Math.min(lo[i % 3], s.p[i]); hi[i % 3] = Math.max(hi[i % 3], s.p[i]); }
   text(s.name); u32(hasPaint(s) ? 1 : 0, n, s.i.length); f32(...lo, ...hi);
   const pos = new Uint16Array(n * 3), nor = new Int8Array(n * 3); for (let i = 0; i < n * 3; i++) { pos[i] = Math.round((s.p[i] - lo[i % 3]) / ((hi[i % 3] - lo[i % 3]) || 1) * 65535); nor[i] = Math.round(clampTo(s.n[i], -1, 1) * 127); }
   w(Buffer.from(pos.buffer)); pad(); w(Buffer.from(nor.buffer)); pad();

@@ -482,7 +482,7 @@ final class Renderer {
         g.fade = scene.fade
         g.headroom = headroom
         g.soften = scene.soften
-        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt, in: country) }
+        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt, in: country, hidesMiddle: scene.showsTemple) }
 
         // ---- the main picture ----
         let pass = MTLRenderPassDescriptor()
@@ -543,6 +543,7 @@ final class Renderer {
         e.setFragmentTexture(drifts, index: 7)
         if !leftOut.contains(.ground) { drawGround(e, memory, arena, in: country) }
         wonders.drawGhosts(list.wonder, e, memory, solid: solid, readOnly: readOnly)
+        yard.drawGhosts(list.yard, e, memory, solid: solid, readOnly: readOnly)
 
         e.setDepthStencilState(readOnly)
         if !scene.groundContacts.isEmpty {
@@ -659,7 +660,7 @@ final class Renderer {
         out.crowd = crowd.load(scene, arena)
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
         if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
-        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
+        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.13 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
@@ -810,7 +811,7 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int, in country: Country?) {
+    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int, in country: Country?, hidesMiddle: Bool) {
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = skyMS
         p.colorAttachments[0].resolveTexture = sky
@@ -829,8 +830,10 @@ final class Renderer {
         e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
         e.setFragmentTexture(reflectionsNow, index: 5)
         e.setDepthStencilState(solid)
-        e.setRenderPipelineState(boardPipeline)
-        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        if hidesMiddle {
+            e.setRenderPipelineState(boardPipeline)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
         let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
         if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena, in: country) }
         e.setDepthStencilState(readOnly)

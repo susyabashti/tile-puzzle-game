@@ -177,9 +177,7 @@ extension Director {
     /// What is still to be built, as a surveyor would draw it; the next level is filled in.
     private func outline(_ p: [(left: SIMD2<Float>, right: SIMD2<Float>, back: SIMD2<Float>)], built: Int) {
         guard built < 7 else { return }
-        let a = p[built], b = p[built + 1], tip = p[7], glow = 0.9 + 0.1 * canvas.pulse(2.2)
-        canvas.quad([a.back, a.left, b.left, b.back], Ink(0xFFBE54, 0.32 * glow))
-        canvas.quad([a.left, a.right, b.right, b.left], Ink(0xFFCE6E, 0.40 * glow))
+        let a = p[built + 1], tip = p[7]  // the next courses themselves stand there in golden light
         func line(_ u: SIMD2<Float>, _ v: SIMD2<Float>) {
             canvas.line(u + SIMD2(0, 1.5), v + SIMD2(0, 1.5), Ink(0x3C1800, 0.35), width: 3.4, dash: (9, 17))
             canvas.line(u, v, Ink(0xFFE2A0), width: 2.4, dash: (9, 17))

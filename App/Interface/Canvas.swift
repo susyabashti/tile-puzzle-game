@@ -272,12 +272,6 @@ final class Canvas {
         let k = scale * zoom, p = place(a), q = place(b), m = width * k + 1, low = simd_min(p, q) - m, high = simd_max(p, q) + m, middle = (low + high) / 2
         add(SIMD4(low, high - low), ink.light, SIMD4(dash.every * k, dash.on * k, width * k, 1), shape: SIMD4(p - middle, q - middle), kind: 6)
     }
-    /// A filled shape with four corners, given in order.
-    func quad(_ corners: [SIMD2<Float>], _ ink: Ink) {
-        let c = corners.map(place), low = c.reduce(c[0], simd_min) - 1, high = c.reduce(c[0], simd_max) + 1, middle = (low + high) / 2
-        add(SIMD4(low, high - low), ink.light, shape: SIMD4(c[0] - middle, c[1] - middle), kind: 7)
-        flats[flats.count - 1].data.colour2 = SIMD4(c[2] - middle, c[3] - middle)
-    }
     enum Direction { case down, right, middle }
     /// One colour running into another.
     func shade(_ box: Box, _ from: Ink, _ to: Ink, _ d: Direction = .down) {

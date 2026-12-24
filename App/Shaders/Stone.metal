@@ -96,7 +96,7 @@ fragment float4 casingFragment(StoneOut in [[stage_in]], constant FrameUniforms&
     float along = (abs(in.localNormal.x) > abs(in.localNormal.z) ? in.local.z : in.local.x) / 1.1, u = along + odd, across = fract(u);
     float a = max(.013, 1.1 * fwidth(y / .5)), b = max(.008, 1.1 * fwidth(along));
     float joint = max(1. - sstep(0., a, min(up, 1. - up)), (1. - sstep(0., b, min(across, 1. - across))) * min(1., .012 / b + .35));
-    face.finish.albedo *= (.86 + .20 * h21(float2(row, floor(u)))) * (1. - .50 * joint);
+    face.finish.albedo *= (.70 + .34 * h21(float2(row, floor(u)))) * (1. - .55 * joint);  // no two blocks have quite the same white
     face.finish.emission += float3(1., .72, .34) * 2.2 * exp(-(y - m.cut) * 9.) * step(.02, m.cut);
     LightContext c = {frame, environment, shadowMap};
     float3 lit = shade(c, face.finish, in.world, face.normal, normalize(frame.camera - in.world), in.position.xy);

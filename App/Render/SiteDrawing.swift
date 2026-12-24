@@ -28,11 +28,14 @@ final class SiteDrawing {
         fileprivate var ramp = 0, rampCount = 0, rampPlace = 0
         fileprivate var painted: [Thing] = []
         fileprivate var casing: Run?
+        /// What the next level brings.
+        fileprivate var nextStones, nextCapstone: Thing?
         fileprivate var fixed: [Run] = []
     }
 
     private let device: MTLDevice
     private let stone, paintedStone, casing, painted: MTLRenderPipelineState
+    private let ghostStone, ghostPainted, ghostStoneDepth, ghostPaintedDepth: MTLRenderPipelineState
     private let stoneShadow, paintedShadow: MTLRenderPipelineState
     private let block, bed, casingShape, capstone, sleeper, crane, line, bowl, coals: Mesh
     private var fixed: [Run] = []
@@ -44,6 +47,10 @@ final class SiteDrawing {
         paintedStone = try kit.scene("paintedStoneVertex", "stoneFragment", blend: .over)
         casing = try kit.scene("stoneVertex", "casingFragment")
         painted = try kit.scene("paintedVertex", "paintedFragment")
+        ghostStone = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .over)
+        ghostPainted = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .over)
+        ghostStoneDepth = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .hidden)
+        ghostPaintedDepth = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .hidden)
         stoneShadow = try kit.shadow("stoneShadow")
         paintedShadow = try kit.shadow("paintedShadow")
         block = Solid.block(worn: 0.045).mesh(device)
@@ -119,6 +126,8 @@ final class SiteDrawing {
         if s.showsCrane { paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))]) }
         if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
         paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
+        if !s.nextStones.isEmpty { out.nextStones = Thing(mesh: block, memory: memory, offset: arena.push(s.nextStones), count: s.nextStones.count) }
+        if let c = s.nextCapstone { out.nextCapstone = Thing(mesh: capstone, memory: memory, offset: arena.push(c)) }
         if s.casing > 0 {
             var m = StoneMaterial.cut(scale: 1.2, bump: 0.13, dust: 0, rough: 0.62, tone: 0.16, pits: 0.30)
             m.cut = mix(Worksite.apex - 0.9, -0.01, s.casing)
@@ -154,6 +163,19 @@ final class SiteDrawing {
         }
         e.setRenderPipelineState(painted)
         for p in load.painted { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+    }
+
+    /// The next level's work in golden light, its depth first, as at the other wonders.
+    func drawGhosts(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, solid: MTLDepthStencilState, readOnly: MTLDepthStencilState) {
+        guard load.nextStones != nil || load.nextCapstone != nil else { return }
+        for (depth, stone, painted) in [(solid, ghostStoneDepth, ghostPaintedDepth), (readOnly, ghostStone, ghostPainted)] {
+            e.setDepthStencilState(depth)
+            for (pipeline, thing) in [(stone, load.nextStones), (painted, load.nextCapstone)] {
+                guard let t = thing else { continue }
+                e.setRenderPipelineState(pipeline)
+                e.draw(t.mesh, t.memory, at: t.offset, count: t.count)
+            }
+        }
     }
 
     /// Casts shadows into the map around the board (only what stands there) or into the one for the whole site.

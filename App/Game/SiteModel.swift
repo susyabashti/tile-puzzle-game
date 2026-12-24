@@ -23,6 +23,9 @@ struct SiteScene {
     var showsSurveyLine = true
     /// It is taken away before the building gets so high that only the end of its beam can be seen.
     var showsCrane = true
+    /// What the next level will bring, shown before it starts. The first two values of a tint are the heights between which it can be seen.
+    var nextStones: [InstanceData] = []
+    var nextCapstone: InstanceData?
 }
 
 final class SiteModel {
@@ -47,7 +50,7 @@ final class SiteModel {
         }
     }
 
-    func update(_ site: Worksite) {
+    func update(_ site: Worksite, showsNext: Bool = false) {
         let place = SIMD4(site.centre, site.turn), moved = place != shownPlace
         shownPlace = place
         scene.isThere = true
@@ -81,6 +84,13 @@ final class SiteModel {
         scene.casing = site.casing * site.casing * (3 - 2 * site.casing)
         scene.showsSurveyLine = site.casing <= 0
         scene.showsCrane = site.layer < 2
+
+        let size = SIMD3(Worksite.stone - 0.03, Worksite.courseHeight - 0.024, Worksite.stone - 0.03), whole = SIMD3<Float>(-9, 9, 0)
+        scene.nextStones = !showsNext ? [] : site.plan.map { InstanceData(scene.base * .place(site.slots[$0].at, size: size), tint: whole) }
+        scene.nextCapstone = nil
+        if showsNext, site.layer == Wonder.levels - 1 {
+            scene.nextCapstone = InstanceData(scene.base * .translation([0, Float(Worksite.courses) * Worksite.courseHeight, 0]), tint: whole)
+        }
     }
 
     /// The capstone is small in the arms of whoever brings it, and grows into its place.

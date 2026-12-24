@@ -46,9 +46,9 @@ vertex GhostOut ghostPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_i
     return placeGhost(float3(v[vid].position), float3(v[vid].normal), instances[iid], frame);
 }
 fragment float4 ghostFragment(GhostIn in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]]) {
-    float3 n = normalize(in.normal), view = normalize(frame.camera - in.world);
-    float rim = pow(1. - abs(dot(n, view)), 1.7), breath = .88 + .12 * sin(frame.time * 2.2), sweep = pow(.5 + .5 * sin(in.world.y * 1.6 - frame.time * 1.5), 6.);
+    float3 view = normalize(frame.camera - in.world), n = dot(in.normal, in.normal) > 1e-6 ? normalize(in.normal) : view;
+    float rim = pow(saturate(1. - abs(dot(n, view))), 1.7), breath = .88 + .12 * sin(frame.time * 2.2), sweep = pow(.5 + .5 * sin(in.world.y * 1.6 - frame.time * 1.5), 6.);
     float lit = .72 + .28 * saturate(dot(n, frame.lightDirection));  // enough form to tell the parts apart
-    float a = (.40 + .45 * rim + .14 * sweep) * breath;
-    return float4(float3(1., .66, .24) * (.80 * lit + 1.1 * rim + .5 * sweep) * a, a);
+    float a = (.46 + .42 * rim + .14 * sweep) * breath;
+    return float4(float3(1., .60, .17) * (.80 * lit + 1.1 * rim + .5 * sweep) * a, a);
 }

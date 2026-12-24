@@ -133,16 +133,18 @@ fragment float4 countryFragment(CountryOut in [[stage_in]], constant SkyUniforms
     c = mix(c, m.rock * (.50 + .55 * layers + .35 * vn(q * 1.7)), bare);
     c = mix(c, mix(m.darkGrass, m.lightGrass, .35) * .8, bare * .7 * sstep(.52, .66, fbm(q * .55 + 7.)) * sstep(.55, .25, steep));  // scrub in the clefts
     // the edge of the water
-    float wet = sstep(.30, .02, above), swell = .035 + .035 * sin(sky.time * .55 + 5. * vn(q * .22)) + .05 * vn(q * .9 + sky.time * .06);
+    float wet = sstep(.34, .08, above), edge = above - .02 - .17 * vn(q * .75 + sky.time * .02) - .03 * sin(sky.time * .55 + 5. * vn(q * .22));
     c *= 1. - .48 * wet;
-    float foam = m.surf * sstep(swell + .035, swell, above) * sstep(.25, .6, vn(q * 3.1 + sky.time * .12) + .25);
-    c = mix(c, float3(.86, .90, .92), foam * .85);
+    // a wandering line of its own, not the straight edges of the ground: shallows on one side, a lace of foam along it
+    float shallow = sstep(.01, -.05, edge), lace = sstep(.38, .70, vn(q * 3.4 + sky.time * .12) * .6 + .4 * vn(q * 8. - sky.time * .1));
+    c = mix(c, c * .45 + u.water * .32 * u.waterTint, shallow * .75);
+    c = mix(c, float3(.86, .90, .92), m.surf * sstep(.055, .0, abs(edge)) * (.18 + .62 * lace));
     float3 n = normalize(in.normal);
     float2 e = float2(.35, 0.);
     float near_ = exp(-length(w - frame.camera) * .012);
     float3 bumps = float3(vn(q * 1.3) - vn((q + e.xy) * 1.3), 0., vn(q * 1.3) - vn((q + e.yx) * 1.3));
     n = normalize(n + bumps * (.45 + .8 * bare) * near_);
-    Finish f = {c, mix(1., .35, wet * .6), 0., 0., .1, 1., 1., 0., float3(0.)};
+    Finish f = {c, mix(1., .35, max(wet * .6, shallow)), 0., 0., .1, 1., 1., 0., float3(0.)};
     return float4(farShade(frame, u, f, w, n, shadowMap, environment), 1.);
 }
 

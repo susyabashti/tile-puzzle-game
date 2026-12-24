@@ -658,7 +658,7 @@ final class Game {
 
     /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
     private var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] {
-        let fire = Hour.at(heldHour ?? hour).hour.fire, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
+        let fire = Hour.at(heldHour ?? hour).hour.fire, finished: Float = site.casing > 0.3 ? 2.0 : 1.43
         let r: Float = if case .pyramid = model { Worksite.half(0) + 1.8 } else { site.extent.half + 1.0 }
         let late = clamp((fire - 1.6) / 2) * finished
         let places: [(SIMD3<Float>, Float, Float)] = [
@@ -812,10 +812,11 @@ final class Game {
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
             // looks down a little more when the crew in front of the wonder would lose its feet
             var low: Float = 0
-            if case .wonder = model { low = max(0, tan(atan(3.5 * k / (far - site.extent.front - 5.5)) - .pi / 15)) * far }
+            if case .wonder = model { low = max(0, tan(atan(3.5 * k / (far - site.extent.front - 6)) - .pi / 15)) * far }
             return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k - low, 0), near: max(8, far - 19), aspect: aspect)
         case .finished:
-            let a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            // from the left, so that the moon stands beside it at night
+            let a = -0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
             guard case .pyramid = model else {
                 // its tip right under the name, its foot high enough to leave room for the buttons
                 let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
@@ -823,7 +824,7 @@ final class Game {
                     position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: 9, aspect: aspect)
             }
             let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k
-            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: max(10, far - 19), aspect: aspect)
+            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: 9, aspect: aspect)
         }
     }
 
@@ -852,7 +853,7 @@ final class Game {
         s.fade = curtain
         switch model {
         case .pyramid(let pyramid, let m):
-            m.update(pyramid)
+            m.update(pyramid, showsNext: showsNext)
             s.site = m.scene
         case .wonder(let yard, let m):
             m.update(yard, showsNext: showsNext)

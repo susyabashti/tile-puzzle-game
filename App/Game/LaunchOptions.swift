@@ -7,7 +7,9 @@ import Foundation
 ///   --hour 0.7          hold the light at one time of day (0 sunrise, 1 night)
 ///   --day 0,0.3,0.6     then one more picture for each of these hours
 ///   --play              the game plays by itself
-///   --layer 3           start with this part of the wonder, 0 to 6
+///   --layer 3           start with this part of the first wonder, 0 to 6
+///   --level 12          start with this level, 1 to 49
+///   --screen title      a screen to begin with, or to take pictures of; `all` takes one of each
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
 ///   --window            stay in a window instead of filling the screen
@@ -19,7 +21,8 @@ struct LaunchOptions {
     var hour: Float?
     var day: [Float] = []
     var plays = false
-    var layer = 0
+    var number: Int?
+    var screen: String?
     var measure: Double?
     var bench = false
     var staysInWindow = false
@@ -36,7 +39,9 @@ struct LaunchOptions {
             case "--hour": hour = rest.popFirst().flatMap { Float($0) }
             case "--day": day = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? []
             case "--play": plays = true
-            case "--layer": layer = min(max(rest.popFirst().flatMap { Int($0) } ?? 0, 0), 6)
+            case "--layer": number = min(max(rest.popFirst().flatMap { Int($0) } ?? 0, 0), 6)
+            case "--level": number = min(max((rest.popFirst().flatMap { Int($0) } ?? 1) - 1, 0), 48)
+            case "--screen": screen = rest.popFirst()
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true

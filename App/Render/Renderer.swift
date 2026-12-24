@@ -33,18 +33,20 @@ final class Renderer {
     private let carvedPipeline, groundPipeline, stonePipeline, chipPipeline, tubePipeline, gemPipeline: MTLRenderPipelineState
     private let contactPipeline, groundContactPipeline, particlePipeline, backgroundPipeline, blurPipeline, domePipeline, shaftPipeline, boardPipeline: MTLRenderPipelineState
     private let carvedShadow, stoneShadow: MTLRenderPipelineState
-    private let grade, gradeForFile: MTLRenderPipelineState
+    private let grade, gradeForFile, flat, flatForFile: MTLRenderPipelineState
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
     private let solid, readOnly: MTLDepthStencilState
     private let crowd: Crowd
-    private let wonder: Wonder
+    private let wonder: SiteDrawing
     private let landscape: Landscape
+    /// The interface is written on this.
+    let canvas: Canvas
 
     // sized with the window
     private var size = SIMD2<Int>.zero
-    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB: MTLTexture!
+    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB, softA, softB: MTLTexture!
     private var glow: [MTLTexture] = []
-    private let shadowMap, air, haze, cloudsRaw, cloudsSmooth, noInterface: MTLTexture
+    private let shadowMap, air, haze, cloudsRaw, cloudsSmooth: MTLTexture
     private var scattered: Float = 100
     private var cloudBand = 0
     private var cloudsReady = false
@@ -93,6 +95,8 @@ final class Renderer {
         boardPipeline = try kit.scene("boardVertex", "boardFragment")
         grade = try kit.render("screenVertex", "gradeFragment", output)
         gradeForFile = try kit.render("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
+        flat = try kit.render("flatVertex", "flatFragment", output, blend: .over)
+        flatForFile = try kit.render("flatVertex", "flatFragment", .bgra8Unorm_srgb, blend: .over)
         carvedShadow = try kit.shadow("carvedShadow")
         stoneShadow = try kit.shadow("stoneShadow")
         bloomDown = try kit.compute("bloomDown")
@@ -104,7 +108,7 @@ final class Renderer {
         smoothClouds = try kit.compute("smoothClouds")
         mixHours = try kit.compute("mixHours")
         crowd = try Crowd(kit)
-        wonder = try Wonder(kit)
+        wonder = try SiteDrawing(kit)
         landscape = try Landscape(kit)
         func state(_ compare: MTLCompareFunction, write: Bool) -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
@@ -152,9 +156,6 @@ final class Renderer {
         haze = target(hdr, 256, 192, [.shaderRead, .shaderWrite])
         cloudsRaw = target(hdr, 1600, 560, [.shaderRead, .shaderWrite])
         cloudsSmooth = target(hdr, 1600, 560, [.shaderRead, .shaderWrite])
-        let one = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
-        noInterface = device.makeTexture(descriptor: one)!
-        noInterface.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt32(0)], bytesPerRow: 4)
         clouds = CloudNoise.make(device)
 
         // ---- carving ----
@@ -166,7 +167,8 @@ final class Renderer {
             DispatchQueue.concurrentPerform(iterations: 8) { out.p[$0] = Glyph.build($0, scale: $0 == 7 ? 0.56 : 0.60) }
         }
         progress(0.3)
-        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: baker.texture(glyph: glyphs[i]!))) }
+        let artwork = glyphs.map { baker.texture(glyph: $0!) }
+        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: artwork[i])) }
         for i in 0..<3 { slabs.append(baker.carve(kind: Baker.Kind.slab.rawValue, size: 1024, seed: 3 + Float(i) * 11.7)) }
         floor = baker.carve(kind: Baker.Kind.floor.rawValue, size: 512)
         frame = baker.carve(kind: Baker.Kind.frame.rawValue, size: 3072, domain: 12, ink: baker.inscription(size: 4096))
@@ -181,6 +183,7 @@ final class Renderer {
         cube.storageMode = .private
         reflectionsNow = device.makeTexture(descriptor: cube)!
         reflectionMips = (0..<cube.mipmapLevelCount).map { reflectionsNow.makeTextureView(pixelFormat: hdr, textureType: .typeCube, levels: $0..<$0 + 1, slices: 0..<6)! }
+        canvas = Canvas(kit: try KitBaker(kit, queue: queue, glyphs: artwork, scale: 2), words: Lettering(device))
         progress(1)
     }
 
@@ -214,6 +217,8 @@ final class Renderer {
         skyBlurA = target(hdr, bw, bh, [.renderTarget, .shaderRead])
         skyBlurB = target(hdr, bw, bh, [.renderTarget, .shaderRead])
         shafts = target(.r16Float, w / 4, h / 4, [.renderTarget, .shaderRead])
+        softA = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
+        softB = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
         shadeA = target(.r8Unorm, w / 2, h / 2, [.shaderRead, .shaderWrite])
         shadeB = target(.r8Unorm, w / 2, h / 2, [.shaderRead, .shaderWrite])
         glow = (1...6).map { target(hdr, w >> $0, h >> $0, [.shaderRead, .shaderWrite]) }
@@ -347,7 +352,7 @@ final class Renderer {
     func draw(_ scene: Scene, to drawable: CAMetalDrawable) {
         ready.wait()
         let c = queue.makeCommandBuffer()!
-        encode(scene, into: c, output: drawable.texture, pipeline: grade, headroom: headroom)
+        encode(scene, into: c, output: drawable.texture, pipelines: (grade, flat), headroom: headroom)
         c.present(drawable)
         c.addCompletedHandler { [ready, clock, frameIndex, weak self] c in
             self?.record(c.gpuEndTime - c.gpuStartTime)
@@ -368,7 +373,7 @@ final class Renderer {
         for i in 0..<frames + 30 {  // the first ones get the GPU up to speed
             ready.wait()
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipeline: grade, headroom: 2)
+            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
             c.addCompletedHandler { [ready] _ in ready.signal() }
             c.commit()
             if i == 29 {
@@ -389,7 +394,7 @@ final class Renderer {
         let t = device.makeTexture(descriptor: d)!
         for _ in 0..<frames {
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipeline: grade, headroom: 2)
+            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
             c.commit()
             c.waitUntilCompleted()
             clock?.collect(frameIndex)
@@ -405,7 +410,7 @@ final class Renderer {
         d.storageMode = .shared
         let t = device.makeTexture(descriptor: d)!, c = queue.makeCommandBuffer()!
         cloudsReady = false
-        encode(scene, into: c, output: t, pipeline: gradeForFile, headroom: 1)
+        encode(scene, into: c, output: t, pipelines: (gradeForFile, flatForFile), headroom: 1)
         c.addCompletedHandler { [ready] _ in ready.signal() }
         c.commit()
         c.waitUntilCompleted()
@@ -430,11 +435,12 @@ final class Renderer {
         return gpuTime
     }
 
-    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, pipeline: MTLRenderPipelineState, headroom: Float) {
+    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), headroom: Float) {
         frameIndex = (frameIndex + 1) % Self.framesInFlight
         let arena = arenas[frameIndex], memory = arena.buffer
         arena.reset()
         clock?.begin(frameIndex)
+        if scene.isHidden { return finish(scene, c, output, pipelines, nil, arena) }
 
         var scene = scene
         if !leftOut.isEmpty { strip(&scene) }
@@ -467,6 +473,7 @@ final class Renderer {
         g.time = scene.time
         g.fade = scene.fade
         g.headroom = headroom
+        g.soften = scene.soften
         if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt) }
 
         // ---- the main picture ----
@@ -544,19 +551,63 @@ final class Renderer {
         e.endEncoding()
 
         if !leftOut.contains(.lens) { lens(c, g, memory, frameAt) }
+        if scene.soften > 0 { soften(c) }
+        finish(scene, c, output, pipelines, g, arena)
+    }
 
+    /// The last pass: the picture through the lens, if there is one, and the interface over it.
+    private func finish(
+        _ scene: Scene, _ c: MTLCommandBuffer, _ output: MTLTexture, _ pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), _ g: GradeUniforms?, _ arena: Arena
+    ) {
         let last = MTLRenderPassDescriptor()
         last.colorAttachments[0].texture = output
-        last.colorAttachments[0].loadAction = .dontCare
+        last.colorAttachments[0].loadAction = g == nil ? .clear : .dontCare
+        last.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         last.colorAttachments[0].storeAction = .store
         clock?.time(last, "Grade")
         let f = c.makeRenderCommandEncoder(descriptor: last)!
         f.label = "Grade"
-        f.setRenderPipelineState(pipeline)
-        f.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-        for (i, t) in [colour, glow[0], shadeB, noInterface].enumerated() { f.setFragmentTexture(t, index: i) }
-        f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        if var g {
+            f.setRenderPipelineState(pipelines.grade)
+            f.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
+            for (i, t) in [colour, glow[0], shadeB, softB].enumerated() { f.setFragmentTexture(t, index: i) }
+            f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+        if !scene.flats.isEmpty {
+            var viewport = SIMD2(Float(output.width), Float(output.height))
+            f.setRenderPipelineState(pipelines.flat)
+            f.setVertexBuffer(arena.buffer, offset: arena.push(scene.flats.map(\.data)), index: 0)
+            f.setVertexBytes(&viewport, length: 8, index: 1)
+            var from = 0
+            while from < scene.flats.count {  // neighbours with the same picture go together
+                let picture = scene.flats[from].picture
+                var to = from + 1
+                while to < scene.flats.count, scene.flats[to].picture === picture { to += 1 }
+                f.setFragmentTexture(picture ?? softB, index: 0)
+                f.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: to - from, baseInstance: from)
+                from = to
+            }
+        }
         f.endEncoding()
+    }
+
+    /// The picture far out of focus, for behind the menus.
+    private func soften(_ c: MTLCommandBuffer) {
+        let w = Float(softA.width), h = Float(softA.height)
+        for (from, to, d) in [(colour!, softA!, SIMD2(1 / w, 0)), (softA!, softB!, SIMD2(0, 1 / h)), (softB!, softA!, SIMD2(2.4 / w, 0)), (softA!, softB!, SIMD2(0, 2.4 / h))] as [(MTLTexture, MTLTexture, SIMD2<Float>)] {
+            let p = MTLRenderPassDescriptor()
+            p.colorAttachments[0].texture = to
+            p.colorAttachments[0].loadAction = .dontCare
+            p.colorAttachments[0].storeAction = .store
+            let e = c.makeRenderCommandEncoder(descriptor: p)!
+            e.label = "Menu blur"
+            var d = d
+            e.setRenderPipelineState(blurPipeline)
+            e.setFragmentBytes(&d, length: 8, index: 0)
+            e.setFragmentTexture(from, index: 0)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+        }
     }
 
     private func strip(_ scene: inout Scene) {
@@ -587,14 +638,14 @@ final class Renderer {
         var tube = 0, gems = 0, blocks = 0, blockCount = 0
         var chips: [(at: Int, count: Int)] = []
         var crowd = Crowd.Load()
-        var wonder = Wonder.Load()
+        var wonder = SiteDrawing.Load()
     }
 
     private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena) -> DrawList {
         var out = DrawList()
         out.crowd = crowd.load(scene, arena)
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
-        out.wonder = wonder.load(scene.site, bowls: scene.bowls.map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
+        out.wonder = wonder.load(scene.site, bowls: scene.bowls.enumerated().filter { $0.offset != scene.hiddenBowl }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {

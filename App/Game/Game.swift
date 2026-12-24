@@ -46,12 +46,35 @@ final class Game {
     /// Where the evening of a level has got to.
     private enum Stage { case playing, lastStones, celebration(since: Float), strike(since: Float) }
     private var stage = Stage.playing
-    /// Which of the seven levels of this wonder is being played.
-    private(set) var layer: Int
+    /// The same for whoever watches: how long the last stage has lasted.
+    enum Phase { case playing, building, cheering(Float), striking(Float) }
+    var phase: Phase {
+        switch stage {
+        case .playing: .playing
+        case .lastStones: .building
+        case .celebration(let since): .cheering(time - since)
+        case .strike(let since): .striking(time - since)
+        }
+    }
+    /// Which of the forty-nine levels is being played, and on which journey.
+    private(set) var number: Int
+    private(set) var lap = 0
+    /// Which of the seven levels of this wonder that is.
+    var layer: Int { number % Wonder.levels }
     private var level: Level
+    /// Goes on to the next level by itself, or tries again after a strike.
+    var runsItself = true
+    /// Nothing happens yet: the crew waits, the sun stands still and the runes stay where they are.
+    var isWaiting = false
+    /// How many seconds of patience are left.
+    var secondsLeft: Int { Int((patience * level.patience).rounded()) }
+    var shakes = true
+    var isCalm = false
     private var broken = 0
     private var stonesMade = 0
     private var joy: Float = 0
+    /// How long ago Ra was called.
+    private(set) var sinceWrath: Float = 100
     /// 0 open, 1 closed: the short dark between two days.
     private var curtain: Float = 0
     private var aspect: Float = 0
@@ -79,12 +102,12 @@ final class Game {
     private static let dust = SIMD3<Float>(0.78, 0.56, 0.34)
     private static let limestone = SIMD3<Float>(0.95, 0.74, 0.51)
 
-    init(level: Level = .preview, layer: Int = 0, fractures: [Fracture]) {
+    init(number: Int = 0, fractures: [Fracture]) {
+        level = Journey.level(number)
         board = Board(level: level)
         self.fractures = fractures
-        self.layer = layer
-        self.level = level
-        site = Worksite(layer: layer)
+        self.number = number
+        site = Worksite(layer: number % Wonder.levels)
         stones.fixed = [Fixed(centre: [0, -4.95, -0.2], half: [5.3, 0.6, 0.62])]  // the sill of the temple
         crew = Crew(site: site, stones: stones)
         siteModel = SiteModel(site)
@@ -138,6 +161,8 @@ final class Game {
         for i in 0..<4 { ease(&gems[i], to: i < board.charge ? 1 : 0, rate: 6, dt) }
         ease(&shownPatience, to: patience, rate: 5, dt)
         joy = max(0, joy - dt)
+        sinceWrath += dt
+        turned = min(1, turned + dt / turning)
         followTheDay(dt)
     }
 
@@ -156,6 +181,7 @@ final class Game {
         // the sun moves as the wonder grows
         var goal = 0.02 + 0.84 * site.progress, pace = dt * 0.02
         switch stage {
+        case .playing where isWaiting: goal = hour
         case .playing:
             patience -= dt / level.patience
             if patience <= 0 {
@@ -165,10 +191,10 @@ final class Game {
             }
         case .strike(let since):
             goal = hour
-            if time - since > 9 { darken(dt, then: layer) }
+            if runsItself, time - since > 9 { darken(dt, then: number) }
         case .lastStones:
             crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 9, 1.4, 3.5)
-            guard site.laid == site.total, !crew.isBusy else { break }
+            guard site.laid == site.total, !crew.isBusy else { break }  // the last block is up
             if site.isTopLayer, !site.hasCapstone {
                 if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: SIMD3(0.226, 0.153, 0.226), velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
                 break
@@ -181,7 +207,7 @@ final class Game {
         case .celebration(let since):
             goal = 1
             pace = dt * 0.06
-            if time - since > (site.isTopLayer ? 15 : 9) { darken(dt, then: (layer + 1) % Worksite.layers.count) }
+            if runsItself, time - since > (site.isTopLayer ? 15 : 9) { darken(dt, then: (number + 1) % Journey.count) }
         }
         hour += min(max(goal - hour, -dt), pace)
         if !isDarkening { curtain = max(0, curtain - dt / 1.2) }
@@ -199,9 +225,13 @@ final class Game {
         }
     }
 
-    func begin(_ next: Int) {
+    func begin(_ next: Int, lap: Int = 0) {
+        number = next
+        self.lap = lap
+        level = Journey.level(next, lap: lap)
         level.seed = UInt64.random(in: 0...UInt64.max)
-        layer = next
+        isWaiting = false
+        hold = nil
         board.deal(level)
         board.isLocked = false
         stones.removeAll()
@@ -210,15 +240,51 @@ final class Game {
         keystones = []
         plaques = []
         golden = nil
-        site.begin(layer: next, loads: loads)
+        site.begin(layer: layer, loads: loads)
         crew.reset()
         crew.fit(halfWidth: 6.55 * aspect)
         stage = .playing
         broken = 0
         stonesMade = 0
         patience = 1
+        shownPatience = 1
+        joy = 0
+        sinceWrath = 100
         hour = 0
     }
+    /// The wonder that begins with this level, finished, in the peace of the night.
+    func showFinished(_ first: Int, lap: Int) {
+        begin(first + Wonder.levels - 1, lap: lap)
+        site.complete()
+        rest(hour: 1)
+    }
+    /// The board stands still, and the crew waits in front of the wonder.
+    func rest(hour h: Float) {
+        isWaiting = true
+        hour = h
+        crew.celebrate(true, atOnce: true)
+    }
+    /// Lets some time pass at once.
+    func skip(_ seconds: Float) { for _ in 0..<Int(seconds * 60) { update(1 / 60) } }
+    /// The crew brings up everything that is still lying about, all at once.
+    func skipToEnd() {
+        for _ in 0..<120 * 60 {
+            guard case .building = phase else { return }
+            update(1 / 60)
+        }
+    }
+    /// Plays by itself to the end of the level, for pictures. Nobody loses patience.
+    func playToEnd() {
+        autoplay = true
+        for _ in 0..<400 * 60 {
+            if case .cheering = phase { break }
+            patience = max(patience, 0.3)
+            update(1 / 60)
+        }
+        autoplay = false
+    }
+    /// The time is up.
+    func loseHeart() { patience = 0 }
 
     private func updateLoose(_ dt: Float) {
         fragments.removeAll { f in
@@ -254,7 +320,7 @@ final class Game {
 
     func point(at screen: SIMD2<Float>?, _ camera: Camera) {
         pointer = screen ?? .zero
-        board.hovered = screen.flatMap { rune(under: $0, camera) }
+        board.hovered = isWaiting || board.isLocked ? nil : screen.flatMap { rune(under: $0, camera) }
     }
     private func spot(_ screen: SIMD2<Float>, _ camera: Camera) -> SIMD2<Float> {
         let r = camera.ray(screen), t = (0.2 - camera.position.z) / r.z, p = camera.position + r * t
@@ -265,7 +331,7 @@ final class Game {
         return board.rune(at: Int(p.x.rounded()), Int(p.y.rounded()))
     }
     func press(_ screen: SIMD2<Float>, _ camera: Camera) {
-        guard let r = rune(under: screen, camera), r.kind != .keystone else { return }
+        guard !isWaiting, !board.isLocked, view == .board, let r = rune(under: screen, camera), r.kind != .keystone else { return }
         if let s = board.selected, s !== r, board.isSettled, abs(s.column - r.column) + abs(s.row - r.row) == 1 {
             board.swap(s, r)
             board.selected = nil
@@ -311,6 +377,7 @@ final class Game {
     }
 
     private func playByItself(_ dt: Float) {
+        guard !isWaiting else { return }
         nextMove -= dt
         guard nextMove <= 0, board.isSettled, !board.isLocked, let m = board.possibleMove() else { return }
         nextMove = 0.4
@@ -330,7 +397,7 @@ final class Game {
         case .matched(let combo): sound?.play(.match(combo - 1))
         case .popped(let kind, let at, let combo): burst(kind, world(at), combo > 1 ? 1.15 : 1)
         case .tileBroken(let c, let r, _, _):
-            patience = min(1, patience + 0.012)
+            patience = min(1, patience + level.grace / level.patience)
             broken += 1
             crew.lookUp()
             breakTile(c, r)
@@ -348,6 +415,7 @@ final class Game {
         case .beam(let kind, let at): beam(kind, world(at, 0.62))
         case .arc(let kind, let from, let to): arc(kind, world(from), world(to))
         case .wrath:
+            sinceWrath = 0
             shake = max(shake, 0.4)
             sound?.play(.blast)
         case .struck(let at):
@@ -358,7 +426,7 @@ final class Game {
             sound?.play(.tink)
         case .keystoneOut(let seed, let at, _):
             keystones.append(Leaving(at: world(at, 0.02), seed: seed))
-            patience = min(1, patience + 0.18)
+            patience = min(1, patience + 20 / level.patience)
             joy = 2.2
         case .redrawn: sound?.play(.swap)
         case .cleared:
@@ -520,12 +588,15 @@ final class Game {
         }
     }
 
+    /// The bowl in front on the right only lends its light when the camera goes past it.
+    private var hiddenBowl: Int? { view == .board ? nil : 1 }
+
     private func flames(_ dt: Float) {
         emberClock += dt
         let h = Hour.at(heldHour ?? hour).hour
         while emberClock > 0.05 {
             emberClock -= 0.05
-            for b in bowls where b.burning > 0.25 {
+            for (i, b) in bowls.enumerated() where b.burning > 0.25 && i != hiddenBowl {
                 let k = b.size, on = min(1, b.burning), top = b.at + [0, 2.05 * k, 0]
                 particles.add(Particle(
                     kind: .flame, at: top + [any(-0.25, 0.25) * k, 0.67 * k, 0.3 * k], velocity: [0, 0.8 * k, 0], size: any(1.15, 1.65) * k * min(1, 0.4 + on), aspect: 1.45,
@@ -536,7 +607,7 @@ final class Game {
                 }
             }
         }
-        for b in bowls where b.burning > 0.3 && any(0, 1) < dt * 8 {
+        for (i, b) in bowls.enumerated() where b.burning > 0.3 && i != hiddenBowl && any(0, 1) < dt * 8 {
             particles.add(Particle(at: b.at + [0, 2.8 * b.size, 0], size: 3.6 * b.size, colour: [1.1, 0.42, 0.1], opacity: 0.05 + 0.03 * h.fire, life: 0.4, fadeIn: 0.15))
         }
     }
@@ -568,6 +639,59 @@ final class Game {
 
     // MARK: The picture
 
+    /// The corners of the wonder where a level begins (0...6), and its tip (7): in front to the left and to the right, and behind to the left.
+    func corners(_ i: Int) -> (left: SIMD3<Float>, right: SIMD3<Float>, back: SIMD3<Float>) {
+        let isTip = i >= Worksite.layers.count, course = isTip ? 0 : Worksite.layers[i].lowerBound
+        let y = isTip ? Worksite.apex : Float(course) * Worksite.courseHeight, h = isTip ? 0 : Worksite.half(course)
+        return (site.world([-h, y, h]), site.world([h, y, h]), site.world([-h, y, -h]))
+    }
+    /// Every rune that lies still, for the marks that tell them apart without colour.
+    func marks() -> [(at: SIMD3<Float>, kind: Int)] {
+        var out: [(at: SIMD3<Float>, kind: Int)] = []
+        board.forEachRune { r in
+            guard r.y < 7.3, r.state != .popping, r.kind.rawValue < 6 else { return }
+            out.append((world(r.place, 0.15 + r.lift), r.kind.rawValue))
+        }
+        return out
+    }
+
+    /// Where the camera stands.
+    enum View: Equatable {
+        case board
+        /// The people in front of the board.
+        case crew
+        /// The building site, with the wonder this far to the right of the middle, as a share of the picture's width.
+        case wonder(aside: Float)
+    }
+    private(set) var view = View.board
+    private var from: Camera?
+    private var turned: Float = 1
+    private var turning: Float = 1
+
+    /// Moves the camera, over some seconds, or at once.
+    func look(at v: View, over seconds: Float = 0) {
+        guard v != view || seconds == 0 else { return }
+        from = seconds > 0 ? lens : nil
+        turned = seconds > 0 ? 0 : 1
+        turning = max(seconds, 0.01)
+        view = v
+    }
+    private var lens = Game.camera(aspect: 1.5)
+
+    private func aim() -> Camera {
+        let calm: Float = isCalm ? 0.35 : 1
+        switch view {
+        case .board: return Self.camera(aspect: aspect, sway: sway * calm, shake: shakes ? shake * calm : 0, time: time)
+        case .crew:
+            let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -3.2 + sway.y * 0.3 * calm
+            return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -3.34, 0], near: 4, aspect: aspect)
+        case .wonder(let aside):
+            let far = max(24, 12.4 / (0.425 * aspect)), a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+            let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
+            return Camera(position: c + out * far + SIMD3(0, 3.5 + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45, 0), near: 8, aspect: aspect)
+        }
+    }
+
     static func camera(aspect: Float, sway: SIMD2<Float> = .zero, shake: Float = 0, time: Float = 0) -> Camera {
         let height: Float = 13.1, distance = height / 2 / tan(12 * .pi / 180), cy: Float = -0.62, j = shake * 0.13
         return Camera(
@@ -578,7 +702,14 @@ final class Game {
     func scene(aspect: Float) -> Scene {
         fit(aspect: aspect)
         siteModel.update(site)
-        var s = Scene(camera: Self.camera(aspect: aspect, sway: sway, shake: shake, time: time), steadyCamera: Self.camera(aspect: aspect))
+        lens = aim()
+        if turned < 1, let from {
+            let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
+            lens.position = mix(from.position, lens.position, k)
+            lens.target = mix(from.target, lens.target, k)
+            lens.near = mix(from.near, lens.near, k)
+        }
+        var s = Scene(camera: lens, steadyCamera: Self.camera(aspect: aspect))
         s.hour = heldHour ?? hour
         s.time = time
         s.patience = shownPatience
@@ -587,6 +718,7 @@ final class Game {
         s.fade = curtain
         s.site = siteModel.scene
         s.bowls = bowls
+        s.hiddenBowl = hiddenBowl
 
         board.forEachRune { r in
             guard r.y < 8.05 else { return }  // still behind the lintel
@@ -632,8 +764,8 @@ final class Game {
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
             if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
         }
-        for j in Wonder.jars { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
-        for b in bowls { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
+        for j in SiteDrawing.jars { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
+        for (i, b) in bowls.enumerated() where i != hiddenBowl { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()
         return s

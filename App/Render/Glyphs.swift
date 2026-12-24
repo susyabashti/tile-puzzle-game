@@ -294,7 +294,7 @@ private let artworks: [Artwork] = [
 extension Glyph {
     static func build(_ index: Int, scale: CGFloat) -> Glyph {
         let s = size, art = artworks[index]
-        var layers = [art.silhouette, art.engraved, art.raised].map { draw in distances(coverage(scale: scale, draw), s) }
+        var layers = [art.silhouette, art.engraved, art.raised].map { draw in distances(coverage(scale: scale, draw), s, s).map { $0 / Float(s) } }
         layers.append(inflate(layers[0], s))
         var out = [Float](repeating: 0, count: s * s * 4)
         for j in 0..<4 { for k in 0..<s * s { out[k * 4 + j] = min(max(layers[j][k], -1), 1) } }
@@ -318,11 +318,11 @@ extension Glyph {
         return (0..<s * s).map { d[$0 * 4 + 3] }
     }
 
-    /// Exact distance to the edge of an antialiased mask (Felzenszwalb and Huttenlocher), negative inside.
-    private static func distances(_ mask: [UInt8], _ s: Int) -> [Float] {
+    /// Exact distance in pixels to the edge of an antialiased mask (Felzenszwalb and Huttenlocher), negative inside.
+    static func distances(_ mask: [UInt8], _ w: Int, _ h: Int) -> [Float] {
         let far = 1e12
-        var outside = [Double](repeating: 0, count: s * s), inside = outside
-        for k in 0..<s * s {
+        var outside = [Double](repeating: 0, count: w * h), inside = outside
+        for k in 0..<w * h {
             let x = Double(mask[k]) / 255
             if x >= 0.995 { inside[k] = far } else if x <= 0.005 { outside[k] = far } else {
                 let e = 0.5 - x
@@ -330,7 +330,7 @@ extension Glyph {
                 inside[k] = e < 0 ? e * e : 0
             }
         }
-        func pass(_ f: UnsafeMutablePointer<Double>, _ d: UnsafeMutablePointer<Double>, _ v: UnsafeMutablePointer<Int>, _ z: UnsafeMutablePointer<Double>, _ step: Int) {
+        func pass(_ f: UnsafeMutablePointer<Double>, _ d: UnsafeMutablePointer<Double>, _ v: UnsafeMutablePointer<Int>, _ z: UnsafeMutablePointer<Double>, _ s: Int, _ step: Int) {
             v[0] = 0
             z[0] = -far
             z[1] = far
@@ -356,16 +356,17 @@ extension Glyph {
                 f[q * step] = d[r] + Double((q - r) * (q - r))
             }
         }
-        var d = [Double](repeating: 0, count: s), z = [Double](repeating: 0, count: s + 1), v = [Int](repeating: 0, count: s)
+        let n = max(w, h)
+        var d = [Double](repeating: 0, count: n), z = [Double](repeating: 0, count: n + 1), v = [Int](repeating: 0, count: n)
         func run(_ field: inout [Double]) {
             field.withUnsafeMutableBufferPointer { f in
-                for x in 0..<s { pass(f.baseAddress! + x, &d, &v, &z, s) }
-                for y in 0..<s { pass(f.baseAddress! + y * s, &d, &v, &z, 1) }
+                for x in 0..<w { pass(f.baseAddress! + x, &d, &v, &z, h, w) }
+                for y in 0..<h { pass(f.baseAddress! + y * w, &d, &v, &z, w, 1) }
             }
         }
         run(&outside)
         run(&inside)
-        return (0..<s * s).map { Float((outside[$0].squareRoot() - inside[$0].squareRoot()) / Double(s)) }
+        return (0..<w * h).map { Float(outside[$0].squareRoot() - inside[$0].squareRoot()) }
     }
 
     /// Fills the outline like a cushion: a Poisson equation solved inside it, coarse to fine.

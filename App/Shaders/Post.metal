@@ -148,7 +148,7 @@ static float3 neutral(float3 c, float peak) {
     return mix(c, float3(n), g);
 }
 fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> scene [[texture(0)]],
-                              texture2d<float> glow [[texture(1)]], texture2d<float> shade [[texture(2)]], texture2d<float> interface [[texture(3)]]) {
+                              texture2d<float> glow [[texture(1)]], texture2d<float> shade [[texture(2)]], texture2d<float> soft [[texture(3)]]) {
     float3 c = scene.sample(kLinear, in.uv).rgb;
     if (!(c.r + c.g + c.b >= 0.)) c = float3(0.);
     float2 px = 1. / float2(scene.get_width(), scene.get_height());
@@ -157,7 +157,8 @@ fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms&
         float3 u = scene.sample(kLinear, in.uv - float2(0., px.y)).rgb, d = scene.sample(kLinear, in.uv + float2(0., px.y)).rgb;
         c = clamp(c + (c - (l + r + u + d) * .25) * .7, min(c, min(min(l, r), min(u, d))), max(c, max(max(l, r), max(u, d))));
     }
-    float ao = mix(1., shade.sample(kLinear, in.uv).r, g.occlusion);
+    if (g.soften > 0.) c = mix(c, soft.sample(kLinear, in.uv).rgb, g.soften);
+    float ao = mix(1., shade.sample(kLinear, in.uv).r, g.occlusion * (1. - g.soften));
     c *= mix(ao, 1., sstep(.8, 2.4, max3(c.r, c.g, c.b)));
     c += glow.sample(kLinear, in.uv).rgb * g.bloom;
     c *= 1. - g.vignette * sstep(.28, .85, length((in.uv - .5) * float2(1.05, 1.)));
@@ -166,8 +167,6 @@ fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms&
     float3 low = pow(min(c, 1.), g.contrast) * (1. - g.lift) + g.lift;
     c = low + max(c - 1., 0.);
     c *= 1. - g.fade;
-    float4 ui = interface.sample(kLinear, in.uv);
-    c = c * (1. - ui.a) + ui.rgb;
     c += (h21(in.position.xy + fract(g.time) * 61.) - .5) / 400. * sqrt(max(c, .0004) * 4.);
     return float4(c, 1.);  // extended linear sRGB
 }

@@ -13,11 +13,33 @@ struct BakeUniforms {
     float pixel;       // 1 / texture size
     float glyphSize;
     float inkSize;
-    vector_float2 halfSize;  // interface parts only
+};
+
+// One part of the interface, measured in units of a hundred points.
+struct KitUniforms {
+    vector_float2 size;      // of the whole picture
+    vector_float2 halfSize;  // of the part in it
+    float pixel;
     float rim;
     float tone;
-    float unit;
-    float pad;
+    float glow;
+    float seed;
+    float glyphSize;
+    int32_t kind;
+    int32_t pad;
+};
+
+// One flat thing in the interface.
+struct FlatData {
+    vector_float4 place;     // left, top, width, height in pixels
+    vector_float4 window;    // the part of its picture that shows
+    vector_float4 colour;    // not yet multiplied by its opacity
+    vector_float4 colour2;   // where a gradient ends
+    vector_float4 shape;     // see FlatKind
+    int32_t kind;
+    int32_t pad0;
+    int32_t pad1;
+    int32_t pad2;
 };
 
 // Everything that is the same for a whole frame.
@@ -124,8 +146,8 @@ struct GradeUniforms {
     float time;
     float fade;
     float headroom;         // how far past white the display can go right now
+    float soften;           // 1 when the picture lies out of focus behind a menu
     float pad0;
-    float pad1;
 };
 
 struct SkyUniforms {

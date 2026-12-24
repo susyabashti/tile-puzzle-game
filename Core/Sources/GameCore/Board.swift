@@ -240,27 +240,67 @@ public final class Board {
         idle = 0
     }
 
+    /// The most useful move on the board, the way a good player would see it, or nothing when no move is left.
     public func possibleMove() -> (Rune, Rune)? {
-        var best: (Rune, Rune)?
-        var bestValue = -1
+        var best: (Rune, Rune)?, most = -Float.infinity
+        // how much it helps to clear a cell: what lies there itself, what it lets sink, and what it brings into line
+        var worth = [[Float]](repeating: [Float](repeating: 0, count: n), count: n)
+        for c in 0..<n {
+            for r in 0..<n {
+                if layers[c][r] > 0 {
+                    worth[c][r] += 30
+                    for below in 0...r { worth[c][below] += 3 }
+                    for beside in [c - 1, c + 1] where beside >= 0 && beside < n { for below in 0...r { worth[beside][below] += 1 } }
+                }
+                if grid[c][r]?.kind == .keystone { for below in 0..<r { worth[c][below] += 9 } }
+            }
+        }
         for c in 0..<n {
             for r in 0..<n {
                 for (dx, dy) in [(1, 0), (0, 1)] {
-                    guard let a = rune(at: c, r), let b = rune(at: c + dx, r + dy), a.kind != .keystone, b.kind != .keystone else { continue }
-                    if a.kind == .star || b.kind == .star { return (a, b) }
-                    if a.kind == b.kind { continue }
-                    exchange(a, b)
-                    let good = makesRun(a) || makesRun(b)
-                    var value = 0
-                    if good {  // prefer moves that break stone
-                        for q in [a, b] where makesRun(q) { value += layers[q.column][q.row] * 4 + q.row }
+                    guard let a = rune(at: c, r), let b = rune(at: c + dx, r + dy), a.kind != .keystone, b.kind != .keystone, a.kind != b.kind || a.kind == .star else { continue }
+                    var value: Float = 0
+                    if a.kind == .star || b.kind == .star {
+                        let other = a.kind == .star ? b.kind : a.kind
+                        forEachRune { if $0.kind == other || other == .star { value += worth[$0.column][$0.row] } }
+                    } else {
+                        exchange(a, b)
+                        var cells = Set<SIMD2<Int>>()
+                        for q in [a, b] {
+                            let run = runCells(q)
+                            cells.formUnion(run)
+                            if run.count > 3 { value += Float(run.count - 3) * 12 }
+                        }
+                        for at in cells {
+                            value += worth[at.x][at.y] + Float(n - at.y) * 0.3
+                            if grid[at.x][at.y]?.isLine == true { for i in 0..<n { value += worth[at.x][i] + worth[i][at.y] } }
+                        }
+                        exchange(a, b)
+                        if cells.isEmpty { continue }
                     }
-                    exchange(a, b)
-                    if good && value > bestValue { best = (a, b); bestValue = value }
+                    if value > most {
+                        best = (a, b)
+                        most = value
+                    }
                 }
             }
         }
         return best
+    }
+    /// The cells of the runs of three or more that this rune is part of.
+    private func runCells(_ q: Rune) -> Set<SIMD2<Int>> {
+        var out = Set<SIMD2<Int>>()
+        guard q.kind.isPlain else { return out }
+        for d in [SIMD2(1, 0), SIMD2(0, 1)] {
+            let from = SIMD2(q.column, q.row)
+            var run = [from]
+            for s in [1, -1] {
+                var at = from &+ d &* s
+                while kind(at.x, at.y) == q.kind { run.append(at); at = at &+ d &* s }
+            }
+            if run.count >= 3 { out.formUnion(run) }
+        }
+        return out
     }
 
     // MARK: Time

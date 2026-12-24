@@ -3,7 +3,7 @@ import AVFoundation
 /// Stone, chime and crumble sounds, all made here from tones and filtered noise.
 final class Sound {
     enum Name: Hashable {
-        case swap, refuse, land, drop, crumble, tink, blast, thud, win
+        case press, swap, refuse, land, drop, crumble, tink, blast, thud, win
         case match(Int)
     }
 
@@ -35,10 +35,19 @@ final class Sound {
         voices.forEach { $0.play() }
     }
 
-    func play(_ name: Name, volume: Float = 1) {
+    var isMuted = false { didSet { settle() } }
+    /// 0...1, as the player set them.
+    var effects: Float = 0.85 { didSet { settle() } }
+    var music: Float = 0.7 { didSet { settle() } }
+    /// The world is only seen from far away, behind a menu, and not heard.
+    var isAway = false
+    private func settle() { bus.outputVolume = isMuted ? 0 : 0.42 / 0.85 * effects }
+
+    /// `isNear` is for sounds of the interface, which are heard whatever the world is doing.
+    func play(_ name: Name, volume: Float = 1, isNear: Bool = false) {
         let key: Name
         if case .match(let n) = name { key = .match(min(max(n, 0), 10)) } else { key = name }
-        guard volume > 0.03, engine.isRunning, let takes = bank[key], let take = takes.randomElement() else { return }
+        guard volume > 0.03, isNear || !isAway, engine.isRunning, let takes = bank[key], let take = takes.randomElement() else { return }
         let now = CACurrentMediaTime()
         if let last = lastPlayed[key], now - last < 0.028 { return }  // a whole row landing is one sound, not eight
         lastPlayed[key] = now
@@ -99,6 +108,11 @@ final class Sound {
     private func build() {
         let scale: [Float] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
         func pitch(_ n: Int) -> Float { 523.25 * powf(2, scale[n] / 12) }
+        add(.press, 0.12, takes: 3) { s in
+            s.hiss(at: 0, 2300 * self.any(0.95, 1.05), 3, 0.34, 0.035)
+            s.tone(360, at: 0, 0.10, 0.05, .triangle)
+            s.tone(1180, at: 0.004, 0.03, 0.06)
+        }
         add(.swap, 0.2, takes: 3) { s in
             s.hiss(at: 0, 2600 * self.any(0.94, 1.06), 3, 0.5, 0.05)
             s.tone(420, at: 0, 0.12, 0.05, .triangle)

@@ -8,6 +8,8 @@ struct SiteScene {
     var ramp: [Float] = []
     var sleepers: [InstanceData] = []
     var kerb: [InstanceData] = []
+    /// Sand and rubble inside the walls of the courses that can be seen into.
+    var sand: [simd_float4x4] = []
     /// How far the ramp has sunk into the ground.
     var rampDrop: Float = 0
     /// From the site's own space to the world.
@@ -17,6 +19,8 @@ struct SiteScene {
     /// 0 none, 1 all the way down.
     var casing: Float = 0
     var showsSurveyLine = true
+    /// It is taken away before the building gets so high that only the end of its beam can be seen.
+    var showsCrane = true
 }
 
 final class SiteModel {
@@ -55,6 +59,13 @@ final class SiteModel {
             shownRamp = site.rampLevel
             buildRamp(site)
         }
+        scene.sand = (0..<Worksite.courses).compactMap { c in
+            let core = Worksite.core(c), full = site.fill(c)
+            // under a finished course nobody sees it
+            guard core > 0, full > 0.01, !(site.fill(min(c + 1, Worksite.courses - 1)) >= 1 && c + 1 < Worksite.courses) else { return nil }
+            let high = full * Worksite.courseHeight
+            return scene.base * .place(SIMD3(0, Float(c) * Worksite.courseHeight + high / 2 - 0.02, 0), size: SIMD3(2 * core + 0.02, high, 2 * core + 0.02))
+        }
         let height = site.rampLevel * Worksite.courseHeight
         scene.rampDrop = site.rampSunk * (height + 0.6)
         if height < 0.05 || site.rampSunk >= 1 { (scene.ramp, scene.sleepers, scene.kerb) = ([], [], []); shownRamp = -1 }
@@ -66,6 +77,7 @@ final class SiteModel {
         }
         scene.casing = site.casing * site.casing * (3 - 2 * site.casing)
         scene.showsSurveyLine = site.casing <= 0
+        scene.showsCrane = site.layer < 2
     }
 
     /// The capstone is small in the arms of whoever brings it, and grows into its place.

@@ -1,6 +1,6 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let options: LaunchOptions
     private var window: NSWindow!
     private var view: GameView!
@@ -32,12 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         window.contentView = view
+        window.delegate = self
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
         NSApp.activate()
-        if !options.staysInWindow { window.toggleFullScreen(nil) }
+        if options.staysInWindow { view.fillsScreen(false) } else if view.startsFullScreen { window.toggleFullScreen(nil) }
         view.start()
     }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { view?.fillsScreen(true) }
+    func windowDidExitFullScreen(_ notification: Notification) { view?.fillsScreen(false) }
+    func windowDidResignKey(_ notification: Notification) { view?.pause() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

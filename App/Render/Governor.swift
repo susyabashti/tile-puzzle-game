@@ -7,7 +7,9 @@ struct Governor {
 
     /// Always draws at full size, whatever it costs.
     var isFixed = false { didSet { if isFixed { step = 0 } } }
-    var scale: Float { Self.steps[step] }
+    /// How large the picture may get at best. Less saves battery.
+    var most: Float = 1
+    var scale: Float { Self.steps[step] * most }
     /// Every size so far and when it was chosen.
     private(set) var history: [(scale: Float, at: Double)] = [(1, 0)]
 

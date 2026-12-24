@@ -32,10 +32,18 @@ struct Scene {
     var site = SiteScene()
     /// Bowls of fire: where they stand, how big they are, and how brightly each burns just now (0...1).
     var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] = []
+    /// One of them that lights the scene without being seen.
+    var hiddenBowl: Int?
     var patience: Float = 1
     var alarm: Float = 0
     var gems: SIMD4<Float> = .zero
     var fade: Float = 0
+    /// How far out of focus everything lies, behind a menu.
+    var soften: Float = 0
+    /// Set when the interface hides all of the world, so none of it needs to be drawn.
+    var isHidden = false
+    /// The interface.
+    var flats: [Flat] = []
 }
 
 extension InstanceData {

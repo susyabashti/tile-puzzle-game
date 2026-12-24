@@ -1,0 +1,415 @@
+import Metal
+import simd
+
+/// One flat thing on the screen, drawn over the finished picture.
+struct Flat {
+    var data: FlatData
+    var picture: MTLTexture?
+}
+
+struct Box {
+    var x: Float, y: Float, w: Float, h: Float
+    init(_ x: Float, _ y: Float, _ w: Float, _ h: Float) { (self.x, self.y, self.w, self.h) = (x, y, w, h) }
+    var middle: SIMD2<Float> { SIMD2(x + w / 2, y + h / 2) }
+    func contains(_ p: SIMD2<Float>) -> Bool { p.x >= x && p.y >= y && p.x < x + w && p.y < y + h }
+    func grown(_ d: Float) -> Box { Box(x - d, y - d, w + 2 * d, h + 2 * d) }
+}
+
+/// Colours, written as they look and kept as light.
+struct Ink {
+    var light: SIMD4<Float>
+    init(_ hex: UInt32, _ alpha: Float = 1) {
+        func part(_ s: UInt32) -> Float {
+            let c = Float((hex >> s) & 255) / 255
+            return c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4)
+        }
+        light = SIMD4(part(16), part(8), part(0), alpha)
+    }
+    func faded(_ a: Float) -> Ink {
+        var i = self
+        i.light.w *= a
+        return i
+    }
+    static let cream = Ink(0xFFE9C4), sand = Ink(0xE8C48F), pale = Ink(0xF0D5A4), gold = Ink(0xFFCF7A), dark = Ink(0x331803), white = Ink(0xFFFFFF)
+    static let shadow = Ink(0x140802, 0.65), night = Ink(0x010A1C, 0.9), line = Ink(0xD9A24A)
+}
+
+/// The interface is written down anew for every frame, in points of a 1728 by 1117 design that is fitted into the window.
+/// What has to be remembered between frames, such as how far a button is pressed, is kept here by name.
+final class Canvas {
+    static let size = SIMD2<Float>(1728, 1117)
+
+    enum Role: Equatable { case button, toggle(Bool), slider(Float) }
+    struct Item {
+        let id: String
+        let label: String
+        let box: Box
+        let role: Role
+        let isEnabled: Bool
+        let isDefault: Bool
+        let isCancel: Bool
+    }
+    enum Key { case tab(back: Bool), enter, space, escape, left, right, up, down }
+
+    let kit: KitBaker
+    let words: Lettering
+
+    private(set) var flats: [Flat] = []
+    /// Everything that can be used on the screen, as of the last frame.
+    private(set) var items: [Item] = []
+    private var coming: [Item] = []
+
+    private(set) var pixels = SIMD2<Float>(1, 1)
+    private(set) var scale: Float = 1
+    private var origin = SIMD2<Float>.zero
+    private var dt: Float = 0
+    private var clock: Float = 0
+
+    // what surrounds the things being written down just now
+    private(set) var alpha: Float = 1
+    private var shift = SIMD2<Float>.zero
+    private var zoom: Float = 1
+    private var isLive = true
+
+    // hands
+    private var pointer: SIMD2<Float>?
+    private var wentDown = false, wentUp = false
+    private(set) var active: String?
+    private var focus: String?
+    private var showsFocus = false
+    private var fired: String?
+    private var nudge: (id: String, by: Float)?
+    private var keys: [Key] = []
+
+    private struct Feel { var hover: Float = 0, press: Float = 0, on: Float = -1 }
+    private var feels: [String: Feel] = [:]
+    var onHover: (() -> Void)?
+    var onPress: (() -> Void)?
+    private var hovering: String?
+    /// Nothing slides or grows for people who prefer it that way.
+    var isStill = false
+
+    init(kit: KitBaker, words: Lettering) {
+        self.kit = kit
+        self.words = words
+    }
+
+    // MARK: A frame
+
+    /// Where a point of the picture (-1...1, up is up) lies in the design.
+    func point(onScreen p: SIMD2<Float>) -> SIMD2<Float> { (SIMD2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * pixels - origin) / scale }
+    /// A box in the shape of the design that covers the whole window.
+    var cover: Box {
+        let w = window, k = max(w.w / Self.size.x, w.h / Self.size.y), s = Self.size * k
+        return Box(w.middle.x - s.x / 2, w.middle.y - s.y / 2, s.x, s.y)
+    }
+    /// The whole window, in points of the design.
+    var window: Box { Box(-origin.x / scale, -origin.y / scale, pixels.x / scale, pixels.y / scale) }
+
+    func begin(width: Int, height: Int, _ dt: Float) {
+        pixels = SIMD2(Float(width), Float(height))
+        scale = min(pixels.x / Self.size.x, pixels.y / Self.size.y)
+        origin = (pixels - Self.size * scale) / 2
+        self.dt = dt
+        clock += dt
+        flats.removeAll(keepingCapacity: true)
+        coming.removeAll(keepingCapacity: true)
+        (alpha, shift, zoom, isLive) = (1, .zero, 1, true)
+        words.tidy()
+        useKeys()
+    }
+    func end() {
+        items = coming
+        if wentUp { active = nil }
+        (wentDown, wentUp, fired, nudge) = (false, false, nil, nil)
+        let over = pointer.flatMap { p in items.last { $0.isEnabled && $0.box.contains(p) } }?.id
+        if over != hovering {
+            hovering = over
+            if over != nil { onHover?() }
+        }
+        if let f = focus, !items.contains(where: { $0.id == f }) { focus = nil }
+        if feels.count > 80 { feels = feels.filter { f in items.contains { $0.id == f.key } } }
+    }
+
+    /// Everything written in `body` fades, moves and grows together. Only a live group answers to hands.
+    func group(alpha a: Float = 1, shift s: SIMD2<Float> = .zero, zoom z: Float = 1, live: Bool = true, _ body: () -> Void) {
+        guard a > 0.003 else { return }
+        let before = (alpha, shift, zoom, isLive)
+        alpha *= a
+        shift += s
+        zoom *= z
+        isLive = isLive && live
+        body()
+        (alpha, shift, zoom, isLive) = before
+    }
+
+    /// From points of the design to pixels.
+    private func place(_ p: SIMD2<Float>) -> SIMD2<Float> { ((p - Self.size / 2) * zoom + Self.size / 2 + shift) * scale + origin }
+    private func place(_ b: Box) -> SIMD4<Float> {
+        let a = place(SIMD2(b.x, b.y)), k = scale * zoom
+        return SIMD4(a.x, a.y, b.w * k, b.h * k)
+    }
+
+    // MARK: Hands
+
+    /// A point in the window, 0...1 from the top left, or nil when the pointer is elsewhere.
+    func point(at p: SIMD2<Float>?) { pointer = p.map { ($0 * pixels - origin) / scale } }
+    func press() {
+        wentDown = true
+        showsFocus = false
+    }
+    func letGo() { wentUp = true }
+    /// Whether the interface wants this press, or the board may have it.
+    func covers(_ p: SIMD2<Float>) -> Bool {
+        let q = (p * pixels - origin) / scale
+        return items.contains { $0.box.contains(q) }
+    }
+    func key(_ k: Key) { keys.append(k) }
+    /// For assistive technology.
+    func fire(_ id: String) { fired = id }
+    func nudge(_ id: String, by d: Float) { nudge = (id, d) }
+
+    private func useKeys() {
+        guard !keys.isEmpty else { return }
+        let k = keys.removeFirst(), usable = items.filter(\.isEnabled)
+        let here = usable.first { $0.id == focus }
+        func go(to i: Item?) {
+            guard let i else { return }
+            focus = i.id
+            showsFocus = true
+            onHover?()
+        }
+        func towards(_ d: SIMD2<Float>) {
+            guard let here, showsFocus else { return go(to: usable.first(where: \.isDefault) ?? usable.first) }
+            var best: Item?, least = Float.infinity
+            for i in usable where i.id != here.id {
+                let v = i.box.middle - here.box.middle, along = simd_dot(v, d), aside = simd_length(v - d * along)
+                guard along > 4 else { continue }
+                if along + aside * 2.5 < least { (best, least) = (i, along + aside * 2.5) }
+            }
+            go(to: best)
+        }
+        switch k {
+        case .tab(let back):
+            guard !usable.isEmpty else { return }
+            guard showsFocus, let at = usable.firstIndex(where: { $0.id == focus }) else { return go(to: back ? usable.last : usable.first) }
+            go(to: usable[(at + (back ? usable.count - 1 : 1)) % usable.count])
+        case .enter: fired = showsFocus && here != nil ? focus : usable.first(where: \.isDefault)?.id
+        case .space: if showsFocus, here != nil { fired = focus }
+        case .escape: fired = usable.last(where: \.isCancel)?.id
+        case .left, .right:
+            let d: Float = if case .left = k { -1 } else { 1 }
+            if let here, showsFocus, case .slider = here.role { nudge = (here.id, d * 0.05) } else { towards([d, 0]) }
+        case .up: towards([0, -1])
+        case .down: towards([0, 1])
+        }
+    }
+
+    /// Writes down something that can be pressed, and tells how it feels and whether it was pressed just now.
+    private func touch(_ id: String, _ label: String, _ box: Box, role: Role = .button, isEnabled: Bool = true, isDefault: Bool = false, isCancel: Bool = false) -> (feel: Feel, clicked: Bool) {
+        guard isLive else { return (Feel(), false) }
+        let a = place(SIMD2(box.x, box.y)), k = scale * zoom, seen = Box((a.x - origin.x) / scale, (a.y - origin.y) / scale, box.w * k / scale, box.h * k / scale)
+        coming.append(Item(id: id, label: label, box: seen, role: role, isEnabled: isEnabled, isDefault: isDefault, isCancel: isCancel))
+        var f = feels[id] ?? Feel()
+        let inside = isEnabled && pointer.map(seen.contains) ?? false
+        if inside, wentDown {
+            active = id
+            focus = id
+            onPress?()
+        }
+        var clicked = false
+        if fired == id, isEnabled {
+            clicked = true
+            f.press = 1
+            onPress?()
+        }
+        if wentUp, active == id, inside { clicked = true }
+        ease(&f.hover, to: inside && (active == nil || active == id) ? 1 : 0, rate: 16, dt)
+        ease(&f.press, to: active == id && inside ? 1 : 0, rate: active == id ? 40 : 14, dt)
+        feels[id] = f
+        return (f, clicked)
+    }
+    private func ring(_ id: String, _ box: Box, _ corner: Float) {
+        guard showsFocus, focus == id else { return }
+        shape(box.grown(5), Ink(0xFFD27A), corner: corner + 5, line: 3)
+    }
+
+    // MARK: Pictures and shades
+
+    private func add(_ place: SIMD4<Float>, _ colour: SIMD4<Float>, _ colour2: SIMD4<Float> = .zero, shape: SIMD4<Float> = .zero, kind: Int32, window: SIMD4<Float> = [0, 0, 1, 1], _ picture: MTLTexture? = nil) {
+        var d = FlatData()
+        d.place = place
+        d.window = window
+        d.colour = colour
+        d.colour2 = colour2
+        d.shape = shape
+        d.kind = kind
+        d.colour.w *= alpha
+        d.colour2.w *= alpha
+        flats.append(Flat(data: d, picture: picture))
+    }
+    func picture(_ t: MTLTexture, _ box: Box, bright: Float = 1, _ a: Float = 1, window: SIMD4<Float> = [0, 0, 1, 1]) {
+        add(place(box), SIMD4(bright, bright, bright, a), kind: 0, window: window, t)
+    }
+    /// A carved part, at its own size unless another is given.
+    func part(_ p: Part, _ x: Float, _ y: Float, _ w: Float? = nil, _ h: Float? = nil, bright: Float = 1, _ a: Float = 1) {
+        picture(kit.texture(p), Box(x, y, w ?? p.width, h ?? p.height), bright: bright, a)
+    }
+    /// What lies under or shines around a carved part: its outline, `blur` points out of focus.
+    func halo(_ p: Part, _ box: Box, blur: Float, _ ink: Ink, drop: Float = 0, strength: Float = 1) {
+        let m = blur * 2, big = Box(box.x - m, box.y - m + drop, box.w + 2 * m, box.h + 2 * m)
+        let per = SIMD2(1 / box.w, 1 / box.h), step = blur * 0.5
+        add(place(big), ink.light, shape: SIMD4(max(0, log2(step * kit.scale)), step * per.x, step * per.y, strength), kind: 5,
+            window: SIMD4(-m * per.x, -m * per.y, 1 + 2 * m * per.x, 1 + 2 * m * per.y), kit.texture(p))
+    }
+    /// A box with round corners, filled or drawn as a line, soft at the edge if wanted.
+    func shape(_ box: Box, _ ink: Ink, corner: Float = 0, soft: Float = 0, line: Float = 0) {
+        let k = scale * zoom, big = box.grown(soft + 1)
+        add(place(big), ink.light, shape: SIMD4(corner * k, soft * k, (soft + 1) * k, line * k), kind: 1)
+    }
+    /// A line, whole or dashed (how long a dash is, and a dash with its gap).
+    func line(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ ink: Ink, width: Float, dash: (on: Float, every: Float) = (0, 0)) {
+        let k = scale * zoom, p = place(a), q = place(b), m = width * k + 1, low = simd_min(p, q) - m, high = simd_max(p, q) + m, middle = (low + high) / 2
+        add(SIMD4(low, high - low), ink.light, SIMD4(dash.every * k, dash.on * k, width * k, 1), shape: SIMD4(p - middle, q - middle), kind: 6)
+    }
+    /// A filled shape with four corners, given in order.
+    func quad(_ corners: [SIMD2<Float>], _ ink: Ink) {
+        let c = corners.map(place), low = c.reduce(c[0], simd_min) - 1, high = c.reduce(c[0], simd_max) + 1, middle = (low + high) / 2
+        add(SIMD4(low, high - low), ink.light, shape: SIMD4(c[0] - middle, c[1] - middle), kind: 7)
+        flats[flats.count - 1].data.colour2 = SIMD4(c[2] - middle, c[3] - middle)
+    }
+    enum Direction { case down, right, middle }
+    /// One colour running into another.
+    func shade(_ box: Box, _ from: Ink, _ to: Ink, _ d: Direction = .down) {
+        add(place(box), from.light, to.light, shape: d == .down ? [0, 1, 0, 0] : [1, 0, d == .middle ? 1 : 0, 0], kind: 2)
+    }
+    /// Out from the middle to the edge of the box, or past it when `reach` is more than one.
+    func glow(_ box: Box, _ from: Ink, _ to: Ink, reach: SIMD2<Float> = [1, 1], at: SIMD2<Float> = [0.5, 0.5]) {
+        add(place(box), from.light, to.light, shape: SIMD4(at, reach / 2), kind: 3)
+    }
+    func rule(_ x: Float, _ y: Float, _ w: Float, fades: Direction = .middle) {
+        shade(Box(x, y, w, 2), Ink.line.faded(fades == .middle ? 0.12 : 1), Ink.line.faded(fades == .middle ? 1 : 0.1), fades)
+    }
+
+    // MARK: Words
+
+    enum Align { case left, middle, right }
+    enum Cast { case soft(Ink), pressed, none }
+
+    /// One line of text. `y` is the top of a line that is `height` times as tall as the letters.
+    func text(_ s: String, _ x: Float, _ y: Float, _ w: Float, size: Float, _ ink: Ink = .cream, _ align: Align = .left, _ face: Fonts.Face = .title, height: Float = 1.25, cast: Cast = .soft(.shadow)) {
+        guard !s.isEmpty else { return }
+        let k = scale, word = words.word(s, face, size: size * k), up = words.baseline(face, size: size, height: size * height)
+        let long = word.width / k, left = align == .left ? x : align == .right ? x + w - long : x + (w - long) / 2
+        var at = place(SIMD2(left, y + up))
+        if zoom == 1 { at = SIMD2(at.x.rounded(), at.y.rounded()) }
+        let t = word.picture, wide = Float(t.width), high = Float(t.height)
+        var second = SIMD4<Float>.zero, shape = SIMD4<Float>.zero
+        switch cast {
+        case .none: break
+        case .soft(let i):
+            second = i.light
+            shape = SIMD4(0, max(1.5, size * 0.075) * k / high, 0, 0)
+        case .pressed:
+            second = Ink(0xFFE8B2, 0.75).light
+            shape = SIMD4(0, k / high, 1, 0)
+        }
+        add(SIMD4(at.x - word.left * zoom, at.y - word.baseline * zoom, wide * zoom, high * zoom), ink.light, second, shape: shape, kind: 4, t)
+    }
+    /// Text that runs over as many lines as it needs. Returns how many.
+    @discardableResult func paragraph(_ s: String, _ x: Float, _ y: Float, _ w: Float, size: Float, _ ink: Ink = .cream, _ align: Align = .left, height: Float = 1.35, cast: Cast = .soft(.shadow)) -> Int {
+        let list = words.lines(s, .title, size: size, width: w)
+        for (i, l) in list.enumerated() { text(l, x, y + Float(i) * size * height, w, size: size, ink, align, height: height, cast: cast) }
+        return list.count
+    }
+    func width(_ s: String, size: Float, _ face: Fonts.Face = .title) -> Float { words.word(s, face, size: size * scale).width / scale }
+
+    func icon(_ i: Icon, middle: SIMD2<Float>, size: Float = 28, line: Float = 1.8, _ ink: Ink = .cream, cast: Cast = .soft(Ink(0x020618, 0.8))) {
+        let word = words.icon(i, size: size * scale, line: line), t = word.picture
+        var at = place(middle - size / 2)
+        if zoom == 1 { at = SIMD2(at.x.rounded(), at.y.rounded()) }
+        var second = SIMD4<Float>.zero
+        if case .soft(let s) = cast { second = s.light }
+        add(SIMD4(at.x - word.left * zoom, at.y - word.left * zoom, Float(t.width) * zoom, Float(t.height) * zoom), ink.light, second, shape: SIMD4(0, 1.5 * scale / Float(t.height), 0, 0), kind: 4, t)
+    }
+
+    // MARK: Things to press
+
+    enum Style { case gold, lapis, small, goldSmall }
+
+    /// Moves and lights a part the way a hand would feel it, and gives back where it now is.
+    private func pressed(_ f: Feel, _ b: Box) -> (box: Box, bright: Float) {
+        let k = isStill ? 1 : 1 - 0.03 * f.press, up = isStill ? 0 : f.hover * (1 - f.press)
+        return (Box(b.x + b.w * (1 - k) / 2, b.y + b.h * (1 - k) / 2 - up, b.w * k, b.h * k), 1 + 0.14 * f.hover - 0.10 * f.press)
+    }
+    func button(_ id: String, _ label: String, _ x: Float, _ y: Float, _ style: Style = .lapis, sub: String? = nil, isDefault: Bool = false, isCancel: Bool = false) -> Bool {
+        let measures: SIMD3<Float> = switch style {
+        case .gold: [360, 84, 30]
+        case .lapis: [360, 66, 25]
+        case .small: [240, 62, 23]
+        case .goldSmall: [240, 62, 24]
+        }
+        let w = measures.x, h = measures.y, size = measures.z
+        let gold = style == .gold || style == .goldSmall, p = Part.button(w, h, gold ? .gold : .lapis, seed: w < 300 ? 3 : 1), b = Box(x, y, w, h)
+        let (f, clicked) = touch(id, sub.map { "\(label), \($0)" } ?? label, b, isDefault: isDefault, isCancel: isCancel), now = pressed(f, b)
+        shape(Box(b.x + 4, b.y + 8 - 3 * f.press, b.w - 8, b.h - 4), Ink(0x180800, 0.45), corner: 18, soft: 10 - 3 * f.press)
+        picture(kit.texture(p), now.box, bright: now.bright)
+        ring(id, b, 20)
+        let ink: Ink = gold ? .dark : .cream, cast: Cast = gold ? .pressed : .soft(Ink(0x020618, 0.8)), dy = now.box.y + now.box.h / 2 - (y + h / 2)
+        if let sub {
+            text(label, x, y + h / 2 - size * 1.1 / 2 - 10.8 + dy, w, size: size, ink, .middle, height: 1.1, cast: cast)
+            text(sub, x, y + h / 2 + size * 1.1 / 2 - 10.8 + dy, w, size: 18, gold ? Ink(0x4A2406) : .sand, .middle, height: 1.2, cast: cast)
+        } else {
+            text(label, x, y + h / 2 - size * 1.1 / 2 + dy, w, size: size, ink, .middle, height: 1.1, cast: cast)
+        }
+        return clicked
+    }
+    func round(_ id: String, _ i: Icon, _ label: String, _ x: Float, _ y: Float, isCancel: Bool = false) -> Bool {
+        let b = Box(x, y, 64, 64), (f, clicked) = touch(id, label, b, isCancel: isCancel), now = pressed(f, b)
+        shape(Box(x + 4, y + 8, 56, 60), Ink(0x180800, 0.45), corner: 28, soft: 9)
+        picture(kit.texture(.round), now.box, bright: now.bright)
+        ring(id, b, 32)
+        icon(i, middle: now.box.middle)
+        return clicked
+    }
+    /// Any drawing of one's own that can be pressed. `body` gets how far it is hovered and pressed.
+    func custom(_ id: String, _ label: String, _ b: Box, corner: Float, isEnabled: Bool = true, isDefault: Bool = false, _ body: (_ dy: Float, _ bright: Float) -> Void) -> Bool {
+        let (f, clicked) = touch(id, label, b, isEnabled: isEnabled, isDefault: isDefault), now = pressed(f, b)
+        body(now.box.y + now.box.h / 2 - b.middle.y + f.press, now.bright)
+        ring(id, b, corner)
+        return clicked
+    }
+    func toggle(_ id: String, _ label: String, _ x: Float, _ y: Float, _ on: inout Bool) -> Bool {
+        let b = Box(x, y, 92, 46), (f, clicked) = touch(id, label, b, role: .toggle(on))
+        if clicked { on.toggle() }
+        var u = feels[id]?.on ?? -1
+        if u < 0 || isStill { u = on ? 1 : 0 } else { ease(&u, to: on ? 1 : 0, rate: 18, dt) }
+        if isLive { feels[id, default: Feel()].on = u } else { u = on ? 1 : 0 }
+        part(.trough(92, 46), x, y, bright: 1 + 0.12 * f.hover)
+        shape(Box(x + 17, y + 19, 22, 8), Ink(0xFFB545, u), corner: 4)
+        shape(Box(x + 15, y + 17, 26, 12), Ink(0xFFAA3C, 0.5 * u), corner: 6, soft: 8)
+        let k = x + 4 + 44 * u
+        shape(Box(k + 3, y + 6, 34, 36), Ink(0x000000, 0.5), corner: 18, soft: 5)
+        picture(kit.texture(.knob), Box(k, y + 3, 40, 40), bright: mix(0.45, 1.05, u) + 0.12 * f.hover)
+        ring(id, b, 23)
+        return clicked
+    }
+    /// Returns whether the value changed.
+    func slider(_ id: String, _ label: String, _ x: Float, _ y: Float, _ value: inout Float) -> Bool {
+        let b = Box(x, y, 320, 44), (f, _) = touch(id, label, b, role: .slider(value)), before = value
+        if isLive {
+            if active == id, let p = pointer { value = clamp((p.x - x - 20) / 280) }
+            if let n = nudge, n.id == id { value = clamp(value + n.by) }
+        }
+        part(.trough(320, 24), x, y + 10)
+        let k = x + 280 * value, fill = 10 + 280 * value
+        if value > 0.01 { picture(kit.texture(.filling(300, 14)), Box(x + 5, y + 15, fill, 14), window: [0, 0, fill / 300, 1]) }
+        shape(Box(k + 3, y + 6, 34, 36), Ink(0x000000, 0.6), corner: 18, soft: 5)
+        picture(kit.texture(.knob), Box(k, y + 2, 40, 40), bright: 1 + 0.14 * f.hover)
+        ring(id, b, 22)
+        return value != before
+    }
+
+    /// Lets the light of the interface breathe.
+    func pulse(_ rate: Float) -> Float { isStill ? 0.5 : 0.5 + 0.5 * sin(clock * rate) }
+}

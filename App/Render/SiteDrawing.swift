@@ -3,7 +3,7 @@ import Metal
 import simd
 
 /// Draws the building site and everything on the forecourt around it.
-final class Wonder {
+final class SiteDrawing {
     /// Things of stone that share a shape and a way of being cut.
     fileprivate struct Run {
         var mesh: Mesh
@@ -97,7 +97,7 @@ final class Wonder {
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
         if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
-        run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)])
+        run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)] + s.sand.map { InstanceData($0, vary: 0.61, tint: [0.62, 0.45, 0.28]) })
         run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
         paint(sleeper, s.sleepers.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
         if !s.ramp.isEmpty {
@@ -105,7 +105,7 @@ final class Wonder {
             out.rampCount = s.ramp.count / 6
             out.rampPlace = arena.push(InstanceData(.translation([0, -s.rampDrop, 0]), vary: 0.37, tint: [0.40, 0.27, 0.16]))
         }
-        paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))])
+        if s.showsCrane { paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))]) }
         if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
         paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
         paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)

@@ -1,0 +1,324 @@
+import Foundation
+import GameCore
+import Metal
+import MetalKit
+import simd
+
+/// Leads from screen to screen: what the world does behind each of them, and what a level leaves behind when it is over.
+/// What the screens look like is in Screens.swift.
+final class Director {
+    enum Screen: Equatable { case title, map, stages(Wonder), play, levelDone, wonderDone, journeyDone }
+    /// What lies over a screen.
+    enum Sheet { case paused, strike, help, settings, startOver }
+
+    /// Which wonders have their own building site so far.
+    static let ready = 1
+
+    let game: Game
+    let canvas: Canvas
+    let sound: Sound?
+    let pictures: Pictures
+    private(set) var screen = Screen.title
+    private(set) var sheets: [Sheet] = []
+    private(set) var progress: Progress
+    var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            if keeps { Store.write(settings, "settings") }
+            settle()
+        }
+    }
+    /// The window does what the settings ask of it.
+    var onSettings: ((Settings) -> Void)?
+    var onQuit: (() -> Void)?
+    /// How much of the top edge belongs to the window's own buttons, in points of the design.
+    var top: Float = 0
+
+    /// What a finished level brought in.
+    struct Outcome {
+        var number = 0
+        var stone = 0
+        var seconds = 0
+        var isBest = false
+        /// Built for the first time.
+        var isNew = false
+        var total: Int { stone + seconds * 100 }
+    }
+    var result = Outcome()
+
+    private let keeps: Bool
+    private let options: LaunchOptions
+    // the change from one screen to the next
+    private var pending: (() -> Void)?
+    private var isDark = false
+    private(set) var veil: Float = 1
+    private(set) var shown: Float = 0
+    // what eases along with it
+    private(set) var dim: Float = 0
+    private(set) var soft: Float = 0
+    private(set) var hud: Float = 0
+    var score: Float = 0
+    /// The stage that is chosen on the screen of a wonder.
+    var chosen = 0
+    private var isFlying = false, isRecorded = false
+    private var toCarve = Part.all
+
+    /// `keeps` is false for tests and pictures, which neither read nor write what the player has saved.
+    init(game: Game, canvas: Canvas, sound: Sound?, device: MTLDevice, options: LaunchOptions, keeps: Bool) {
+        (self.game, self.canvas, self.sound, self.options, self.keeps) = (game, canvas, sound, options, keeps)
+        pictures = Pictures(device)
+        settings = keeps ? Store.read("settings", as: Settings.self) ?? Settings() : Settings()
+        progress = keeps ? Store.read("progress", as: Progress.self) ?? Progress() : Progress()
+        game.sound = sound
+        canvas.onPress = { sound?.play(.press, isNear: true) }
+        settle()
+    }
+
+    private func settle() {
+        game.board.hintsEnabled = settings.hints
+        game.shakes = settings.shake
+        game.isCalm = settings.lessMotion
+        canvas.isStill = settings.lessMotion
+        sound?.isMuted = settings.isMuted
+        sound?.effects = settings.effects
+        sound?.music = settings.music
+        onSettings?(settings)
+    }
+    private func save() { if keeps { Store.write(progress, "progress") } }
+
+    // MARK: From screen to screen
+
+    /// Fades out, does something, and fades in again; through darkness when the world changes as well.
+    func turn(dark: Bool = false, _ then: @escaping () -> Void) {
+        guard pending == nil else { return }
+        pending = then
+        isDark = dark
+    }
+    func open(_ s: Sheet) { turn { self.sheets.append(s) } }
+    func close() { turn { _ = self.sheets.popLast() } }
+
+    func begin() {
+        if options.measure != nil || options.number != nil || options.plays { return play(options.number ?? progress.next) }
+        showTitle()
+    }
+
+    /// The board plays by itself, far out of sight, so that the crew always has something to build behind the menu.
+    func showTitle() {
+        (screen, sheets) = (.title, [])
+        sound?.isAway = true
+        game.runsItself = true
+        game.autoplay = true
+        game.heldHour = 0.07
+        game.begin(5)
+        game.look(at: .wonder(aside: 0.22))
+        game.skip(18)
+    }
+    func showMap() {
+        (screen, sheets) = (progress.isComplete && !progress.isCelebrated ? .journeyDone : .map, [])
+        sound?.isAway = true
+    }
+    func showStages(_ w: Wonder, stage: Int? = nil) {
+        (screen, sheets) = (.stages(w), [])
+        let first = w.rawValue * Wonder.levels, built = progress.stagesBuilt(of: w)
+        chosen = stage ?? min(built, Wonder.levels - 1)
+        game.runsItself = false
+        game.autoplay = false
+        game.heldHour = nil
+        if progress.isBuilt(w) {
+            game.showFinished(first, lap: progress.lap)
+        } else {
+            game.begin(first + built, lap: progress.lap)
+            game.rest(hour: 0.30)
+        }
+        game.look(at: .wonder(aside: 0.19))
+        sound?.isAway = true
+    }
+    func play(_ number: Int) {
+        (screen, sheets) = (.play, [])
+        game.runsItself = options.measure != nil
+        game.autoplay = options.plays
+        game.heldHour = options.hour
+        game.begin(number, lap: progress.lap)
+        game.look(at: .board)
+        (hud, score, isFlying, isRecorded) = (0, 0, false, false)
+        sound?.isAway = false
+    }
+    func startOver() {
+        progress = Progress()
+        save()
+        showTitle()
+    }
+    func setOutAgain() {
+        progress.isCelebrated = true
+        progress.setOutAgain()
+        save()
+        showMap()
+    }
+    func celebrated() {
+        progress.isCelebrated = true
+        save()
+        showTitle()
+    }
+    /// Stops the game when the window loses the player's attention.
+    func pause() {
+        guard screen == .play, sheets.isEmpty, pending == nil, case .playing = game.phase, !game.autoplay else { return }
+        sheets = [.paused]
+        shown = 0
+    }
+    /// The crew has brought up what was still lying about: straight on to the celebration.
+    func hurry() { turn(dark: true) { self.game.skipToEnd() } }
+
+    var isPlaying: Bool { screen == .play && sheets.isEmpty && pending == nil && veil < 0.5 }
+    private var isWorldMoving: Bool {
+        switch screen {
+        case .map, .journeyDone: false
+        case .play: sheets.isEmpty || sheets.last == .strike
+        default: true
+        }
+    }
+    private var hidesWorld: Bool { screen == .map || screen == .journeyDone }
+
+    // MARK: Every frame
+
+    func frame(_ dt: Float, width: Int, height: Int) -> Scene {
+        let calm = min(dt, 1 / 20), aspect = Float(width) / Float(height)
+        turnPage(calm)
+        if isWorldMoving { game.update(dt) }
+        follow(calm)
+        var s = game.scene(aspect: aspect)
+        canvas.begin(width: width, height: height, calm)
+        write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
+        canvas.end()
+        s.flats = canvas.flats
+        s.soften = soft
+        s.isHidden = hidesWorld || veil >= 1
+        if pending == nil, veil <= 0, let p = toCarve.popLast() { _ = canvas.kit.texture(p) }  // before anybody asks for them
+        return s
+    }
+
+    private func turnPage(_ dt: Float) {
+        if let then = pending {
+            shown = max(0, shown - dt / 0.14)
+            if isDark { veil = min(1, veil + dt / 0.38) }
+            if shown <= 0, !isDark || veil >= 1 {
+                pending = nil
+                then()
+            }
+        } else {
+            veil = max(0, veil - dt / 0.8)
+            if veil < 0.5 { shown = min(1, shown + dt / 0.24) }
+        }
+        let top = sheets.last, isMenu = top != nil && top != .strike
+        ease(&dim, to: isMenu ? 1 : 0, rate: 9, dt)
+        ease(&soft, to: isMenu ? 1 : 0, rate: 9, dt)
+        if soft < 0.004 { soft = 0 }
+        let isUp = if screen == .play, sheets.isEmpty, case .playing = game.phase { true } else { false }
+        ease(&hud, to: isUp && veil < 0.3 ? 1 : 0, rate: 7, dt)
+        score += (Float(game.board.score) - score) * (1 - exp(-9 * dt))
+    }
+
+    /// Keeps up with how the level goes.
+    private func follow(_ dt: Float) {
+        guard screen == .play, sheets.isEmpty, !game.runsItself else { return }
+        switch game.phase {
+        case .playing: break
+        case .building: fly(.wonder(aside: game.site.isTopLayer ? 0 : -0.20), over: 3)
+        case .cheering(let t):
+            fly(.wonder(aside: game.site.isTopLayer ? 0 : -0.20), over: 3)
+            record()
+            if t > (game.site.isTopLayer ? 7 : 2.6) { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
+        case .striking(let t):
+            fly(.crew, over: 2)
+            if t > 2.4 { turn { self.sheets = [.strike] } }
+        }
+    }
+    private func fly(_ v: Game.View, over seconds: Float) {
+        guard !isFlying else { return }
+        isFlying = true
+        game.look(at: v, over: settings.lessMotion ? 0 : seconds)
+    }
+    private func record() {
+        guard !isRecorded else { return }
+        isRecorded = true
+        let n = game.number
+        result = Outcome(number: n, stone: game.board.score, seconds: game.secondsLeft, isNew: !progress.isBuilt(n))
+        result.isBest = progress.finish(n, score: result.total)
+        save()
+    }
+
+    // MARK: Pictures of every screen
+
+    static let names = ["title", "map", "stages", "play", "wrath", "paused", "strike", "level-done", "wonder-done", "journey-done", "help", "settings"]
+
+    /// Arranges a screen the way it would look some way into the game.
+    func arrange(_ name: String) {
+        progress = Progress()
+        func build(_ n: Int) { for i in 0..<n { progress.finish(i, score: 41_000 + i * 1_370) } }
+        func settled() {
+            (veil, shown, pending) = (0, 1, nil)
+            let isMenu = !sheets.isEmpty && sheets.last != .strike
+            (dim, soft) = isMenu ? (1, 1) : (0, 0)
+            hud = screen == .play && sheets.isEmpty ? 1 : 0
+            score = Float(game.board.score)
+        }
+        func playFor(_ seconds: Float, _ n: Int) {
+            play(n)
+            game.autoplay = true
+            game.skip(seconds)
+        }
+        build(2)
+        switch name {
+        case "title": showTitle()
+        case "map": showMap()
+        case "stages": showStages(.giza)
+        case "play": playFor(16, 2)
+        case "wrath":
+            playFor(9, 2)
+            game.board.setCharge(4)
+            game.skip(1.3)
+        case "paused":
+            playFor(12, 2)
+            sheets = [.paused]
+        case "strike":
+            playFor(10, 2)
+            game.autoplay = false
+            game.loseHeart()
+            game.skip(1)
+            game.look(at: .crew)
+            game.skip(3)
+            sheets = [.strike]
+        case "level-done", "wonder-done":
+            if name == "wonder-done" { build(6) }
+            play(name == "wonder-done" ? 6 : 2)
+            game.look(at: .wonder(aside: name == "wonder-done" ? 0 : -0.20))
+            game.playToEnd()
+            record()
+            game.skip(name == "wonder-done" ? 9 : 4)
+            screen = name == "wonder-done" ? .wonderDone : .levelDone
+        case "journey-done":
+            build(Journey.count)
+            showMap()
+        case "help", "settings":
+            showTitle()
+            sheets = [name == "help" ? .help : .settings]
+        default: break
+        }
+        settled()
+    }
+}
+
+/// Finished pictures that come with the app.
+final class Pictures {
+    private let loader: MTKTextureLoader
+    private var done: [String: MTLTexture] = [:]
+    init(_ device: MTLDevice) { loader = MTKTextureLoader(device: device) }
+
+    func get(_ name: String) -> MTLTexture? {
+        if let t = done[name] { return t }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures"),
+            let t = try? loader.newTexture(URL: url, options: [.SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue)])
+        else { return nil }
+        done[name] = t
+        return t
+    }
+}

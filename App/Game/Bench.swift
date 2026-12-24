@@ -10,12 +10,12 @@ struct Bench {
     func run() {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = try? Renderer(device: device, output: .rgba16Float) else { return print("no renderer") }
         let w = options.width, h = options.height, aspect = Float(w) / Float(h)
-        let game = Game(layer: options.layer, fractures: renderer.fractures)
+        let game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         game.fit(aspect: aspect)
         game.autoplay = true
         for _ in 0..<Int((options.times.max() ?? 20) * 120) { game.update(1 / 120) }
         let clock = PassClock(device, frames: Renderer.framesInFlight)
-        print("\(device.name), \(w) x \(h), layer \(options.layer)")
+        print("\(device.name), \(w) x \(h), level \((options.number ?? 0) + 1)")
         for hour in options.day.isEmpty ? [0.3, 1] : options.day {
             game.heldHour = hour
             game.update(1 / 120)

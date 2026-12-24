@@ -25,7 +25,7 @@ import Testing
         }
     }
 
-    /// Plays every level with the first good move it sees, thinking for a moment before each one, and reports how much patience is left.
+    /// Plays every level the way a good player would, thinking for a moment before each move, and reports how much patience is left.
     @Test(arguments: 0..<49) func everyLevelCanBeBuilt(_ i: Int) {
         let level = Journey.level(i), b = Board(level: level), dt: Float = 1 / 120
         var clock: Float = 0, moves = 0, patience = level.patience, lowest = level.patience, waited: Float = 0

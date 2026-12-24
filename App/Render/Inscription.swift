@@ -84,7 +84,7 @@ enum Inscription {
 }
 
 enum Fonts {
-    private static func load(_ name: String) -> CGFont? {
+    static func load(_ name: String) -> CGFont? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts"),
             let data = CGDataProvider(url: url as CFURL)
         else { return nil }

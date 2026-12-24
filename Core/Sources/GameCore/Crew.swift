@@ -482,7 +482,8 @@ public final class Crew {
         var free: Float = 1
         for o in workers where o !== w && o.task == w.task && abs(o.at.y - w.at.y) < 0.8 {
             let d = o.at - w.at, ahead = d.x * way.x + d.z * way.z
-            guard ahead > 0.05, ahead < need, abs(d.x * way.z - d.z * way.x) < 0.30, cos(o.turn - w.turn) > 0.3 else { continue }
+            // side by side in the same spot, one of the two lets the other go first
+            guard ahead > (w.index > o.index ? -0.12 : 0.05), ahead < need, abs(d.x * way.z - d.z * way.x) < 0.30, cos(o.turn - w.turn) > 0.3 else { continue }
             free = min(free, clamp((ahead - need * 0.62) / (need * 0.38)))
         }
         w.held = free < 0.3 ? w.held + dt : max(0, w.held - dt)

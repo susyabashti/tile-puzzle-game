@@ -40,8 +40,10 @@ struct Scene {
     var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] = []
     /// The four fires that light things around them: place and strength.
     var lights: [SIMD4<Float>] = []
-    /// One bowl that lights the scene without being seen.
-    var hiddenBowl: Int?
+    /// Bowls that light the scene without being seen.
+    var hiddenBowls: Set<Int> = []
+    /// The temple with the board, and what lies on the forecourt. They go when the finished wonder is seen from beyond them.
+    var showsTemple = true
     var patience: Float = 1
     var alarm: Float = 0
     var gems: SIMD4<Float> = .zero

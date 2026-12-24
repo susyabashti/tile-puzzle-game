@@ -12,8 +12,8 @@ struct PaintedOut {
     float3 world;
     float3 local;
     float3 normal;
-    float3 colour;
-    float2 finish;
+    float3 colour [[centroid_perspective]];
+    float2 finish [[centroid_perspective]];
     float glow [[flat]];
 };
 
@@ -47,8 +47,8 @@ struct RisingPaintedOut {
     float3 world;
     float3 local;
     float3 normal;
-    float3 colour;
-    float2 finish;
+    float3 colour [[centroid_perspective]];
+    float2 finish [[centroid_perspective]];
     float glow [[flat]];
 };
 vertex RisingPaintedOut risingPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],

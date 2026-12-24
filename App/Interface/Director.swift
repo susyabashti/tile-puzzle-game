@@ -134,6 +134,7 @@ final class Director {
             game.rest(hour: 0.30)
             game.showsNext = true
         }
+        game.showsLevels = true
         game.look(at: .wonder(aside: 0.205))
         sound?.isAway = true
     }

@@ -88,6 +88,8 @@ final class Game {
     private(set) var sinceWrath: Float = 100
     /// Shows in golden light what this level is going to bring.
     var showsNext = false
+    /// The list of levels stands beside the wonder.
+    var showsLevels = false
     /// 0 open, 1 closed: the short dark between two days.
     private var curtain: Float = 0
     private var aspect: Float = 0
@@ -286,6 +288,7 @@ final class Game {
         level.seed = UInt64.random(in: 0...UInt64.max)
         isWaiting = false
         showsNext = false
+        showsLevels = false
         hold = nil
         board.deal(level)
         board.isLocked = false
@@ -673,15 +676,15 @@ final class Game {
         return out
     }
 
-    /// The bowl in front on the right only lends its light when the camera goes past it.
-    private var hiddenBowl: Int? { view == .board ? nil : 1 }
+    /// The bowl in front on the right only lends its light when the camera goes past it, and so does the one behind the list of levels.
+    private var hiddenBowls: Set<Int> { view == .board ? [] : showsLevels ? [1, 2] : [1] }
 
     private func flames(_ dt: Float) {
         emberClock += dt
         let h = Hour.at(heldHour ?? hour).hour
         while emberClock > 0.05 {
             emberClock -= 0.05
-            for (i, b) in bowls.enumerated() where b.burning > 0.25 && i != hiddenBowl {
+            for (i, b) in bowls.enumerated() where b.burning > 0.25 && !hiddenBowls.contains(i) {
                 let k = b.size, on = min(1, b.burning), top = b.at + [0, 2.05 * k, 0]
                 particles.add(Particle(
                     kind: .flame, at: top + [any(-0.25, 0.25) * k, 0.67 * k, 0.3 * k], velocity: [0, 0.8 * k, 0], size: any(1.15, 1.65) * k * min(1, 0.4 + on), aspect: 1.45,
@@ -705,7 +708,7 @@ final class Game {
         for t in torches where any(0, 1) < dt * 8 {
             particles.add(Particle(at: t.at + [0, 0.4 * t.size, 0], size: 3.4 * t.size, colour: [1.1, 0.42, 0.1], opacity: (0.05 + 0.04 * h.fire) * min(1, t.burning), life: 0.4, fadeIn: 0.15))
         }
-        for (i, b) in bowls.enumerated() where b.burning > 0.3 && i != hiddenBowl && any(0, 1) < dt * 8 {
+        for (i, b) in bowls.enumerated() where b.burning > 0.3 && !hiddenBowls.contains(i) && any(0, 1) < dt * 8 {
             particles.add(Particle(at: b.at + [0, 2.8 * b.size, 0], size: 3.6 * b.size, colour: [1.1, 0.42, 0.1], opacity: 0.05 + 0.03 * h.fire, life: 0.4, fadeIn: 0.15))
         }
     }
@@ -713,7 +716,7 @@ final class Game {
     private func ambience(_ dt: Float) {
         flames(dt)
         board.forEachRune { r in
-            guard r.y < 7.6, r.state != .popping else { return }
+            guard seesBoard, r.y < 7.6, r.state != .popping else { return }
             let p = world(r.place)
             if r.kind == .star, any(0, 1) < dt * 9 {
                 let a = around(any(0, 6.28)) * 0.4
@@ -768,6 +771,8 @@ final class Game {
         case finished
     }
     private(set) var view = View.board
+    /// The finished wonder is seen from beyond the temple, which is left out then.
+    private var seesBoard: Bool { view != .finished }
     private var from: Camera?
     private var turned: Float = 1
     private var turning: Float = 1
@@ -793,14 +798,17 @@ final class Game {
             // far enough for the tallest; whatever stands nearer than the yard, such as the temple, is not in the way
             let k = max(1, (site.tall + 1.6) / 8.6), far = max(25.5, 13.2 / (0.425 * aspect)) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
-            return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k, 0), near: max(8, far - 19), aspect: aspect)
+            // looks down a little more when the crew in front of the wonder would lose its feet
+            var low: Float = 0
+            if case .wonder = model { low = max(0, tan(atan(3.5 * k / (far - site.extent.front - 5.5)) - .pi / 15)) * far }
+            return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k - low, 0), near: max(8, far - 19), aspect: aspect)
         case .finished:
             let a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
             guard case .pyramid = model else {
                 // its tip right under the name, its foot high enough to leave room for the buttons
                 let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
                 return Camera(
-                    position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: max(10, far - 19), aspect: aspect)
+                    position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: 9, aspect: aspect)
             }
             let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k
             return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: max(10, far - 19), aspect: aspect)
@@ -842,10 +850,11 @@ final class Game {
         for x in [Float(-5), 5] { for z in [Float(-5), 5] { s.reach.append(site.world([x, site.tall, z])) } }
         s.bowls = bowls
         s.lights = lights()
-        s.hiddenBowl = hiddenBowl
+        s.hiddenBowls = hiddenBowls
+        s.showsTemple = seesBoard
 
         board.forEachRune { r in
-            guard r.y < 8.05 else { return }  // still behind the lintel
+            guard seesBoard, r.y < 8.05 else { return }  // still behind the lintel
             let p = r.place, at = SIMD3(p.x - Place.half, p.y - Place.half, 0.02 + r.lift)
             var size: Float = 1
             if r.state == .popping, board.time > r.popAt { size = 1 + 0.16 * clamp((board.time - r.popAt) / 0.12) }
@@ -871,25 +880,25 @@ final class Game {
         if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
         people(&s)
         for c in 0..<8 {
-            for r in 0..<8 where board.layers[c][r] > 0 {
+            for r in 0..<8 where seesBoard && board.layers[c][r] > 0 {
                 let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
                 s.slabs[look.slab].append(InstanceData(m, vary: Float((c * 13 + r * 7) % 11)))
             }
         }
-        for f in fragments {
+        for f in fragments where seesBoard {
             let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35)
             s.shards.append(Scene.Shard(
                 slab: f.slab, pattern: f.pattern, piece: f.piece,
                 instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), vary: 1)))
         }
-        for b in blocks {
+        for b in blocks where seesBoard || b.body.position.z < -6 {
             let grow = clamp(0.55 + b.body.age * 4)
             s.blocks.append(InstanceData(pose(b.body) * .scale(b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
             if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
         }
-        for j in SiteDrawing.jars { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
-        for (i, b) in bowls.enumerated() where i != hiddenBowl { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
+        for j in SiteDrawing.jars where seesBoard { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
+        for (i, b) in bowls.enumerated() where !hiddenBowls.contains(i) { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()
         return s

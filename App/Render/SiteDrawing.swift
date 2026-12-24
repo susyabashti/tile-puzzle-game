@@ -90,7 +90,7 @@ final class SiteDrawing {
         fixedPainted.append(Thing(mesh: Props.logs().mesh(device), memory: device.buffer([InstanceData(.translation([-9.6, y, -1.3]))])))
     }
 
-    func load(_ s: SiteScene, bowls: [(at: SIMD3<Float>, size: Float, heat: Float)], goldGlow: Float, _ arena: Arena) -> Load {
+    func load(_ s: SiteScene, bowls: [(at: SIMD3<Float>, size: Float, heat: Float)], goldGlow: Float, forecourt: Bool, _ arena: Arena) -> Load {
         var out = Load()
         let memory = arena.buffer
         func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData]) {
@@ -102,7 +102,8 @@ final class SiteDrawing {
 
         paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
         paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
-        out.fixed = s.isThere ? fixed : fixed.filter { !$0.isEgyptian }
+        out.fixed = fixed.filter { $0.isEgyptian ? s.isThere : forecourt }
+        if forecourt { out.painted += fixedPainted }
         guard s.isThere else { return out }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
@@ -152,7 +153,7 @@ final class SiteDrawing {
             e.draw(c.mesh, c.memory, at: c.offset)
         }
         e.setRenderPipelineState(painted)
-        for p in load.painted + fixedPainted { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+        for p in load.painted { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
     }
 
     /// Casts shadows into the map around the board (only what stands there) or into the one for the whole site.
@@ -162,7 +163,7 @@ final class SiteDrawing {
         if load.rampCount > 0, !nearOnly { drawRamp(load, e, memory) }
         e.setRenderPipelineState(paintedShadow)
         if !nearOnly { for r in load.fixed where r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) } }
-        for p in load.painted + fixedPainted where p.isNear || !nearOnly { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+        for p in load.painted where p.isNear || !nearOnly { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
     }
 
     private func drawRamp(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer) {

@@ -107,6 +107,11 @@ vertex CountryOut countryVertex(uint vid [[vertex_id]], const device LandVertex*
     o.position = frame.viewProjection * float4(o.world, 1.);
     return o;
 }
+/// Broad patches with soft, narrow borders, 0...1.
+static float patches(float2 q) {
+    float2 i = floor(q), f = sstep(.36, .64, fract(q));
+    return mix(mix(h21(i), h21(i + float2(1., 0.)), f.x), mix(h21(i + float2(0., 1.)), h21(i + 1.), f.x), f.y);
+}
 fragment float4 countryFragment(CountryOut in [[stage_in]], constant SkyUniforms& sky [[buffer(0)]], constant FrameUniforms& frame [[buffer(2)]],
                                 constant CountryUniforms& m [[buffer(3)]], constant FarUniforms& u [[buffer(4)]], texturecube<float> environment [[texture(5)]],
                                 depth2d<float> shadowMap [[texture(6)]]) {
@@ -120,9 +125,9 @@ fragment float4 countryFragment(CountryOut in [[stage_in]], constant SkyUniforms
     // grass: broad patches, tufts, and worn places where the soil shows
     float3 green = mix(m.darkGrass, m.lightGrass, saturate(.62 * fbm(q * .21 + 3.) + .5 * vn(q * float2(1.3, 2.4)) - .06)) * (.55 + .75 * fine);
     c = mix(c, green, grass * sstep(.18, .42, broad * .7 + .35 * fine + .35 * grass));
-    // fields in strips, some of them ripe
-    float strip = h21(floor(float2(w.x * .22 + w.z * .05, w.z * .35)));
-    c = mix(c, mix(m.darkGrass * 1.2, float3(.40, .33, .10), strip) * (.6 + .7 * vn(q * float2(2.2, 5.))) * (.8 + .4 * sstep(.0, .2, abs(fract(w.z * 1.1) - .5))), in.cover.z);
+    // fields in strips, some of them ripe, away from the building site
+    float strip = patches(float2(w.x * .17 + w.z * .05, w.z * .30) + .35 * vn(q * .35));
+    c = mix(c, mix(m.darkGrass * 1.2, float3(.40, .33, .10), strip) * (.6 + .7 * vn(q * float2(2.2, 5.))) * (.8 + .4 * sstep(.0, .2, abs(fract(w.z * 1.1) - .5))), in.cover.z * sstep(-33., -45., w.z));
     // bare rock on the heights and wherever it is steep
     float layers = fbm(float2(w.x * .10 + w.z * .06, w.y * .9)), bare = sstep(.30, .72, in.cover.y * .75 + broad * .55 + steep * .9 - .30) * step(.01, in.cover.y);
     c = mix(c, m.rock * (.50 + .55 * layers + .35 * vn(q * 1.7)), bare);
@@ -167,14 +172,16 @@ fragment float4 waterFragment(WaterOut in [[stage_in]], constant SkyUniforms& sk
     float calm = e * (9. + .22 * max(0., far_ - 105.));  // far out, single waves are too small to see
     float3 n = normalize(float3(h - waves(q + float2(e, 0.), t), calm, h - waves(q + float2(0., e), t))), r = reflect(V, n);
     r.y = abs(r.y) + .004;
-    float ev = asin(min(1., r.y)), az = atan2(r.x, -r.z), sa = atan2(sky.sun.x, -sky.sun.z), da = min(abs(az - sa) * 1.7, 3.1);
-    float3 s = atmosphere(air, haze, sky.exposure, max(ev * 1.6, .01), da, cos(da)) * sky.warmth + sky.zenith * .3 +
+    // By day the water takes its blue from high up in the sky, not from the white haze around the sun; at dusk it holds the glow low down.
+    float day = sstep(.10, .34, sky.sunElevation) * (1. - sky.night);
+    float ev = asin(min(1., r.y)), az = atan2(r.x, -r.z), sa = atan2(sky.sun.x, -sky.sun.z), da = max(min(abs(az - sa) * 1.7, 3.1), 1.1 * day);
+    float3 s = atmosphere(air, haze, sky.exposure, max(ev * mix(1.0, 1.6, day) + .16 * day, .01), da, cos(da)) * sky.warmth + sky.zenith * .3 +
                sky.night * mix(float3(.05, .09, .18), float3(.012, .026, .07), sstep(0., .3, ev));
-    float fresnel = .10 + .90 * pow(1. - saturate(dot(-V, n)), 4.);
+    float fresnel = .10 + mix(.90, .72, day) * pow(1. - saturate(dot(-V, n)), 4.);
     float3 c = mix(u.water * .55 * u.waterTint, s, fresnel);
     // the path of the sun, and of the moon
     float ds = length(float2((az - sa) * 1.4, ev - abs(asin(clamp(sky.sun.y, -1., 1.))) - .02));
-    c += min(sky.disc, 6.) * .34 * exp(-ds * ds * 140.) * sstep(.45, .85, vn(q * float2(.9, 2.2) + t * .5));
+    c += min(sky.disc, 6.) * mix(.34, .20, day) * exp(-ds * ds * 140.) * sstep(mix(.45, .74, day), mix(.85, .95, day), vn(q * float2(.9, 2.2) + t * .5));
     float ma = atan2(sky.moon.x, -sky.moon.z), dm = length(float2((az - ma) * 1.4, ev - asin(sky.moon.y)));
     c += sky.moonStrength * float3(.7, .9, 1.3) * exp(-dm * dm * 90.) * sstep(.35, .75, vn(q * float2(1., 2.4) + t * .5));
     return float4(throughFarAir(frame, u, c, in.world, .7), 1.);
@@ -185,8 +192,9 @@ struct FarOut {
     float4 position [[position]];
     float3 world;
     float3 normal;
-    float3 colour;
-    float2 finish;
+    // measured inside the triangle: a surface seen almost edge on would otherwise make up colours far beyond its own
+    float3 colour [[centroid_perspective]];
+    float2 finish [[centroid_perspective]];
     float glow [[flat]];
 };
 vertex FarOut farPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device FarPainted* v [[buffer(0)]],

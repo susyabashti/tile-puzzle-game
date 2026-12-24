@@ -136,7 +136,7 @@ final class Renderer {
         floorPlate = Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: 6, 6) { _, _ in -1 }.mesh(device)
         templeMesh = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 300, 300, field: templeOutline).mesh(device)
         templeShadow = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 160, 160, field: templeOutline).mesh(device)
-        groundMesh = Outline(from: SIMD2(-48, -45), to: SIMD2(48, 35), cells: 12, 10) { _, _ in -1 }.mesh(device)
+        groundMesh = Outline(from: SIMD2(-48, -69), to: SIMD2(56, 35), cells: 13, 13) { _, _ in -1 }.mesh(device)
         rod = Solid.rod(length: Place.tubeLength, radius: Place.tubeRadius).mesh(device)
         ball = Solid.sphere().mesh(device)
         block = Solid.block(worn: 0.045).mesh(device)
@@ -514,10 +514,10 @@ final class Renderer {
         e.setRenderPipelineState(tubePipeline)
         var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, 0), lit = scene.gems
         e.setFragmentBytes(&state, length: 16, index: 3)
-        e.draw(rod, memory, at: list.tube)
+        if list.gemCount > 0 { e.draw(rod, memory, at: list.tube) }
         e.setRenderPipelineState(gemPipeline)
         e.setFragmentBytes(&lit, length: 16, index: 3)
-        e.draw(ball, memory, at: list.gems, count: 4)
+        if list.gemCount > 0 { e.draw(ball, memory, at: list.gems, count: list.gemCount) }
 
         if list.blockCount > 0 {
             e.setRenderPipelineState(stonePipeline)
@@ -647,7 +647,7 @@ final class Renderer {
     }
     private struct DrawList {
         var carved: [Item] = []
-        var tube = 0, gems = 0, blocks = 0, blockCount = 0
+        var tube = 0, gems = 0, gemCount = 0, blocks = 0, blockCount = 0
         var chips: [(at: Int, count: Int)] = []
         var crowd = Crowd.Load()
         var yard = SiteDrawing.Load()
@@ -659,7 +659,7 @@ final class Renderer {
         out.crowd = crowd.load(scene, arena)
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
         if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
-        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { $0.offset != scene.hiddenBowl }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
+        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
@@ -674,18 +674,19 @@ final class Renderer {
         for s in scene.shards {
             out.carved.append(Item(mesh: shardMeshes[s.pattern][s.piece], look: slabs[s.slab], material: slabMaterials[s.slab], instances: arena.push(s.instance), count: 1))
         }
-        out.carved.append(Item(
+        if scene.showsTemple { out.carved.append(Item(
             mesh: templeMesh, look: frame, material: arena.push(Self.material(frame, base: -1.1, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1)),
-            instances: arena.push(InstanceData(matrix_identity_float4x4)), count: 1, shadowMesh: templeShadow))
+            instances: arena.push(InstanceData(matrix_identity_float4x4)), count: 1, shadowMesh: templeShadow)) }
         for i in 0..<3 where !scene.slabs[i].isEmpty {
             out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count))
         }
         let cells = (0..<64).map { InstanceData(.translation([Float($0 % 8) - Place.half, Float($0 / 8) - Place.half, Place.floor])) }
-        out.carved.append(Item(
+        if scene.showsTemple { out.carved.append(Item(
             mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.3, environment: 0.8, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.62)),
-            instances: arena.push(cells), count: 64, castsShadow: false))
+            instances: arena.push(cells), count: 64, castsShadow: false)) }
 
         out.tube = arena.push(InstanceData(.translation(Place.tube)))
+        out.gemCount = scene.showsTemple ? 4 : 0
         out.gems = arena.push(Place.sockets.map { InstanceData(.translation($0) * .scale(SIMD3(1, 1, 0.6) * Place.gemRadius)) })
         out.blockCount = scene.blocks.count
         if !scene.blocks.isEmpty { out.blocks = arena.push(scene.blocks) }
@@ -795,8 +796,10 @@ final class Renderer {
             draw(i, e, memory, shading: false)
         }
         e.setRenderPipelineState(stoneShadow)
-        e.draw(rod, memory, at: list.tube)
-        e.draw(ball, memory, at: list.gems, count: 4)
+        if list.gemCount > 0 {
+            e.draw(rod, memory, at: list.tube)
+            e.draw(ball, memory, at: list.gems, count: list.gemCount)
+        }
         e.draw(block, memory, at: list.blocks, count: list.blockCount)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
         if !leftOut.contains(.peopleShadows) { crowd.draw(list.crowd, e, memory, shadow: true) }

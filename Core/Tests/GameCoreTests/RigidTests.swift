@@ -18,7 +18,8 @@ import Testing
             #expect(abs(b.position.y - (0.23 + Float(i) * 0.46)) < 0.04)
             #expect(abs(b.position.x) < 0.03 && abs(b.position.z - 3) < 0.03)
         }
-        #expect(tower.allSatisfy(\.isAsleep))
+        let awake = tower.filter { !$0.isAsleep }.count
+        #expect(awake == 0)
     }
 
     @Test func aHeapSettlesAndNothingSinks() {
@@ -29,8 +30,10 @@ import Testing
                   turn: Turn(axis: Vec3(dice.unit(), dice.unit(), dice.unit()), angle: dice.range(0, 3)))
         }
         for _ in 0..<1800 { w.step(1 / 120) }
-        #expect(heap.allSatisfy { $0.position.y > 0.17 && $0.position.y < 4 })
-        #expect(heap.filter(\.isAsleep).count > 34)
+        let lowest = heap.map(\.position.y).min()!, highest = heap.map(\.position.y).max()!
+        #expect(lowest > 0.17 && highest < 4)
+        let asleep = heap.filter { $0.isAsleep }.count
+        #expect(asleep > 34)
     }
 
     @Test func takingABlockAwayWakesThePile() {

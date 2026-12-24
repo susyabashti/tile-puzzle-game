@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - run: swift test --package-path Core
+      - run: swift test --package-path Core 2>&1
 
   shaders:
     name: Shaders

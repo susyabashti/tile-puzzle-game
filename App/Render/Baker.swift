@@ -19,7 +19,7 @@ final class Baker {
 
     private let device: MTLDevice
     private let queue: MTLCommandQueue
-    private let height, occlusion, colour, detail, room, prefilter: MTLComputePipelineState
+    private let height, occlusion, colour, detail, room, prefilter, driftNoise: MTLComputePipelineState
     private let blank: MTLTexture
 
     init(device: MTLDevice, library: MTLLibrary, queue: MTLCommandQueue) throws {
@@ -32,6 +32,7 @@ final class Baker {
         detail = try make("bakeDetail")
         room = try make("paintRoom")
         prefilter = try make("prefilterEnvironment")
+        driftNoise = try make("bakeDrift")
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
         blank = device.makeTexture(descriptor: d)!
         blank.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8(0), 0, 0, 255], bytesPerRow: 4)
@@ -78,6 +79,16 @@ final class Baker {
         finishMips(c, [stone, metal])
         c.commit()
         return (stone, metal)
+    }
+
+    /// Wide, slow noise for sand and dust.
+    func drift(size: Int = 1024) -> MTLTexture {
+        let t = texture(size, .r16Float, mips: true), c = queue.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
+        run(e, driftNoise, [t], size, size)
+        e.endEncoding()
+        finishMips(c, [t])
+        c.commit()
+        return t
     }
 
     func texture(glyph: Glyph) -> MTLTexture {

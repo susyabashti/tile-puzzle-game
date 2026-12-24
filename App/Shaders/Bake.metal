@@ -126,3 +126,15 @@ kernel void prefilterEnvironment(texture2d<float> source [[texture(0)]], texture
     }
     out.write(float4(sum / max(weight, 1e-4), 1.), id.xy, id.z, info.y);
 }
+
+/// Two hours of reflections, mixed into one cube for the present moment.
+kernel void mixHours(texturecube_array<float> hours [[texture(0)]], texturecube<float, access::write> out [[texture(1)]], constant float4& u [[buffer(0)]],
+                     uint3 id [[thread_position_in_grid]]) {  // from, to, share, mip
+    uint mip = uint(u.w);
+    out.write(mix(hours.read(id.xy, id.z, uint(u.x), mip), hours.read(id.xy, id.z, uint(u.y), mip), u.z), id.xy, id.z);
+}
+
+/// Clouds of noise for the ground, 32 cells across: far cheaper to look up than to work out for every pixel.
+kernel void bakeDrift(texture2d<float, access::write> out [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
+    out.write(float4(fbm((float2(id) + .5) / float(out.get_width()) * 32.)), id);
+}

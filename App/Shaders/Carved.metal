@@ -50,19 +50,19 @@ vertex CarvedOut carvedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], 
 
 vertex float4 carvedShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device CarvedVertex* vertices [[buffer(0)]],
                            const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
-                           constant CarvedMaterial& m [[buffer(3)]], texture2d<float> relief [[texture(0)]]) {
+                           constant CarvedMaterial& m [[buffer(3)]], constant uint& which [[buffer(4)]], texture2d<float> relief [[texture(0)]]) {
     CarvedVertex v = vertices[vid];
     float3 p = float3(v.position);
     if (m.displaced) p.z = mix(m.base, relief.sample(kLinear, p.xy / m.domain + .5, level(m.displacementLod)).z, p.z);
-    float4 s = frame.shadow * (instances[iid].model * float4(p, 1.));
+    float4 s = frame.shadow[which] * (instances[iid].model * float4(p, 1.));
     return float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.);
 }
 
 fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant CarvedMaterial& m [[buffer(3)]],
                                texture2d<float> relief [[texture(0)]], texture2d<float> colourMap [[texture(1)]],
                                texture2d<float> finishMap [[texture(2)]], texture2d<float> stoneGrain [[texture(3)]],
-                               texture2d<float> metalGrain [[texture(4)]], texturecube_array<float> environment [[texture(5)]],
-                               depth2d<float> shadowMap [[texture(6)]]) {
+                               texture2d<float> metalGrain [[texture(4)]], texturecube<float> environment [[texture(5)]],
+                               depth2d_array<float> shadowMap [[texture(6)]], texture2d<float> drifts [[texture(7), function_constant(kGround)]]) {
     bool onWall = in.wall > .5;
     float4 carving = kGround ? relief.sample(kRepeat, in.uv) : relief.sample(kSharp, in.uv);
     float ao = mix(carving.w, .75, in.wall);
@@ -99,12 +99,13 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float cover = 1.;
     if (kGround) {
         float2 q = in.local;
-        float drift = fbm(q * .42) * 5. + fbm(q * 2.1) * 1.2;
-        float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, fbm(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * fbm(q * 3.)));
-        float phase = q.y * 14. + q.x * 3.4 + 15. * fbm(q * .42), ripple = pow(.5 + .5 * sin(phase), 2.2);
-        float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, fbm(q * .23 + 9.)));
+#define DRIFT(p) drifts.sample(kMirror, (p) / 32.).r
+        float wide = DRIFT(q * .42), drift = wide * 5. + DRIFT(q * 2.1) * 1.2;
+        float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * DRIFT(q * 3.)));
+        float phase = q.y * 14. + q.x * 3.4 + 15. * wide, ripple = pow(.5 + .5 * sin(phase), 2.2);
+        float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.)));
         float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
-        float3 dune = frame.dustColour * (.70 + .46 * fbm(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples) * (1. + near_ * .30 * (vn(q * 34.) - .5));
+        float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples) * (1. + near_ * .30 * (vn(q * 34.) - .5));
         dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)));
         colour = mix(colour, dune, sand);
         n = normalize(mix(n, float3(-.10 * cos(phase) * ripples, -.40 * cos(phase) * ripples, 1.), sand));
@@ -174,6 +175,17 @@ vertex ContactOut contactVertex(uint vid [[vertex_id]], uint iid [[instance_id]]
     o.position = frame.viewProjection * float4(s.xy + q * 1.5 * s.w, s.z, 1.);
     return o;
 }
+// The same, lying flat under blocks and people.
+vertex ContactOut groundContactVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device float4* spots [[buffer(0)]],
+                                      constant FrameUniforms& frame [[buffer(2)]]) {
+    float2 q = float2(vid & 1, vid >> 1) - .5;
+    float4 s = spots[iid];
+    ContactOut o;
+    o.p = q * 1.5;
+    o.strength = s.w;
+    o.position = frame.viewProjection * float4(s.x + q.x * 3. * s.z, frame.groundHeight + .012, s.y - q.y * 3. * s.z, 1.);
+    return o;
+}
 fragment float4 contactFragment(ContactOut in [[stage_in]]) {
     float d = length(max(abs(in.p) - .3, 0.));
     return float4(0., 0., 0., .80 * in.strength * pow(max(0., 1. - d / .38), 2.));
@@ -203,7 +215,7 @@ vertex TubeOut plainVertex(uint vid [[vertex_id]], uint iid [[instance_id]], con
     return o;
 }
 fragment float4 tubeFragment(TubeOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant float4& state [[buffer(3)]],
-                             texturecube_array<float> environment [[texture(5)]], depth2d<float> shadowMap [[texture(6)]]) {
+                             texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
     float fill = state.x, low = state.y, halfLength = state.z, t = frame.time;
     float along = in.local.x / halfLength * .5 + .5, across = in.local.y;
     float edge = fill + .010 * sin(across * 30. + t * .7) + .02 * across;
@@ -227,7 +239,7 @@ fragment float4 tubeFragment(TubeOut in [[stage_in]], constant FrameUniforms& fr
     return float4(shade(c, f, in.world, normalize(in.normal), normalize(frame.camera - in.world), in.position.xy), 1.);
 }
 fragment float4 gemFragment(TubeOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant float4& lit [[buffer(3)]],
-                            texturecube_array<float> environment [[texture(5)]], depth2d<float> shadowMap [[texture(6)]]) {
+                            texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
     int i = clamp(int(floor(in.world.x / .92 + 2.)), 0, 3);
     Finish f;
     f.albedo = float3(.10, .012, .012);

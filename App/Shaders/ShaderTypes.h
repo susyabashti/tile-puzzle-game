@@ -26,7 +26,7 @@ struct FrameUniforms {
     matrix_float4x4 view;
     matrix_float4x4 projection;
     matrix_float4x4 inverseViewProjection;
-    matrix_float4x4 shadow;       // world to shadow map, 0..1
+    matrix_float4x4 shadow[2];    // world to shadow map, 0..1: around the board, and the whole site
     vector_float3 camera;
     float time;
     vector_float3 lightDirection; // towards the sun or the moon
@@ -36,17 +36,17 @@ struct FrameUniforms {
     vector_float3 skyColour;      // hemisphere light, already scaled
     float night;
     vector_float3 groundColour;
-    float environmentMix;
-    vector_float3 rimDirection;
-    float environmentA;           // which two hours of reflections to blend
-    vector_float3 rimColour;      // already scaled
-    float environmentB;
-    vector_float3 floorColour;
     float shadowTexel;
+    vector_float3 rimDirection;
+    float pad0;
+    vector_float3 rimColour;      // already scaled
+    float pad1;
+    vector_float2 shadowSoftness;
+    vector_float2 pad2;
     vector_float3 fogColour;
     float fogDensity;
     vector_float3 fogSunColour;
-    float shadowSoftness;
+    float groundHeight;
     vector_float3 sunDirection;
     float dust;
     vector_float3 dustColour;

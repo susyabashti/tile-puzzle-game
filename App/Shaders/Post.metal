@@ -25,20 +25,27 @@ fragment float4 blurFragment(ScreenOut in [[stage_in]], constant float2& d [[buf
     return float4(c / w, 1.);
 }
 
-fragment float4 backgroundFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
-    float3 c = t.sample(kLinear, in.uv).rgb;
-    if (g.rays > 0.) {
-        const int steps = 40;
-        float2 d = (g.sunOnScreen - in.uv) / float(steps), p = in.uv + d * h21(in.position.xy);
-        float a = 0., w = 1.;
-        for (int i = 0; i < steps; i++) {
-            a += sstep(1.1, 2.6, dot(t.sample(kLinear, p).rgb, float3(.4, .4, .2))) * w;
-            w *= .968;
-            p += d;
-        }
-        c += g.rayColour * a / float(steps) * g.rays;
+// The sky behind everything, drawn after the solid things so that only what shows is paid for.
+vertex ScreenOut farVertex(uint vid [[vertex_id]]) {
+    ScreenOut o = screenVertex(vid);
+    o.position.z = 1.;
+    return o;
+}
+fragment float4 backgroundFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> sky [[texture(0)]],
+                                   texture2d<float> shafts [[texture(1)]]) {
+    return float4(sky.sample(kLinear, in.uv).rgb + g.rayColour * shafts.sample(kLinear, in.uv).r * g.rays, 1.);
+}
+// Shafts of light: how much bright sky lies between here and the sun. Soft by nature, so a quarter of the size is plenty.
+fragment float4 shaftFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    const int steps = 40;
+    float2 d = (g.sunOnScreen - in.uv) / float(steps), p = in.uv + d * fract(52.9829189 * fract(dot(in.position.xy, float2(.06711056, .00583715))));
+    float a = 0., w = 1.;
+    for (int i = 0; i < steps; i++) {
+        a += sstep(1.1, 2.6, dot(t.sample(kLinear, p).rgb, float3(.4, .4, .2))) * w;
+        w *= .968;
+        p += d;
     }
-    return float4(c, 1.);
+    return float4(a / float(steps));
 }
 
 static float3 bright(texture2d<float> t, float2 uv, float threshold) {
@@ -105,9 +112,9 @@ kernel void contactSmooth(texture2d<float> t [[texture(0)]], depth2d<float> d [[
                           constant FrameUniforms& f [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float2 px = 1. / float2(t.get_width(), t.get_height()), uv = (float2(id) + .5) * px;
     float z = viewPosition(d, uv, f).z, s = 0., w = 0.;
-    for (int y = -2; y <= 2; y++)
-        for (int x = -2; x <= 2; x++) {
-            float2 u = uv + float2(x, y) * px;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            float2 u = uv + float2(x, y) * px * 1.6;
             float k = max(.02, 1. - abs(viewPosition(d, u, f).z - z) * 3.);
             s += t.sample(kLinear, u).r * k;
             w += k;

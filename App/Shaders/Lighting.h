@@ -21,8 +21,8 @@ struct Finish {
 
 struct LightContext {
     constant FrameUniforms& frame;
-    texturecube_array<float> environment;
-    depth2d<float> shadowMap;
+    texturecube<float> environment;  // already mixed for the present hour
+    depth2d_array<float> shadowMap;  // near the board, and the whole site
 };
 
 static inline float distributionGGX(float a, float nh) {
@@ -43,32 +43,37 @@ static inline float2 environmentTerm(float nv, float roughness) {
     return float2(-1.04, 1.04) * a + r.zw;
 }
 static inline float3 reflected(thread const LightContext& c, float3 d, float roughness) {
-    float lod = roughness * float(c.environment.get_num_mip_levels() - 1);
-    float3 a = c.environment.sample(kCube, d, uint(c.frame.environmentA), level(lod)).rgb;
-    float3 b = c.environment.sample(kCube, d, uint(c.frame.environmentB), level(lod)).rgb;
-    return mix(a, b, c.frame.environmentMix);
+    return c.environment.sample(kCube, d, level(roughness * float(c.environment.get_num_mip_levels() - 1))).rgb;
 }
 
 // Soft shadow that widens with distance from whatever casts it.
 static inline float sunlight(thread const LightContext& c, float3 world, float3 n, float2 pixel) {
-    float3 p = world + n * .02;
-    float4 s = c.frame.shadow * float4(p, 1.);
-    if (any(s.xy < 0.) || any(s.xy > 1.) || s.z > 1.) return 1.;
+    float4 s = c.frame.shadow[0] * float4(world + n * .02, 1.);
+    uint map = 0;
+    float softness = c.frame.shadowSoftness.x;
+    if (any(abs(s.xy - .5) > .496)) {
+        s = c.frame.shadow[1] * float4(world + n * .05, 1.);
+        map = 1;
+        softness = c.frame.shadowSoftness.y;
+        if (any(abs(s.xy - .5) > .496)) return 1.;
+    }
+    if (s.z > 1.) return 1.;
     float z = s.z - .0004, texel = c.frame.shadowTexel;
     float j = fract(52.9829189 * fract(dot(pixel, float2(.06711056, .00583715)))) * 6.2831853;
     float2x2 turn = float2x2(cos(j), sin(j), -sin(j), cos(j));
     float blocker = 0., hits = 0.;
     for (int i = 0; i < 8; i++) {
         float2 o = turn * (sqrt((float(i) + .5) / 8.) * float2(cos(float(i) * 2.399963), sin(float(i) * 2.399963)));
-        float d = c.shadowMap.sample(kNearest, s.xy + o * texel * 9.);
+        float d = c.shadowMap.sample(kNearest, s.xy + o * texel * 9., map);
         if (d < z) { blocker += d; hits += 1.; }
     }
     if (hits < .5) return 1.;
-    float spread = clamp((z - blocker / hits) * c.frame.shadowSoftness, 1.2, 14.);
-    float lit = 0.;
+    float spread = clamp((z - blocker / hits) * softness, 1.2, 14.), lit = 0.;
     for (int i = 0; i < 16; i++) {
-        float2 o = turn * (sqrt((float(i) + .5) / 16.) * float2(cos(float(i) * 2.399963), sin(float(i) * 2.399963)));
-        lit += c.shadowMap.sample_compare(kShadow, s.xy + o * texel * spread, z);
+        float k = float((i * 5 + 15) & 15);  // the outermost first, so deep shadow is known after a few looks
+        float2 o = turn * (sqrt((k + .5) / 16.) * float2(cos(k * 2.399963), sin(k * 2.399963)));
+        lit += c.shadowMap.sample_compare(kShadow, s.xy + o * texel * spread, map, z);
+        if (i == 4 && (lit < .01 || lit > 4.99)) return lit * .2;
     }
     return lit / 16.;
 }
@@ -99,13 +104,14 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);
     addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, f);
 
-    float3 around = mix(c.frame.groundColour, c.frame.skyColour, .5 * n.y + .5) / M_PI_F + reflected(c, n, 1.) * f.environment;
+    float3 wide = reflected(c, n, 1.) * f.environment;
+    float3 around = mix(c.frame.groundColour, c.frame.skyColour, .5 * n.y + .5) / M_PI_F + wide;
     float2 e = environmentTerm(nv, roughness);
     float3 single = f0 * e.x + e.y;
     float missing = 1. - (e.x + e.y);
     float3 average = f0 + (1. - f0) * .047619, multiple = single * average / (1. - missing * average) * missing;
     float3 r = normalize(mix(reflect(-v, n), n, alpha));
-    float3 indirectSpecular = reflected(c, r, roughness) * f.environment * single + multiple * reflected(c, n, 1.) * f.environment;
+    float3 indirectSpecular = reflected(c, r, roughness) * f.environment * single + multiple * wide;
     float3 indirectDiffuse = around * diffuseColour * (1. - max3(single.x + multiple.x, single.y + multiple.y, single.z + multiple.z));
 
     float ao = f.occlusion, amb = c.frame.ambient;

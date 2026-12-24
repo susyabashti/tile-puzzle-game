@@ -21,6 +21,7 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
         game.autoplay = options.plays
         game.sound = Sound()
         meter = options.measure.map { FrameMeter(seconds: $0) }
+        if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -45,6 +46,16 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
+        if let meter {  // a covered window gets no refreshes, so do not wait for them for ever
+            DispatchQueue.main.asyncAfter(deadline: .now() + meter.seconds + 12) { [weak self] in self?.finishMeasuring() }
+        }
+    }
+    private func finishMeasuring() {
+        print("\(Int(metal.drawableSize.width)) x \(Int(metal.drawableSize.height)), headroom \(renderer.headroom)")
+        meter?.report()
+        renderer.clock?.report()
+        fflush(stdout)
+        exit(0)
     }
 
     // MARK: Size
@@ -82,9 +93,7 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
         camera = scene.camera
         renderer.draw(scene, to: update.drawable)
         if let meter, meter.add(refresh: dt, cpu: CACurrentMediaTime() - began, gpu: renderer.lastGPUTime()) {
-            print("\(t.width) x \(t.height), headroom \(renderer.headroom)")
-            meter.report()
-            NSApp.terminate(nil)
+            finishMeasuring()
         }
     }
 
@@ -115,7 +124,7 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
 
 /// Counts how long frames take, and says so at the end.
 final class FrameMeter {
-    private let seconds: Double
+    let seconds: Double
     private var refresh: [Double] = [], cpu: [Double] = [], gpu: [Double] = []
     private var skipped = 0
 
@@ -131,6 +140,7 @@ final class FrameMeter {
         return refresh.reduce(0, +) >= seconds
     }
     func report() {
+        guard !refresh.isEmpty else { return print("no frames were shown") }
         func line(_ name: String, _ v: [Double]) {
             let s = v.sorted(), at: (Double) -> Double = { s[min(s.count - 1, Int(Double(s.count) * $0))] * 1000 }
             print(String(format: "%@  median %.2f ms, 95%% %.2f, 99%% %.2f, worst %.2f", name, at(0.5), at(0.95), at(0.99), at(1)))

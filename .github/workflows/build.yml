@@ -24,7 +24,7 @@ jobs:
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
           xcodebuild -project SevenWonders.xcodeproj -scheme SevenWonders -configuration Release -derivedDataPath build -quiet build
       - name: Draw a few frames
-        run: build/Build/Products/Release/SevenWonders.app/Contents/MacOS/SevenWonders --frames frames --size 1728x1117 --at 0.6,2,4,7 --play
+        run: build/Build/Products/Release/SevenWonders.app/Contents/MacOS/SevenWonders --frames frames --size 1728x1117 --at 0.6,2,5,20 --day 0.05,0.3,0.55,0.75,1 --play
       - uses: actions/upload-artifact@v4
         if: always()
         with:

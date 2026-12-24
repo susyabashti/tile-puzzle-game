@@ -5,6 +5,7 @@ import Foundation
 ///   --at 1.5,3,6        when to take them, in seconds of play
 ///   --size 1728x1117    how big they are
 ///   --hour 0.7          hold the light at one time of day (0 sunrise, 1 night)
+///   --day 0,0.3,0.6     then one more picture for each of these hours
 ///   --play              the game plays by itself
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --window            stay in a window instead of filling the screen
@@ -14,6 +15,7 @@ struct LaunchOptions {
     var width = 1728
     var height = 1117
     var hour: Float?
+    var day: [Float] = []
     var plays = false
     var measure: Double?
     var staysInWindow = false
@@ -28,6 +30,7 @@ struct LaunchOptions {
                 let s = rest.popFirst()?.split(separator: "x").compactMap { Int($0) } ?? []
                 if s.count == 2 { (width, height) = (s[0], s[1]) }
             case "--hour": hour = rest.popFirst().flatMap { Float($0) }
+            case "--day": day = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? []
             case "--play": plays = true
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20

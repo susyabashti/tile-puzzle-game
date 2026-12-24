@@ -21,6 +21,8 @@ struct Scene {
     var chips: [InstanceData] = []
     /// x, y, z and size of the soft shadow under each rune.
     var contacts: [SIMD4<Float>] = []
+    /// The same under things that lie on the ground: x, z, half width and strength.
+    var groundContacts: [SIMD4<Float>] = []
     var particles: [ParticleData] = []
     var patience: Float = 1
     var alarm: Float = 0

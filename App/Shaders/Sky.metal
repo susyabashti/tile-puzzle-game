@@ -119,7 +119,10 @@ kernel void marchClouds(texture3d<float> noise [[texture(0)]], texture2d<float, 
     out.write(float4(C * f, 1. - (1. - T) * f), id);
 }
 // Each 4x4 patch of the march holds 16 different depths; averaging it is the same as marching 16 times finer.
-kernel void smoothClouds(texture2d<float> in [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
+kernel void smoothClouds(texture2d<float> in [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant SkyUniforms& u [[buffer(0)]],
+                         uint2 gid [[thread_position_in_grid]]) {
+    uint2 id = uint2(gid.x, gid.y + u.firstRow);
+    if (id.y >= out.get_height()) return;
     int2 last = int2(in.get_width(), in.get_height()) - 1;
     float4 s = float4(0.);
     for (int y = -1; y < 3; y++)

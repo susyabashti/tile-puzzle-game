@@ -38,8 +38,9 @@ vertex StoneOut stoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]], co
     return o;
 }
 vertex float4 stoneShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
-                          const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
-    float4 s = frame.shadow * (instances[iid].model * float4(float3(v[vid].position), 1.));
+                          const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
+                          constant uint& which [[buffer(4)]]) {
+    float4 s = frame.shadow[which] * (instances[iid].model * float4(float3(v[vid].position), 1.));
     return float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.);
 }
 
@@ -47,7 +48,7 @@ static float2 flip(float2 u) { return 1. - 2. * gmod(floor(u), 2.); }  // mirror
 
 fragment float4 stoneFragment(StoneOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]], constant StoneMaterial& m [[buffer(3)]],
                               texture2d<float> relief [[texture(0)]], texture2d<float> colourMap [[texture(1)]], texture2d<float> finishMap [[texture(2)]],
-                              texturecube_array<float> environment [[texture(5)]], depth2d<float> shadowMap [[texture(6)]]) {
+                              texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
     float vary = in.effect.z;
     float3 ln = normalize(in.localNormal), W = pow(abs(ln), float3(6.));
     W /= W.x + W.y + W.z;
@@ -91,7 +92,7 @@ fragment float4 stoneFragment(StoneOut in [[stage_in]], constant FrameUniforms& 
 
 // Small broken pieces of gold, gem or stone. Effect: x glow, y metal, z roughness, w opacity.
 fragment float4 chipFragment(StoneOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]],
-                             texturecube_array<float> environment [[texture(5)]], depth2d<float> shadowMap [[texture(6)]]) {
+                             texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
     float3 normal = normalize(float3x3(in.axisX, in.axisY, in.axisZ) * in.localNormal), view = normalize(frame.camera - in.world);
     bool gem = in.effect.y < .5 && in.effect.z < .5;
     Finish f;

@@ -439,6 +439,8 @@ final class Game {
         for b in blocks {
             let grow = clamp(0.55 + b.body.age * 4) * max(b.fade, 0.01)
             s.blocks.append(InstanceData(pose(b.body) * .scale(b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
+            let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
+            if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
         }
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()

@@ -152,6 +152,16 @@ import Testing
         }
         print("crew: the capstone was up after \(clock) s")
         #expect(site.hasCapstone && !crew.isBusy)
+
+        // the last ones come straight down to the others, and nobody goes round by the board to get there
+        run(stones, crew, 0.5)
+        crew.celebrate(true)
+        site.finish()
+        var front: Float = -100
+        run(stones, crew, 12, .cheer) { front = max(front, crew.places.map(\.z).max() ?? 0) }
+        let last = crew.places.map(\.z).max() ?? 0
+        print("crew: gathering, nobody was nearer than \(front), and all stand behind \(last)")
+        #expect(last < -5)
     }
 
     /// Somebody faints, two bearers come with a stretcher, and everybody else stays clear of them.

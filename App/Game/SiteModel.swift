@@ -78,7 +78,8 @@ final class SiteModel {
 
         scene.capstones = []
         if site.capstone > 0 {
-            let u = site.capstone, k = mix(Self.carriedCapstone, 1, Self.spring(u)), ease = u * u * (3 - 2 * u)
+            // the casing makes the faces a little wider, and the golden top keeps up with them
+            let u = site.capstone, wide = 1 + 0.165 * clamp(site.casing * 12), k = mix(Self.carriedCapstone, wide, Self.spring(u)), ease = u * u * (3 - 2 * u)
             scene.capstones.append(scene.base * .translation([0, Float(Worksite.courses) * Worksite.courseHeight, 0]) * .yawed((1 - ease) * .pi) * .scale(SIMD3(repeating: k)))
         }
         scene.casing = site.casing * site.casing * (3 - 2 * site.casing)

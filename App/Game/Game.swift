@@ -789,6 +789,9 @@ final class Game {
     private var turned: Float = 1
     private var turning: Float = 1
 
+    /// Whether the land behind the wonder is so high that it hides the moon.
+    private var hasMountains: Bool { [.ephesus, .olympia, .halicarnassus, .rhodes].contains(wonder) }
+
     /// Moves the camera, over some seconds, or at once.
     func look(at v: View, over seconds: Float = 0) {
         guard v != view || seconds == 0 else { return }
@@ -799,8 +802,9 @@ final class Game {
     }
     private var lens = Game.camera(aspect: 1.5)
 
-    private func aim() -> Camera {
-        let calm: Float = isCalm ? 0.35 : 1
+    /// `life` 0 holds the camera still.
+    private func aim(life: Float = 1) -> Camera {
+        let calm: Float = (isCalm ? 0.35 : 1) * life
         switch view {
         case .board: return Self.camera(aspect: aspect, sway: sway * calm, shake: shakes ? shake * calm : 0, time: time)
         case .crew:
@@ -838,14 +842,19 @@ final class Game {
     func scene(aspect: Float) -> Scene {
         fit(aspect: aspect)
         lens = aim()
+        let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
         if turned < 1, let from {
-            let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
             lens.position = mix(from.position, lens.position, k)
             lens.target = mix(from.target, lens.target, k)
             lens.near = mix(from.near, lens.near, k)
         }
         var s = Scene(camera: lens, steadyCamera: Self.camera(aspect: aspect))
         s.hour = heldHour ?? hour
+        if view == .finished, hasMountains {
+            // it climbs out from behind the mountains, to the right of the name
+            let low = s.steadyCamera.ray(heavens(s.hour).moon), high = aim(life: 0).ray([0.84, 0.72])
+            s.moon = simd_normalize(mix(low, high, k))
+        }
         s.time = time
         s.patience = shownPatience
         s.alarm = smooth(0.24, 0.16, patience)

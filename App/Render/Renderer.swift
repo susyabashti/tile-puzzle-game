@@ -452,7 +452,7 @@ final class Renderer {
         var scene = scene
         if !leftOut.isEmpty { strip(&scene) }
         let hour = Hour.at(scene.hour), h = hour.hour, places = heavens(scene.hour)
-        let sun = scene.steadyCamera.ray(places.sun), moon = scene.steadyCamera.ray(places.moon)
+        let sun = scene.steadyCamera.ray(places.sun), moon = scene.moon ?? scene.steadyCamera.ray(places.moon)
         let country = shapes.country(scene.place)
         let frameUniforms = uniforms(scene, hour, sun: sun, moon: moon, in: country), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
         let frameAt = arena.push(frameUniforms)

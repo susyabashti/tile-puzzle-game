@@ -13,6 +13,8 @@ struct Scene {
     var camera: Camera
     /// The same camera without the sway that follows the pointer, so sun and moon stay put.
     var steadyCamera: Camera
+    /// Where the moon stands when the hour alone does not decide it.
+    var moon: SIMD3<Float>?
     var hour: Float = 0
     var time: Float = 0
     var runes: [[InstanceData]] = Array(repeating: [], count: 8)

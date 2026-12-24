@@ -77,6 +77,12 @@ fragment float4 paintedFragment(PaintedOut in [[stage_in]], constant FrameUnifor
                                 texturecube<float> environment [[texture(5)]], depth2d_array<float> shadowMap [[texture(6)]]) {
     float3 n = normalize(in.normal), view = normalize(frame.camera - in.world);
     if (dot(n, view) < -.05) n = -n;  // cloth has two sides
+    float2 q = in.local.xy * 9. + in.local.z * float2(5., -7.);
+    float dents = saturate(1.6 - 2. * length(fwidth(q))) * step(.5, in.finish.y);
+    if (dents > 0.) {  // metal was beaten by hand: shallow dents catch the light one by one
+        float a = vn(q), b = vn(q + float2(.35, 0.)), d = vn(q + float2(0., .35));
+        n = normalize(n + float3(b - a, d - a, a - b) * (.22 * dents));
+    }
     Finish f;
     f.albedo = in.colour * mix(.82 + .36 * vn(in.local.xy * 23. + in.local.z * 17.), 1., in.finish.y);
     f.roughness = in.finish.x;

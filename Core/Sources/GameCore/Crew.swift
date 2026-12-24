@@ -363,7 +363,8 @@ public final class Crew {
     /// Home along the front, each on a line of their own, so that nobody has to push past those who are there already.
     private func wayHome(_ w: Worker) -> [Vec3] {
         let a = w.at, b = w.home, d = b.x - a.x
-        guard abs(d) > 1.8 else { return [b] }
+        // whoever comes down when all is done is with the others already, and does not go round by the board
+        guard abs(d) > 1.8, !(isGathered && a.z < corner.z - 1) else { return [b] }
         let z = min(max(lane, 3.7) + w.own * 1.2, 5.0), way: Float = d > 0 ? 1 : -1
         return [Vec3(a.x + way * min(1.4, abs(d) * 0.4), ground, z), Vec3(b.x - way * 0.35, ground, z), b]
     }
@@ -609,6 +610,7 @@ public final class Crew {
 
         case .back:
             let onRamp = w.at.y > ground + 0.05
+            if isGathered, !onRamp { return go(w, .home, wayHome(w)) }
             if walk(w, (onRamp ? 1.9 : 2.2) * hurry, dt) {
                 if !findStone(w) { go(w, .home, wayHome(w)) }
             }

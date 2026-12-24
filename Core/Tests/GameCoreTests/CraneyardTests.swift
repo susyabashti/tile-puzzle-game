@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+@testable import GameCore
+
+@Suite struct CraneyardTests {
+    private static let book: WonderBook? = {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return (try? Data(contentsOf: root.appendingPathComponent("App/Resources/Wonders.pack"))).flatMap(WonderBook.init)
+    }()
+    private static let wonders = Wonder.allCases.filter { $0 != .giza }
+
+    @Test func thePackHoldsSixWondersOfSevenLevels() throws {
+        let book = try #require(Self.book)
+        #expect(book[.giza] == nil)
+        for w in Self.wonders {
+            let plan = try #require(book[w])
+            #expect(plan.stages.allSatisfy { !$0.isEmpty })
+            #expect(plan.stages.last!.upperBound == plan.pieces.count)
+            #expect(plan.pieces.filter(\.isLast).count == 1 && plan.pieces.last!.isLast)
+            let low = plan.pieces.map(\.low.y).min()!, high = plan.pieces.map(\.high.y).max()!, side = plan.pieces.map { max($0.high.x, -$0.low.x) }.max()!, front = plan.pieces.map(\.high.z).max()!
+            print("crane: \(w) from \(low) to \(high) high (\(plan.top)), \(side) to the side (\(plan.half)), \(front) to the front (\(plan.front)), \(plan.pieces.count) pieces")
+            #expect(low > -1 && high < plan.top + 0.6 && side < 5.6 && front < plan.front + 0.3)
+        }
+    }
+
+    /// Every block that falls ends up in the wonder, by way of the trays, and the crane never jumps.
+    @Test(arguments: wonders) func everyBlockGoesUp(_ w: Wonder) throws {
+        let plan = try #require(Self.book?[w])
+        for layer in [0, 3, 6] {
+            let stones = RigidWorld(ground: -5.55)
+            stones.fixed = [Fixed(centre: Vec3(0, -4.95, -0.2), half: Vec3(5.3, 0.6, 0.62))]
+            let site = Craneyard(plan, layer: layer)
+            site.place(centre: Vec3(11.2, -5.55, -21.5), turn: -0.05, foot: Vec3(9.7, -5.55, -6.6))
+            let crew = Crew(site: site, stones: stones), loads = 40, keys = 3
+            site.begin(layer: layer, loads: loads)
+            crew.fit(halfWidth: 10)
+            var dice = Dice(seed: 11), made = 0, laid = 0, handed = 0, clock: Float = 0, story = "", fastest: Float = 0, lowest: Float = 9, wheel = 0
+            var last = site.trayPlaces.map(\.at), lastTip = site.tip, tipSpeed: Float = 0
+            while !(made == loads && site.isBuilt && !crew.isBusy), clock < 260 {
+                if made < loads, clock > Float(made) * 2 {
+                    let n = made
+                    if n % 13 == 5, n / 13 < keys {
+                        stones.add(.keystone, at: Vec3(-1, 0, 1.1), half: Vec3(0.29, 0.29, 0.11), velocity: Vec3(0, 0, 0.5)).tag = n
+                    } else {
+                        stones.add(.block, at: Vec3(dice.range(-3.5, 3.5), dice.range(-3, 3), 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(dice.range(-1, 1), 2, 3.8))
+                    }
+                    made += 1
+                }
+                stones.step(1 / 120)
+                stones.step(1 / 120)
+                crew.update(1 / 60, mood: .work)
+                clock += 1 / 60
+                for e in crew.takeEvents() {
+                    if case .laid = e { laid += 1 }
+                    if case .handedOver = e { handed += 1 }
+                }
+                let now = site.trayPlaces.map(\.at)
+                for (a, b) in zip(now, last) { fastest = max(fastest, length(a - b) * 60); lowest = min(lowest, a.y) }
+                last = now
+                tipSpeed = max(tipSpeed, length(site.tip - lastTip) * 60)
+                lastTip = site.tip
+                if let t = site.treader(0), t.speed > 0 { wheel += 1 }
+                if Int(clock * 60) % 1200 == 0 { story += " \(Int(clock))s:\(site.loadsLaid)" }
+            }
+            print("crane: \(w) \(layer): \(Int(clock)) s," + story + ", trays up to \(fastest) fast, beam \(tipSpeed), wheel busy \(wheel / 60) s, handed over \(handed), laid \(laid), left \(crew.waiting)")
+            for t in crew.workers where t.load != nil { print("crane: worker \(t.index) \(t.task) step \(t.step) of \(t.path.count) at \(site.local(t.at)) slot \(t.slot ?? -1)") }
+            #expect(site.isBuilt && laid == loads && handed == loads - keys && crew.waiting == 0)
+            #expect(site.honours.count == keys)
+            #expect(site.ages.enumerated().allSatisfy { ($0.element >= 0) == (plan.pieces[$0.offset].stage <= layer) })
+            #expect(fastest < 9 && lowest > -0.01)
+            #expect(clock < 170)
+        }
+    }
+
+    @Test func aStrikeStopsTheCrane() throws {
+        let plan = try #require(Self.book?[.ephesus]), stones = RigidWorld(ground: -5.55), site = Craneyard(plan, layer: 2)
+        site.place(centre: Vec3(11.2, -5.55, -21.5), turn: -0.05, foot: Vec3(9.7, -5.55, -6.6))
+        let crew = Crew(site: site, stones: stones)
+        site.begin(layer: 2, loads: 12)
+        for i in 0..<12 { stones.add(.block, at: Vec3(Float(i) * 0.6 - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
+        func run(_ seconds: Int, _ mood: Crew.Mood) { for _ in 0..<seconds * 60 { stones.step(1 / 120); stones.step(1 / 120); crew.update(1 / 60, mood: mood) } }
+        var waited = 0
+        while !site.trayPlaces.contains(where: { $0.at.y > 2 }), waited < 40 { run(1, .work); waited += 1 }
+        run(2, .strike)
+        let before = site.trayPlaces.map(\.at.y), laid = site.loadsLaid
+        run(5, .strike)
+        #expect(zip(before, site.trayPlaces.map(\.at.y)).allSatisfy { abs($0 - $1) < 0.01 } && site.loadsLaid == laid)
+        run(90, .work)
+        #expect(site.isBuilt && !crew.isBusy)
+        site.finish()
+        crew.celebrate(true)
+        run(9, .cheer)
+        #expect(site.casing == 1 && site.gone == 1)
+    }
+}

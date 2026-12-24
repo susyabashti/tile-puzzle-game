@@ -1,12 +1,10 @@
 import Foundation
 
-/// The wonder itself. Every stone is a slot that stays empty until a worker lays a block in it.
+/// The pyramid. Every stone is a slot that stays empty until a worker lays a block in it.
 ///
 /// The lower courses are walls around a core: when the wall of a course is up, sand and rubble fill the middle, and the
 /// ramp rises with them. The upper courses are stone all through.
-///
-/// Local space: x to the right, z towards the board, y up from the ground, turned by `turn` about its centre.
-public final class Worksite {
+public final class Worksite: Site {
     /// Stones along the base, the size of a stone, and the height of a course.
     public static let base = 13, stone: Float = 0.72, courseHeight: Float = 0.5, courses = 12
     /// The height at which the slopes meet.
@@ -37,11 +35,6 @@ public final class Worksite {
         public internal(set) var keystone: Int?
     }
     public private(set) var slots: [Slot] = []
-    public private(set) var centre = Vec3(12, -5.55, -19)
-    public private(set) var turn: Float = 0.25
-    /// The foot of the earth ramp and its head, in the world.
-    public private(set) var foot = Vec3(10.6, -5.55, -6.6)
-    public private(set) var head = Vec3.zero
     private var footLocal = Vec3.zero, headLocal = Vec3.zero
 
     /// How many courses the ramp has reached. Rises smoothly.
@@ -50,26 +43,20 @@ public final class Worksite {
     public private(set) var rampSunk: Float = 0
     /// 0 none, then growing to 1.
     public private(set) var capstone: Float = 0
-    /// How far down the white casing has come.
-    public private(set) var casing: Float = 0
-    private var casingGoal: Float = 0
     private var rampGoal: Float = 0
 
-    public private(set) var layer = 0
     /// The stones of this level, in the order they are laid.
     public private(set) var plan: Range<Int> = 0..<0
     public private(set) var claimed = 0
     public private(set) var laid = 0
-    /// How many blocks the crew carries up in this level. When there are fewer than stones, each one brings its share of the
-    /// course with it: the block goes in by hand, and the rest closes up beside it.
-    public private(set) var loads = 0
-    public private(set) var loadsLaid = 0
+    /// When there are fewer blocks than stones, each one brings its share of the course with it: the block goes in by hand,
+    /// and the rest closes up beside it.
     private var loadsClaimed = 0
     private var shares: [Int: [Int]] = [:]
     private var closing: [(slot: Int, wait: Float)] = []
     public var hasCapstone: Bool { capstone > 0 }
-    /// The last level of a wonder also brings the capstone.
-    public var isTopLayer: Bool { layer == Self.layers.count - 1 }
+    public override var needsCapstone: Bool { isTopLayer && !hasCapstone }
+    public override var isBuilt: Bool { laid == total }
     /// Stones just laid, waiting for a mason.
     var fresh: [Int] = []
 
@@ -77,6 +64,7 @@ public final class Worksite {
     public static func half(_ course: Int) -> Float { Float(base - course) * stone / 2 }
 
     public init(layer: Int = 0) {
+        super.init()
         for k in 0..<Self.courses {
             let n = Self.base - k, h = Self.half(k), wall = Self.wall(k)
             func add(rows: Range<Int>, columns: Range<Int>, stands: Float = 0) {
@@ -96,11 +84,11 @@ public final class Worksite {
                 add(rows: 0..<n, columns: 0..<n)
             }
         }
-        begin(layer: layer)
+        begin(layer: layer, loads: nil)
     }
 
     /// Everything the earlier levels built is standing; this level's courses are empty.
-    public func begin(layer: Int, loads wanted: Int? = nil) {
+    public override func begin(layer: Int, loads wanted: Int?) {
         self.layer = min(max(layer, 0), Self.layers.count - 1)
         let courses = Self.layers[self.layer]
         for i in slots.indices {
@@ -129,22 +117,14 @@ public final class Worksite {
     }
 
     public var total: Int { plan.count }
-    /// How much of this level's work is done.
-    public var progress: Float { Float(laid) / Float(max(total, 1)) }
+    public override var progress: Float { Float(laid) / Float(max(total, 1)) }
 
     // MARK: Where things are
 
-    public func place(centre c: Vec3, turn t: Float, foot f: Vec3) {
-        centre = c
-        turn = t
-        foot = f
-        let d = f - c, co = cos(t), si = sin(t)
-        footLocal = Vec3(d.x * co - d.z * si, 0, d.x * si + d.z * co)
+    public override func place(centre c: Vec3, turn t: Float, foot f: Vec3) {
+        super.place(centre: c, turn: t, foot: f)
+        footLocal = local(Vec3(f.x, c.y, f.z))
         settle()
-    }
-    public func world(_ p: Vec3) -> Vec3 {
-        let c = cos(turn), s = sin(turn)
-        return centre + Vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s)
     }
     private func settle() {
         let k = max(0, rampLevel - 1), half = Float(Self.base) * Self.stone / 2 - k * Self.stone / 2
@@ -153,22 +133,27 @@ public final class Worksite {
         head = world(headLocal)
     }
     /// The slope a worker walks on, or nothing when the first course is still being laid on bare ground.
-    public var isRampUp: Bool { rampLevel > 0.1 && rampSunk < 1 }
+    override var isRampUp: Bool { rampLevel > 0.1 && rampSunk < 1 }
 
-    /// A point on the ramp: `along` runs from 0 at its foot to 1 at its head, `aside` is metres to the right for someone going up.
-    func onRamp(_ along: Float, _ aside: Float) -> Vec3 {
-        let d = head - foot, l = max(rampLength, 0.01)
-        return Vec3(foot.x + d.x * along - d.z / l * aside, foot.y + d.y * clamp(along), foot.z + d.z * along + d.x / l * aside)
-    }
     /// Where the middle of the ramp is, in the site's own space, this far in front of the wonder's middle.
-    func rampMiddle(_ z: Float) -> Float {
+    private func rampMiddle(_ z: Float) -> Float {
         let h = headLocal, f = footLocal
         return f.z - h.z < 0.01 ? h.x : h.x + (f.x - h.x) * clamp((z - h.z) / (f.z - h.z))
     }
-    var rampLength: Float { length(Vec3(head.x - foot.x, 0, head.z - foot.z)) }
+    /// In a loose line, on both sides of the ramp.
+    override func gathering(_ i: Int, of all: Int) -> Vec3 {
+        let z = Self.half(0) + 1.25 + Float(i % 3) * 0.40, left: Float = -7.0, right: Float = 8.4, gap: Float = isRampUp ? 3.6 : 0, middle = rampMiddle(z)
+        var x = left + (right - left - gap) * Float(i) / Float(max(all - 1, 1))
+        if gap > 0, x > middle - gap / 2 { x += gap }
+        return world(Vec3(x, 0, z))
+    }
+    override func height(at p: Vec3) -> Float? {
+        if let y = rampHeight(at: p) { return y }
+        return fillHeight(at: p).map { max($0, p.y) }
+    }
     /// How high the ramp is under this place, or nothing when the place is not on it.
-    func rampHeight(at p: Vec3) -> Float? {
-        let d = head - foot, q = p - foot, l = rampLength
+    private func rampHeight(at p: Vec3) -> Float? {
+        let d = head - foot, q = p - foot, l = wayLength
         guard isRampUp, l > 0.1 else { return nil }
         let along = (q.x * d.x + q.z * d.z) / (l * l), aside = abs(q.x * d.z - q.z * d.x) / l
         guard along > 0, along < 1, aside < 1 else { return nil }
@@ -178,14 +163,14 @@ public final class Worksite {
     /// How far the sand has risen inside a course.
     public func fill(_ course: Int) -> Float { clamp(rampLevel - Float(course)) }
     /// The sand inside the walls under this place, or nothing when the place is elsewhere.
-    func fillHeight(at p: Vec3) -> Float? {
+    private func fillHeight(at p: Vec3) -> Float? {
         let course = min(Int(rampLevel), Self.courses - 1), d = p - centre, c = cos(turn), s = sin(turn), core = Self.core(course) + 0.05
         guard core > 0.1, abs(d.x * c - d.z * s) < core, abs(d.x * s + d.z * c) < core else { return nil }
         return centre.y + (Float(course) + fill(course)) * Self.courseHeight
     }
 
     /// Where someone stands to lay a stone, and the points on the way there from the head of the ramp.
-    func wayTo(_ i: Int) -> [Vec3] {
+    override func wayTo(_ i: Int) -> [Vec3] {
         let s = slots[i], floor = Float(s.course) * Self.courseHeight, h = Self.half(s.course), door: Float = 0.6
         // the front is laid from outside, and everything else by way of the gap that is still open in front
         if s.isFront { return [world(Vec3(s.at.x, floor, h + 0.24))] }
@@ -194,24 +179,40 @@ public final class Worksite {
         let turn = abs(across.x - door) > 0.8 && across.z < h - 0.9 ? [world(Vec3(door, floor, across.z))] : []
         return turn + [world(across), world(stand)]
     }
-    /// Where a mason squats to dress a stone that was laid, when the sand has come up behind it.
-    func masonWay(_ i: Int) -> [Vec3] {
+    /// When the sand has come up behind a stone that was laid, a mason squats there to dress it.
+    override func masonWay(_ i: Int) -> [Vec3] {
         let s = slots[i], top = Float(s.course + 1) * Self.courseHeight
         return [world(Vec3(s.at.x * 0.8, top, s.at.z - 1.0)), world(Vec3(s.at.x + 0.12, top, s.at.z - Self.stone / 2 - 0.24))]
     }
-    /// The next stone for a mason, starting at the newest.
-    func nextToDress(skipping n: Int) -> Int? {
+    override func chiselPoint(_ i: Int) -> Vec3 {
+        let c = slots[i].at
+        return world(Vec3(c.x, c.y + Self.courseHeight / 2 + 0.04, c.z - 0.1))
+    }
+    override func masonHome(_ m: Int) -> (at: Vec3, turn: Float) {
+        let spots: [(Float, Float, Float)] = [(-6.0, -12.0, 0.3), (-6.9, -12.9, 0.9), (3.4, -12.4, -0.5), (-7.6, -11.6, 0.6)], s = spots[m % spots.count]
+        return (Vec3(centre.x + s.0, centre.y, s.1), s.2)
+    }
+    /// Starting at the newest; each mason leaves a few of them to the others.
+    override func nextToDress(mason m: Int) -> Int? {
+        let n = m * 3
         let ready = fresh.indices.filter { fill(slots[fresh[$0]].course) >= 1 }
         guard !ready.isEmpty else { return nil }
         return fresh.remove(at: ready[max(0, ready.count - 1 - n)])
     }
-    /// The top of the building, where the capstone goes.
-    var summit: [Vec3] { [world(Vec3(0.1, Float(Self.courses) * Self.courseHeight, 0.50))] }
+    override var summit: [Vec3] { [world(Vec3(0.1, Float(Self.courses) * Self.courseHeight, 0.50))] }
 
     // MARK: Building
 
-    /// The next empty slot. A keystone gets a place of honour in the front row.
-    func claim(keystone: Int? = nil) -> Int? {
+    override func isReady(_ i: Int) -> Bool {
+        let c = slots[i].course
+        return rampLevel > Float(c) - 0.06 && !plan.contains { slots[$0].course < c && !slots[$0].isLaid }
+    }
+    override func isTradable(_ i: Int) -> Bool { slots[i].keystone == nil }
+    override func seat(_ i: Int?) -> Vec3 { world(i.map { slots[$0].at } ?? Vec3(0, Float(Self.courses) * Self.courseHeight + 0.2, 0)) }
+    override var seatHeight: Float { Self.courseHeight / 2 }
+
+    /// The next empty slot. A keystone is set into the front row.
+    override func claim(keystone: Int?) -> Int? {
         if let keystone {
             let course = plan.first { !slots[$0].isLaid }.map { slots[$0].course } ?? slots[plan.lowerBound].course, n = Self.base - course
             let spots = [n / 3, n - 1 - n / 3, 1, n - 2, n / 2]
@@ -253,14 +254,15 @@ public final class Worksite {
         return i
     }
     /// A block arrives, and its share of the course closes up beside it.
-    func lay(_ i: Int) {
-        guard !slots[i].isLaid else { return }
+    @discardableResult override func lay(_ i: Int, _ b: Body? = nil) -> Bool {
+        guard !slots[i].isLaid else { return false }
         settleIn(i)
         loadsLaid += 1
         if slots[i].row > 0, slots[i].keystone == nil { fresh.append(i) }
         if fresh.count > 24 { fresh.removeFirst(fresh.count - 24) }
         let rest = (shares.removeValue(forKey: i) ?? []).sorted { abs($0 - i) < abs($1 - i) }
         closing += rest.enumerated().map { (slot: $1, wait: 0.18 + 0.09 * Float($0)) }
+        return false
     }
     private func settleIn(_ i: Int) {
         slots[i].isLaid = true
@@ -270,13 +272,10 @@ public final class Worksite {
         let next = plan.first { !slots[$0].isLaid }
         rampGoal = max(rampGoal, Float(next.map { slots[$0].course } ?? Self.layers[layer].upperBound))
     }
-    func setCapstone() { if capstone == 0 { capstone = 0.001 } }
-    /// The ramp goes, and white casing slides down over the steps.
-    public func finish() { casingGoal = 1 }
+    override func setCapstone() { if capstone == 0 { capstone = 0.001 } }
 
-    /// The whole wonder as it stands when everything is done.
-    public func complete() {
-        begin(layer: Self.layers.count - 1)
+    public override func complete() {
+        begin(layer: Self.layers.count - 1, loads: nil)
         for i in plan {
             slots[i].isLaid = true
             slots[i].isClaimed = true
@@ -292,7 +291,8 @@ public final class Worksite {
         rampSunk = 1
     }
 
-    public func update(_ dt: Float) {
+    /// Once it is finished the ramp goes, and white casing slides down over the steps.
+    public override func update(_ dt: Float, isWorking: Bool) {
         for i in plan where slots[i].isLaid && slots[i].age < 100 { slots[i].age += dt }
         for i in closing.indices { closing[i].wait -= dt }
         for c in closing where c.wait <= 0 { settleIn(c.slot) }

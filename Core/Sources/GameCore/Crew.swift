@@ -451,7 +451,7 @@ public final class Crew {
         }
         let stride = w.speed * dt
         // corners are cut, and coming back the last point is only a place to look round from: nobody queues for it
-        let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : 0.32
+        let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : w.at.z > -4 ? 0.55 : 0.32
         if l <= max(stride, near) {
             if isLast, near == 0 { w.at = goal }
             w.step += 1
@@ -486,6 +486,7 @@ public final class Crew {
             guard ahead > (w.index > o.index ? -0.12 : 0.05), ahead < need, abs(d.x * way.z - d.z * way.x) < 0.30, cos(o.turn - w.turn) > 0.3 else { continue }
             free = min(free, clamp((ahead - need * 0.62) / (need * 0.38)))
         }
+        if free < 0.8 { w.isJogging = false }  // nobody overtakes at a run
         w.held = free < 0.3 ? w.held + dt : max(0, w.held - dt)
         if w.held > 5 { w.held = 0; w.squeeze = 1.6 }
         return w.squeeze > 0 ? max(free, 0.7) : free

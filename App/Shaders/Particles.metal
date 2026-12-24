@@ -47,6 +47,7 @@ fragment float4 particleFragment(ParticleOut in [[stage_in]], constant FrameUnif
         float w = .62 * sqrt(max(0., y * 1.6)) * (1. - y);
         a = sstep(w, w * .12, abs(p.x)) * sstep(1., .55, y + n * .35) * sstep(0., .08, y) * sstep(1., .62, abs(in.uv.x));
         c = mix(float3(1., .16, .02), mix(float3(1., .55, .1), float3(1., .93, .62), sstep(.45, 1., a)), sstep(.05, .6, a)) * in.colour.r;
+        additive = mix(.2, 1., frame.night);  // by day a flame hides what is behind it, or it would drown in the light
     } else if (k < 4.5) {
         float e = abs(in.uv.y), n = vn(float2(in.uv.x * 6. - frame.time * 22., seed * 50.));
         a = (pow(max(0., 1. - e), 6.) * 1.4 + pow(max(0., 1. - e), 1.8) * .35 * (.5 + n)) * sstep(1., .7, abs(in.uv.x));

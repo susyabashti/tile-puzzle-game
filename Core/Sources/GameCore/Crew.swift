@@ -55,6 +55,9 @@ public final class Crew {
         var speed: Float = 0
         var slope: Float = 0
         var isMoving = false
+        /// How long somebody in front has been in the way, and how long to squeeze past them.
+        var held: Float = 0
+        var squeeze: Float = 0
 
         var task = Task.rest
         var clock: Float = 0         // time within the task, in the task's own measure
@@ -224,6 +227,8 @@ public final class Crew {
             w.slot = nil
             w.speed = 0
             w.setDown = 0
+            w.held = 0
+            w.squeeze = 0
         }
         settleMasons()
     }
@@ -330,7 +335,12 @@ public final class Crew {
         let d = Vec3(goal.x - w.at.x, 0, goal.z - w.at.z), l = length(d)
         w.isMoving = true
         let limit = isLast ? min(top, max(0.7, (9 * l).squareRoot())) : top
-        w.speed = w.speed < limit ? min(limit, w.speed + 6 * dt) : max(limit, w.speed - 9 * dt)
+        let free = l > 0.05 ? room(w, d / l, dt) : 1, pace = limit * free
+        w.speed = w.speed < pace ? min(pace, w.speed + 6 * dt) : max(pace, w.speed - 9 * dt)
+        if free < 0.1, w.speed < 0.15 {
+            w.isMoving = false
+            return false
+        }
         let stride = w.speed * dt
         // corners are cut, and coming back the last point is only a place to look round from: nobody queues for it
         let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : 0.32
@@ -350,6 +360,21 @@ public final class Crew {
         w.at += move * stride
         w.at.y += rise / l * min(stride, l)
         return false
+    }
+    /// Nobody walks into the back of the one in front, but whoever has waited too long squeezes past. 1 is a free way.
+    private func room(_ w: Worker, _ way: Vec3, _ dt: Float) -> Float {
+        guard w.mason == nil, w.task == .haul || w.task == .back else { return 1 }
+        w.squeeze = max(0, w.squeeze - dt)
+        let need: Float = w.task == .haul ? 1.0 : 0.65
+        var free: Float = 1
+        for o in workers where o !== w && o.mason == nil && abs(o.at.y - w.at.y) < 0.6 {
+            let d = o.at - w.at, ahead = d.x * way.x + d.z * way.z
+            guard ahead > 0.05, ahead < need, abs(d.x * way.z - d.z * way.x) < 0.32, cos(o.turn - w.turn) > 0.3 else { continue }
+            free = min(free, clamp((ahead - need * 0.62) / (need * 0.38)))
+        }
+        w.held = free < 0.3 ? w.held + dt : max(0, w.held - dt)
+        if w.held > 1.8 { w.held = 0; w.squeeze = 1.6 }
+        return w.squeeze > 0 ? max(free, 0.7) : free
     }
     /// Steps around stones and people in the way.
     private func dodge(_ w: Worker, _ way: Vec3, _ left: Float) -> Vec3 {
@@ -393,7 +418,7 @@ public final class Crew {
             w.setDown = max(0, w.setDown - dt / 0.7)
             return
         }
-        let hurry: Float = mood == .grumble ? 0.8 : 1 + clamp((Float(waiting) - 6) / 30) * 1.1
+        let hurry: Float = mood == .grumble ? 0.8 : 1 + clamp((Float(waiting) - 4) / 16) * 0.35
         if w.mason != nil { return dress(w, dt) }
 
         switch w.task {
@@ -449,7 +474,7 @@ public final class Crew {
                 }
             }
             if let s = w.slot, w.step == w.path.count - 2, !isReady(s) { w.speed = 0; return }  // the course below is not finished yet
-            if walk(w, (onRamp ? 1.6 : 1.8) * hurry, dt) {
+            if walk(w, (onRamp ? 1.5 : 1.65) * hurry, dt) {
                 w.task = .lay
                 w.clock = 0
                 w.speed = 0
@@ -471,7 +496,7 @@ public final class Crew {
 
         case .back:
             let onRamp = w.at.y > ground + 0.05
-            if walk(w, (onRamp ? 2.1 : 2.35) * hurry, dt) {
+            if walk(w, (onRamp ? 1.9 : 2.2) * hurry, dt) {
                 if !findStone(w) { go(w, .home, aroundTheHeap(from: w.at, to: w.home)) }
             }
         case .toStone, .dress: break
@@ -553,7 +578,7 @@ public final class Crew {
     // MARK: Acting
 
     private func width(_ w: Worker) -> Float {
-        guard let b = w.load else { return 0.60 }
+        guard let b = w.load else { return 0.52 }
         return abs(w.grip.apply(Vec3(b.half.x, 0, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, b.half.y, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, 0, b.half.z)).x) * 2 / w.scale
     }
 
@@ -637,7 +662,10 @@ public final class Crew {
         w.wayFor -= dt
         if w.wayFor < 0 {
             w.wayFor = dice.range(7, 14)
-            let list = Self.ways.filter { $0 != w.way && ($0 != .sit || abs(w.home.x) > 6) }
+            // neighbours do not mirror each other
+            let near = workers.filter { $0 !== w && $0.mason == nil && $0.task == .rest && length($0.at - w.at) < 3 }.map(\.way)
+            let free = Self.ways.filter { $0 != w.way && ($0 != .sit || abs(w.home.x) > 6) }, other = free.filter { !near.contains($0) }
+            let list = other.isEmpty ? free : other
             w.way = list[dice.below(list.count)]
         }
         if w.isForeman, w.way == .squat || w.way == .sit || w.way == .stretch { w.way = .shade }
@@ -699,14 +727,14 @@ public final class Crew {
         var y = Acting.carried.y, z = Acting.carried.z
         switch w.task {
         case .lift:
-            let l = Acting.lift(w.clock, height: (w.grabbedAt.y - w.at.y) / k, reach: w.reach, wide: 0.6)
+            let l = Acting.lift(w.clock, height: (w.grabbedAt.y - w.at.y) / k, reach: w.reach, wide: 0.52)
             (y, z) = (l.y, l.z)
         case .lay:
-            let l = Acting.lift(1 - w.clock, height: Worksite.courseHeight / 2 / k, reach: 0.6 / k, wide: 0.6)
+            let l = Acting.lift(1 - w.clock, height: Worksite.courseHeight / 2 / k, reach: 0.6 / k, wide: 0.52)
             (y, z) = (l.y, l.z)
         default:
             if w.setDown > 0 {
-                let l = Acting.lift(mix(1, 0.5, w.setDown), height: 0.25, wide: 0.6)
+                let l = Acting.lift(mix(1, 0.5, w.setDown), height: 0.25, wide: 0.52)
                 (y, z) = (l.y, l.z)
             } else {
                 y += (w.shown.hip.y + 0.07) * 0.8

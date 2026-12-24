@@ -58,6 +58,9 @@ final class Wonder {
         furnish()
     }
 
+    /// Water for the crew: across, towards the eye, size.
+    static let jars: [SIMD3<Float>] = [[-9.0, 0.7, 0.95], [-8.45, 0.45, 0.75], [-9.55, 0.35, 0.8], [8.9, 0.75, 0.9], [9.45, 1.1, 0.7]]
+
     /// What never moves: steps, jars, timber, the colonnade.
     private func furnish() {
         let y = Place.ground
@@ -70,9 +73,8 @@ final class Wonder {
         run(step, StoneMaterial.cut(scale: 0.8, bump: 0.35, dust: 0, tone: 0.6, pits: 0.5), steps)
 
         let clay: [SIMD3<Float>] = [[0.52, 0.24, 0.12], [0.60, 0.33, 0.17], [0.40, 0.19, 0.10]]
-        let jars: [(Float, Float, Float)] = [(-9.0, 0.7, 0.95), (-8.45, 0.45, 0.75), (-9.55, 0.35, 0.8), (8.9, 0.75, 0.9), (9.45, 1.1, 0.7)]
-        run(Props.jar().mesh(device), StoneMaterial.cut(scale: 5, bump: 0.35, dust: 0, rough: 0.85), jars.enumerated().map { i, j in
-            InstanceData(.place([j.0, y, j.1], turn: [0, Float(i) * 1.7, 0], size: SIMD3(repeating: j.2)), vary: 0.37, tint: clay[i % 3])
+        run(Props.jar().mesh(device), StoneMaterial.cut(scale: 5, bump: 0.35, dust: 0, rough: 0.85), Self.jars.enumerated().map { i, j in
+            InstanceData(.place([j.x, y, j.y], turn: [0, Float(i) * 1.7, 0], size: SIMD3(repeating: j.z)), vary: 0.37, tint: clay[i % 3])
         })
 
         let columns = [SIMD2<Float>(-12.4, -6.5), SIMD2(-14.6, -12.5), SIMD2(-16.8, -18.5)].map { InstanceData(.place([$0.x, y, $0.y], turn: [0, 0.3, 0]), vary: 0.37) }
@@ -94,7 +96,7 @@ final class Wonder {
         }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
-        if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, worn: true), s.stones) }
+        if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
         run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)])
         run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
         paint(sleeper, s.sleepers.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
@@ -103,9 +105,7 @@ final class Wonder {
             out.rampCount = s.ramp.count / 6
             out.rampPlace = arena.push(InstanceData(.translation([0, -s.rampDrop, 0]), vary: 0.37, tint: [0.40, 0.27, 0.16]))
         }
-        let beside = s.base * .translation([Worksite.half(0) + 2.0, 0, -1.5])
-        paint(crane, [InstanceData(beside)])
-        run(block, StoneMaterial.cut(scale: 2.3, bump: 1, dust: 0.35, worn: true), [InstanceData(beside * .place([-3.0, 0.8, 0.2], size: [0.62, 0.44, 0.5]), vary: 0.6, tint: limestone)])
+        paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))])
         if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
         paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
         paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
@@ -130,7 +130,7 @@ final class Wonder {
             e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
         }
         if load.rampCount > 0 {
-            set(StoneMaterial.cut(scale: 1.3, bump: 0.9, dust: 0.7))
+            set(StoneMaterial.cut(scale: 1.3, bump: 0.9, dust: 0.7, tone: 0.5))
             drawRamp(load, e, memory)
         }
         e.setRenderPipelineState(paintedStone)

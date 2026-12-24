@@ -55,6 +55,8 @@ final class Game {
     /// 0 open, 1 closed: the short dark between two days.
     private var curtain: Float = 0
     private var aspect: Float = 0
+    /// How far to the side the forecourt can be seen.
+    private var halfWidth: Float = 10
     private var emberClock: Float = 0
 
     private var shake: Float = 0
@@ -86,14 +88,19 @@ final class Game {
         stones.fixed = [Fixed(centre: [0, -4.95, -0.2], half: [5.3, 0.6, 0.62])]  // the sill of the temple
         crew = Crew(site: site, stones: stones)
         siteModel = SiteModel(site)
+        site.begin(layer: layer, loads: loads)
     }
+
+    /// How many blocks come out of the board in this level: about two for every layer of tile, as many as the crew can carry in the time.
+    private var loads: Int { min(max(board.tilesTotal * 2 + board.keystonesTotal, 24), 64) }
 
     /// Fits the site and the crew into what a window of this shape can see.
     func fit(aspect a: Float) {
         guard a != aspect else { return }
         aspect = a
         let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * a, spread = (distance + 19) / distance
-        let x = clamp(half * spread - 4.4, 5.45 * spread + 3.2, 5.45 * spread + 5.6)
+        let x = clamp(half * spread - 5.3, 5.45 * spread + 2.0, 5.45 * spread + 5.6)
+        halfWidth = half
         site.place(centre: [x, Place.ground, -19], turn: 0.25, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
         crew.fit(halfWidth: half)
     }
@@ -160,10 +167,10 @@ final class Game {
             goal = hour
             if time - since > 9 { darken(dt, then: layer) }
         case .lastStones:
-            crew.rush = clamp(1 + Float(site.total - site.laid) / 9, 1.6, 5)
+            crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 9, 1.4, 3.5)
             guard site.laid == site.total, !crew.isBusy else { break }
             if site.isTopLayer, !site.hasCapstone {
-                if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: [0.317, 0.214, 0.317], velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
+                if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: SIMD3(0.226, 0.153, 0.226), velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
                 break
             }
             crew.rush = 1
@@ -203,7 +210,7 @@ final class Game {
         keystones = []
         plaques = []
         golden = nil
-        site.begin(layer: next)
+        site.begin(layer: next, loads: loads)
         crew.reset()
         crew.fit(halfWidth: 6.55 * aspect)
         stage = .playing
@@ -231,7 +238,7 @@ final class Game {
         }
     }
     /// A keystone shrinks a little on its way out, so that one worker can carry it.
-    private static let keystoneSize: Float = 0.66
+    private static let keystoneSize: Float = 0.54
 
     // MARK: Hands
 
@@ -259,7 +266,7 @@ final class Game {
     }
     func press(_ screen: SIMD2<Float>, _ camera: Camera) {
         guard let r = rune(under: screen, camera), r.kind != .keystone else { return }
-        if let s = board.selected, s !== r, abs(s.column - r.column) + abs(s.row - r.row) == 1 {
+        if let s = board.selected, s !== r, board.isSettled, abs(s.column - r.column) + abs(s.row - r.row) == 1 {
             board.swap(s, r)
             board.selected = nil
             return
@@ -305,8 +312,8 @@ final class Game {
 
     private func playByItself(_ dt: Float) {
         nextMove -= dt
-        guard nextMove <= 0, !board.isCleared, let m = board.possibleMove() else { return }
-        nextMove = 0.62
+        guard nextMove <= 0, board.isSettled, !board.isLocked, let m = board.possibleMove() else { return }
+        nextMove = 0.4
         board.swap(m.0, m.1)
     }
 
@@ -450,10 +457,10 @@ final class Game {
                 colour: Self.limestone * any(0.5, 0.75), life: any(1.0, 1.8)))
         }
         // as many blocks as the wonder needs, spread evenly over all the tiles
-        let done = Float(broken) / Float(max(board.tilesTotal, 1)), due = Int((Float(site.total - board.keystonesTotal) * done).rounded())
+        let done = Float(broken) / Float(max(board.tilesTotal, 1)), due = Int((Float(site.loads - board.keystonesTotal) * done).rounded())
         let corners: [SIMD2<Float>] = [[-0.25, -0.24], [0.25, 0.24], [0.25, -0.24], [-0.25, 0.24]]
         for i in 0..<max(0, due - stonesMade) {
-            let o = corners[i % 4], half = SIMD3<Float>(0.2425 * any(0.95, 1.03), 0.20, 0.22 * any(0.95, 1.03))
+            let o = corners[i % 4], half = SIMD3<Float>(0.211 * any(0.95, 1.03), 0.174, 0.191 * any(0.95, 1.03))
             let body = stones.add(
                 .block, at: centre + [o.x, o.y, 0.42 + Float(i / 4) * 0.45], half: half, turn: Turn(axis: [any(-1, 1), any(-1, 1), any(-1, 1)], angle: any(-0.25, 0.25)),
                 velocity: [o.x * any(0.4, 5), any(0.9, 2.6), any(3.0, 4.6)], spin: [any(-4, 4), any(-3, 3), any(-4, 4)], bounce: 0.16)
@@ -504,7 +511,7 @@ final class Game {
         let fire = Hour.at(heldHour ?? hour).hour.fire, r = Worksite.half(0) + 1, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
         let late = clamp((fire - 1.6) / 2) * finished
         let places: [(SIMD3<Float>, Float, Float)] = [
-            ([-6.45, Place.ground, 0.55], 1, 1), ([10.4, Place.ground, 0.10], 1, 1),
+            ([-6.45, Place.ground, 0.55], 1, 1), ([halfWidth + 1.25, Place.ground, 0.10], 1, 1),
             (site.world([-r - 0.9, 0, r + 0.5]), 0.66, late), (site.world([r + 0.9, 0, r + 0.5]), 0.66, late),
         ]
         return places.map { p in
@@ -555,7 +562,7 @@ final class Game {
         if any(0, 1) < dt * 8 {  // motes in the light
             let h = Hour.at(heldHour ?? hour).hour
             particles.add(Particle(
-                at: [any(-10, 10), any(-5, 6), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.10, 0.24), colour: h.motes, opacity: 0.16, life: 4, fadeIn: 1.2))
+                at: [any(-10, 10), any(-5, 2), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.10, 0.24), colour: h.motes, opacity: mix(0.08, 0.16, h.night), life: 4, fadeIn: 1.2))
         }
     }
 
@@ -605,7 +612,7 @@ final class Game {
             let at = site.world(site.slots[p.slot].at + [0, 0, Worksite.stone / 2 - 0.01])
             s.runes[7].append(InstanceData(.translation(at) * .yawed(site.turn) * .scale(SIMD3(0.54, 0.46, 0.5)), vary: p.seed * 10))
         }
-        if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: 0.42))) }
+        if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
         people(&s)
         for c in 0..<8 {
             for r in 0..<8 where board.layers[c][r] > 0 {
@@ -625,6 +632,8 @@ final class Game {
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
             if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
         }
+        for j in Wonder.jars { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
+        for b in bowls { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()
         return s
@@ -638,7 +647,7 @@ final class Game {
             p.face = [l.beard, l.grey, e.closed ? 1 : 0, l.girth]
             p.gaze = [e.gaze.x, e.gaze.y, 0.8, Float(i)]
             s.people.append((at.z > -8, p))
-            if at.y < Place.ground + 0.05 { s.groundContacts.append(SIMD4(at.x, at.z, 0.24, 0.75)) }
+            if at.y < Place.ground + 0.05 { s.groundContacts.append(SIMD4(at.x, at.z, 0.27, 0.95)) }
         }
         for p in crew.props {
             s.tools[p.tool, default: []].append(InstanceData(.translation(p.at) * .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))) * .scale(SIMD3(repeating: 0.8))))

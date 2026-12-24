@@ -104,10 +104,18 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);
     addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, f);
 
-    for (int i = 0; i < 4; i++) {  // the fire bowls
+    float3 fire = float3(0.);  // the bowls together, as one light from where most of it comes
+    float all = 0.;
+    for (int i = 0; i < 4; i++) {
         float3 d = c.frame.fires[i].xyz - world;
-        float away = dot(d, d), strength = c.frame.fires[i].w * pow(max(away, .09), -.8);
-        if (strength > .004) addLight(direct, d / sqrt(max(away, 1e-4)), c.frame.fireColour * strength, n, v, nv, alpha, f0, f);
+        float away = dot(d, d), r = rsqrt(max(away, .09)), strength = c.frame.fires[i].w * r * sqrt(r) * sq(saturate(1. - away * .0011));
+        all += strength;
+        fire += d * (r * strength);
+    }
+    if (all > .004) {
+        float one = length(fire);
+        addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, f);
+        direct.diffuse += c.frame.fireColour * (max(all - one, 0.) * .5 / M_PI_F);
     }
 
     float3 wide = reflected(c, n, 1.) * f.environment;

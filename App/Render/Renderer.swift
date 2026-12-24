@@ -31,7 +31,7 @@ final class Renderer {
     private let shardMeshes: [[Mesh]]
 
     private let carvedPipeline, groundPipeline, stonePipeline, chipPipeline, tubePipeline, gemPipeline: MTLRenderPipelineState
-    private let contactPipeline, groundContactPipeline, particlePipeline, backgroundPipeline, blurPipeline, domePipeline, shaftPipeline: MTLRenderPipelineState
+    private let contactPipeline, groundContactPipeline, particlePipeline, backgroundPipeline, blurPipeline, domePipeline, shaftPipeline, boardPipeline: MTLRenderPipelineState
     private let carvedShadow, stoneShadow: MTLRenderPipelineState
     private let grade, gradeForFile: MTLRenderPipelineState
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
@@ -53,6 +53,8 @@ final class Renderer {
     var headroom: Float = 1
     private(set) var gpuTime: Double = 0
     private let timeLock = NSLock()
+
+    var governor = Governor()
 
     /// Set on measuring runs only.
     var clock: PassClock?
@@ -88,6 +90,7 @@ final class Renderer {
         shaftPipeline = try kit.render("screenVertex", "shaftFragment", .r16Float)
         blurPipeline = try kit.render("screenVertex", "blurFragment", hdr)
         domePipeline = try kit.scene("domeVertex", "domeFragment")
+        boardPipeline = try kit.scene("boardVertex", "boardFragment")
         grade = try kit.render("screenVertex", "gradeFragment", output)
         gradeForFile = try kit.render("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
         carvedShadow = try kit.shadow("carvedShadow")
@@ -116,13 +119,13 @@ final class Renderer {
         func plateMesh(_ h: Float, _ r: Float, _ n: Int) -> Mesh {
             Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: n, n) { roundedBox($0, $1, h, h, r) }.mesh(device)
         }
-        plate = plateMesh(0.434, 0.085, 64)
-        keystonePlate = plateMesh(0.455, 0.05, 64)
+        plate = plateMesh(0.434, 0.085, 40)
+        keystonePlate = plateMesh(0.455, 0.05, 40)
         plateShadow = plateMesh(0.434, 0.085, 20)
         keystoneShadow = plateMesh(0.455, 0.05, 20)
-        slabPlate = plateMesh(0.492, 0.03, 32)
+        slabPlate = plateMesh(0.492, 0.03, 20)
         floorPlate = Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: 6, 6) { _, _ in -1 }.mesh(device)
-        templeMesh = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 420, 420, field: templeOutline).mesh(device)
+        templeMesh = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 300, 300, field: templeOutline).mesh(device)
         templeShadow = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 160, 160, field: templeOutline).mesh(device)
         groundMesh = Outline(from: SIMD2(-48, -45), to: SIMD2(48, 35), cells: 12, 10) { _, _ in -1 }.mesh(device)
         rod = Solid.rod(length: Place.tubeLength, radius: Place.tubeRadius).mesh(device)
@@ -182,6 +185,12 @@ final class Renderer {
     }
 
     // MARK: Size
+
+    /// Draws for a display of this many pixels, a little smaller when the GPU cannot keep up.
+    func fit(_ w: Int, _ h: Int) {
+        let k = governor.scale
+        resize(Int((Float(w) * k).rounded()), Int((Float(h) * k).rounded()))
+    }
 
     func resize(_ w: Int, _ h: Int) {
         guard w > 0, h > 0, size != SIMD2(w, h) else { return }
@@ -632,7 +641,7 @@ final class Renderer {
         e.draw(item.mesh, memory, at: item.instances, count: item.count)
     }
     private func setStone(_ e: MTLRenderCommandEncoder) {
-        var m = StoneMaterial.cut(scale: 3.2, bump: 1, dust: 0.1, worn: true)
+        var m = StoneMaterial.cut(scale: 3.2, bump: 1, dust: 0.1, tone: 0.8, worn: true)
         e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
         e.set(quarry)
     }
@@ -748,6 +757,8 @@ final class Renderer {
         e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
         e.setFragmentTexture(reflectionsNow, index: 5)
         e.setDepthStencilState(solid)
+        e.setRenderPipelineState(boardPipeline)
+        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
         if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena) }
         e.setDepthStencilState(readOnly)
@@ -777,7 +788,7 @@ final class Renderer {
             e.setFragmentTexture(sky, index: 0)
         }
         // a touch of depth of field: the distance is a little softer than the board
-        let k = 0.6 * Float(sky.height) / 700
+        let k = 0.45 * Float(sky.height) / 700
         for (from, to, d) in [(sky!, skyBlurA!, SIMD2(k / Float(sky.width), 0)), (skyBlurA!, skyBlurB!, SIMD2(0, k / Float(sky.height)))] {
             pass(to, "Soften") { e in
                 var d = d

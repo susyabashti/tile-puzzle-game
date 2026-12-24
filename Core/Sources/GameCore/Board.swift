@@ -19,7 +19,8 @@ public enum BoardEvent {
     case cleared
 }
 
-/// The rules and the motion of the board. Nothing here waits: runes fall, land and match while you go on playing.
+/// The rules and the motion of the board. A turn ends when the last rune has landed and the last chain has run out; only then
+/// can the next two runes be swapped.
 public final class Board {
     public static let size = 8
     private let n = Board.size
@@ -123,6 +124,12 @@ public final class Board {
         for column in grid { for cell in column { if cell?.state != .resting { return false } } }
         return true
     }
+    /// Whether the next turn may begin. A refused swap that is still springing back holds nobody up.
+    public var isSettled: Bool {
+        guard wrathAt.isEmpty, births.isEmpty, !dirty || !swaps.isEmpty, !swaps.contains(where: \.accepted) else { return false }
+        for column in grid { for cell in column { if cell?.state != .resting && cell?.state != .swapping { return false } } }
+        return true
+    }
     public func rune(at column: Int, _ row: Int) -> Rune? {
         column >= 0 && row >= 0 && column < n && row < n ? grid[column][row] : nil
     }
@@ -149,7 +156,7 @@ public final class Board {
             }
             release(i)
         }
-        guard canMove(a), let b = rune(at: a.column + direction.x, a.row + direction.y), canMove(b) else { return }
+        guard isSettled, canMove(a), let b = rune(at: a.column + direction.x, a.row + direction.y), canMove(b) else { return }
         begin(a, b, goal: min(max(amount, 0), 0.5), accepted: false, isDrag: true)
     }
 
@@ -168,7 +175,7 @@ public final class Board {
     public func swap(_ a: Rune, _ b: Rune) {
         guard !isLocked, abs(a.column - b.column) + abs(a.row - b.row) == 1 else { return }
         if let i = swaps.firstIndex(where: { $0.isDrag && $0.a === a && $0.b === b }) { settle(i); return }
-        guard canMove(a), canMove(b) else {
+        guard isSettled, canMove(a), canMove(b) else {
             a.squashSpeed -= 5
             return
         }

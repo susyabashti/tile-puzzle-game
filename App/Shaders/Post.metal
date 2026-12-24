@@ -18,8 +18,8 @@ vertex ScreenOut screenVertex(uint vid [[vertex_id]]) { return coverScreen(vid);
 fragment float4 blurFragment(ScreenOut in [[stage_in]], constant float2& d [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
     float3 c = float3(0.);
     float w = 0.;
-    for (int i = -5; i <= 5; i++) {
-        float k = exp(-float(i * i) / 9.);
+    for (int i = -3; i <= 3; i++) {
+        float k = exp(-float(i * i) / 4.);
         c += min(t.sample(kLinear, in.uv + d * float(i)).rgb, 20.) * k;
         w += k;
     }
@@ -36,14 +36,21 @@ fragment float4 backgroundFragment(ScreenOut in [[stage_in]], constant GradeUnif
                                    texture2d<float> shafts [[texture(1)]]) {
     return float4(sky.sample(kLinear, in.uv).rgb + g.rayColour * shafts.sample(kLinear, in.uv).r * g.rays, 1.);
 }
+// The board and its frame hide the middle of the sky, so nothing is painted there.
+vertex float4 boardVertex(uint vid [[vertex_id]], constant FrameUniforms& frame [[buffer(2)]]) {
+    float2 q = float2(vid & 1, vid >> 1) * 2. - 1.;
+    return frame.viewProjection * float4(q * 4.9, -.5, 1.);
+}
+fragment float4 boardFragment() { return float4(0., 0., 0., 1.); }
+
 // Shafts of light: how much bright sky lies between here and the sun. Soft by nature, so a quarter of the size is plenty.
 fragment float4 shaftFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
-    const int steps = 40;
+    const int steps = 24;
     float2 d = (g.sunOnScreen - in.uv) / float(steps), p = in.uv + d * fract(52.9829189 * fract(dot(in.position.xy, float2(.06711056, .00583715))));
     float a = 0., w = 1.;
     for (int i = 0; i < steps; i++) {
         a += sstep(1.1, 2.6, dot(t.sample(kLinear, p).rgb, float3(.4, .4, .2))) * w;
-        w *= .968;
+        w *= .947;
         p += d;
     }
     return float4(a / float(steps));
@@ -62,6 +69,12 @@ static float3 bright(texture2d<float> t, float2 uv, float threshold) {
 kernel void bloomDown(texture2d<float> t [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant float& threshold [[buffer(0)]],
                       uint2 id [[thread_position_in_grid]]) {
     float2 uv = (float2(id) + .5) / float2(out.get_width(), out.get_height()), px = 1. / float2(t.get_width(), t.get_height());
+    if (threshold > 0.) {  // from the full picture, four soft looks take in as much as thirteen
+        float3 b = bright(t, uv + float2(-1., -1.) * px, threshold) + bright(t, uv + float2(1., -1.) * px, threshold) +
+                   bright(t, uv + float2(-1., 1.) * px, threshold) + bright(t, uv + px, threshold);
+        out.write(float4(b * .25, 1.), id);
+        return;
+    }
     float3 c = bright(t, uv, threshold) * .125;
     c += (bright(t, uv + float2(-1., -1.) * px, threshold) + bright(t, uv + float2(1., -1.) * px, threshold) +
           bright(t, uv + float2(-1., 1.) * px, threshold) + bright(t, uv + px, threshold)) * .125;
@@ -100,7 +113,7 @@ kernel void contactShade(depth2d<float> d [[texture(0)]], texture2d<float, acces
     float3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(e.z) ? c : e));
     float j = fract(52.9829189 * fract(dot(float2(id), float2(.06711056, .00583715)))), o = 0.;
     float2 k = R * float2(f.projection[0][0], f.projection[1][1]) * .5 / -p.z;
-    const int count = 16;
+    const int count = 10;
     for (int i = 0; i < count; i++) {
         float r = (float(i) + j) / float(count), g = float(i) * 2.4 + j * 6.2832;
         float3 v = viewPosition(d, uv + float2(cos(g), sin(g)) * r * k, f) - p;
@@ -138,6 +151,12 @@ fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms&
                               texture2d<float> glow [[texture(1)]], texture2d<float> shade [[texture(2)]], texture2d<float> interface [[texture(3)]]) {
     float3 c = scene.sample(kLinear, in.uv).rgb;
     if (!(c.r + c.g + c.b >= 0.)) c = float3(0.);
+    float2 px = 1. / float2(scene.get_width(), scene.get_height());
+    if (fwidth(in.uv.x) < .99 * px.x) {  // drawn smaller than it is shown: bring the edges back
+        float3 l = scene.sample(kLinear, in.uv - float2(px.x, 0.)).rgb, r = scene.sample(kLinear, in.uv + float2(px.x, 0.)).rgb;
+        float3 u = scene.sample(kLinear, in.uv - float2(0., px.y)).rgb, d = scene.sample(kLinear, in.uv + float2(0., px.y)).rgb;
+        c = clamp(c + (c - (l + r + u + d) * .25) * .7, min(c, min(min(l, r), min(u, d))), max(c, max(max(l, r), max(u, d))));
+    }
     float ao = mix(1., shade.sample(kLinear, in.uv).r, g.occlusion);
     c *= mix(ao, 1., sstep(.8, 2.4, max3(c.r, c.g, c.b)));
     c += glow.sample(kLinear, in.uv).rgb * g.bloom;

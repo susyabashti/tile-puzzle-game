@@ -220,8 +220,9 @@ fragment float4 tubeFragment(TubeOut in [[stage_in]], constant FrameUniforms& fr
     float along = in.local.x / halfLength * .5 + .5, across = in.local.y;
     float edge = fill + .010 * sin(across * 30. + t * .7) + .02 * across;
     float full = sstep(edge + .004, edge - .004, along);
-    float2 cell = float2(in.local.x + t * .10 * (1. - along), across) * 70.;
-    float grain = h21(floor(cell));
+    float2 cell = float2(in.local.x + t * .04, across) * 95.;  // fine sand, creeping along together
+    cell.x += h11(floor(cell.y)) * 7.;
+    float grain = mix(.5, h21(floor(cell)), sstep(1.2, .4, fwidth(in.local.x) * 95.));
     float3 sand = float3(1., .36, .035);
     float wave = .5 + .5 * sin(in.local.x * 3. - t * 2.2 + sin(in.local.x * 7. + t) * .8);
     float3 hot = mix(sand, float3(1., .12, .03), low * (.6 + .4 * sin(t * 9.)));

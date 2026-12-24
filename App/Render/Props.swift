@@ -66,7 +66,7 @@ enum Props {
 
     // MARK: Timber and rope
 
-    /// Sheerlegs with a long arm, a rope and a block hanging from it.
+    /// Sheerlegs with a long arm and a rope, waiting for something too heavy to carry.
     static func crane() -> Painted {
         var p = Painted()
         let top = SIMD3<Float>(0, 4.4, 0)
@@ -217,6 +217,26 @@ enum Props {
             }
         }
         return (trunk, leaves)
+    }
+
+    /// Rushes and long grass at the foot of the palms.
+    static func tuft(seed: UInt64) -> Painted {
+        var dice = Dice(seed: seed), p = Painted(), blades = Solid(), tones: [Float] = []
+        for _ in 0..<90 {
+            let a = dice.range(0, 6.28), r = 0.55 * dice.unit().squareRoot(), lean = dice.range(0.1, 0.45), tall = dice.range(0.45, 1.1) * (1.25 - r)
+            let out = SIMD3<Float>(cos(a), 0, sin(a)), across = SIMD3<Float>(-sin(a), 0, cos(a)) * 0.035, up = SIMD3<Float>(0, 1, 0)
+            let foot = out * r - up * 0.1, end = foot + out * lean + up * tall, first = UInt32(blades.positions.count)
+            blades.positions += [foot - across, foot + across, end]
+            blades.normals += [SIMD3<Float>](repeating: simd_normalize(out * 0.5 + up * 0.8), count: 3)
+            blades.indices += [first, first + 1, first + 2]
+            tones += [0, 0, dice.range(0.4, 1)]
+        }
+        var i = 0
+        p.add(blades, rough: 0.8) { _ in
+            defer { i += 1 }
+            return mix(SIMD3<Float>(0.06, 0.12, 0.03), SIMD3<Float>(0.38, 0.40, 0.12), tones[i])
+        }
+        return p
     }
 
     static func obelisk() -> Painted {

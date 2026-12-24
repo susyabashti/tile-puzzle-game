@@ -101,11 +101,22 @@ final class Landscape {
             plant(tree.leaves.mesh(device), [0.46, 0.46, 0.34])
         }
 
+        // green at the foot of every palm, and here and there along the bank
+        var green = grove.flatMap { p in (0..<4).map { _ in SIMD2(p.0 + dice.range(-1.1, 1.1), p.1 + dice.range(-0.5, 0.9)) } }
+        green += (0..<70).map { _ in SIMD2(dice.range(-48, 48), dice.range(-52.5, -44)) }
+        for k in 0..<3 {
+            let places = green.enumerated().filter { $0.offset % 3 == k }.map { _, p in
+                InstanceData(.place([p.x, Hills.ground(p.x, p.y), p.y], turn: [0, dice.range(0, 6.3), 0], size: SIMD3(repeating: dice.range(0.8, 1.7))), tint: SIMD3(repeating: dice.range(0.7, 1.1)))
+            }
+            crops.append(Crop(mesh: Props.tuft(seed: 60 + UInt64(k)).mesh(device), memory: device.buffer(places), count: places.count))
+        }
+
         // the older pyramids across the desert, cased in white, tipped with gold
         let elders: [(Float, Float, Float)] = [(-52, -122, 14.5), (-31, -146, 12), (-12, -160, 8.5), (112, -150, 12)]
         let shape = Solid.pyramid(half: 1, height: 1.27).mesh(device), turn = SIMD3<Float>(0, 0.32, 0)
+        func base(_ x: Float, _ z: Float, _ h: Float) -> Float { Hills.ground(x, z) - 0.21 * h }  // the dunes have come up around them
         let old = elders.map { x, z, h -> InstanceData in
-            InstanceData(.place([x, Hills.ground(x, z) - 0.8, z], turn: turn, size: SIMD3(repeating: h)), vary: 0.37, tint: [0.74, 0.62, 0.45])
+            InstanceData(.place([x, base(x, z, h), z], turn: turn, size: SIMD3(repeating: h)), vary: 0.37, tint: [0.74, 0.62, 0.45])
         }
         masonry.append((Crop(mesh: shape, memory: device.buffer(old), count: old.count), StoneMaterial.cut(scale: 0.30, bump: 0.7, dust: 0, rough: 0.8, tone: 0.6)))
 
@@ -130,7 +141,7 @@ final class Landscape {
         point.add(.pyramid(half: 0.40, height: 1.2), Props.gold, rough: 0.25, metal: 1)
         tip = gold.mesh(device)
         needle = point.mesh(device)
-        tipPlaces = elders.map { x, z, h in InstanceData(.place([x, Hills.ground(x, z) - 0.8 + h * 1.27 * 0.90, z], turn: turn, size: SIMD3(repeating: h * 0.104))) }
+        tipPlaces = elders.map { x, z, h in InstanceData(.place([x, base(x, z, h) + h * 1.27 * 0.90, z], turn: turn, size: SIMD3(repeating: h * 0.104))) }
         needlePlace = InstanceData(.place([ox, oy + 12.8 * size, oz], size: SIMD3(repeating: size)))
         painted = crops
         stones = masonry

@@ -52,6 +52,7 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
     }
     private func finishMeasuring() {
         print("\(Int(metal.drawableSize.width)) x \(Int(metal.drawableSize.height)), headroom \(renderer.headroom)")
+        print("drawn at", renderer.governor.history.map { String(format: "%.0f%% after %.1f s", $0.scale * 100, $0.at) }.joined(separator: ", "))
         meter?.report()
         renderer.clock?.report()
         fflush(stdout)
@@ -87,7 +88,8 @@ final class GameView: NSView, CAMetalDisplayLinkDelegate {
         let began = CACurrentMediaTime()
         if !isPaused { game.update(Float(dt)) }
         let t = update.drawable.texture
-        renderer.resize(t.width, t.height)
+        renderer.governor.add(refresh: dt, wanted: 1 / Double(max(window?.screen?.maximumFramesPerSecond ?? 120, 60)), gpu: renderer.lastGPUTime())
+        renderer.fit(t.width, t.height)
         renderer.headroom = Float(min(max(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1, 1), 2.5))
         let scene = game.scene(aspect: Float(t.width) / Float(t.height))
         camera = scene.camera

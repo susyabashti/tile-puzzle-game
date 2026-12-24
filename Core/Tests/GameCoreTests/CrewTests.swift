@@ -59,6 +59,26 @@ import Testing
         #expect(honoured == 1)
     }
 
+    @Test func fewBlocksStillFinishTheirLevel() {
+        for (layer, blocks) in [(0, 30), (4, 40), (6, 29)] {
+            let (stones, site, crew) = makeSite()
+            site.begin(layer: layer, loads: blocks)
+            #expect(site.loads == blocks)
+            for i in 0..<blocks {
+                stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8))
+                run(stones, crew, 0.8)
+            }
+            var clock = 0
+            while site.laid < site.total, clock < 24 {
+                run(stones, crew, 5)
+                clock += 1
+            }
+            print("crew: layer \(layer), \(site.laid) of \(site.total) stones from \(site.loadsLaid) of \(blocks) blocks after \(clock * 5) more seconds, \(crew.waiting) lying about")
+            #expect(site.laid == site.total)
+            #expect(site.loadsLaid == blocks)
+        }
+    }
+
     @Test func nobodyWalksThroughTheGroundOrFlies() {
         let (stones, site, crew) = makeSite(2)
         for i in 0..<30 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }

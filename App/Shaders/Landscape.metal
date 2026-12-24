@@ -104,7 +104,7 @@ vertex WaterOut waterVertex(uint vid [[vertex_id]], constant FrameUniforms& fram
     return o;
 }
 static float waves(float2 q, float t) {
-    return vn(q * float2(.5, 1.7) + float2(t * .35, 0.)) + .5 * vn(q * float2(1.3, 4.) - float2(t * .5, t * .2)) + .25 * vn(q * float2(3., 9.) + t * .6);
+    return vn(q * float2(.16, .42) + float2(t * .16, 0.)) + .42 * vn(q * float2(.42, .95) - float2(t * .22, t * .10)) + .16 * vn(q * float2(1.1, 2.1) + t * .3);
 }
 fragment float4 waterFragment(WaterOut in [[stage_in]], constant SkyUniforms& sky [[buffer(0)]], constant FrameUniforms& frame [[buffer(2)]],
                               constant FarUniforms& u [[buffer(4)]], texture2d<float> air [[texture(0)]], texture2d<float> haze [[texture(1)]]) {
@@ -112,7 +112,7 @@ fragment float4 waterFragment(WaterOut in [[stage_in]], constant SkyUniforms& sk
     float far_ = length(V), t = sky.time;
     V /= far_;
     float2 q = in.world.xz;
-    const float e = .12;
+    const float e = .3;
     float h = waves(q, t);
     float3 n = normalize(float3(h - waves(q + float2(e, 0.), t), e * 9., h - waves(q + float2(0., e), t))), r = reflect(V, n);
     r.y = abs(r.y) + .004;
@@ -123,9 +123,9 @@ fragment float4 waterFragment(WaterOut in [[stage_in]], constant SkyUniforms& sk
     float3 c = mix(u.water * .55, s, fresnel);
     // the path of the sun, and of the moon
     float ds = length(float2((az - sa) * 1.4, ev - abs(asin(clamp(sky.sun.y, -1., 1.))) - .02));
-    c += min(sky.disc, 6.) * .34 * exp(-ds * ds * 140.) * sstep(.55, .85, vn(q * float2(1.6, 6.) + t));
+    c += min(sky.disc, 6.) * .34 * exp(-ds * ds * 140.) * sstep(.45, .85, vn(q * float2(.9, 2.2) + t * .5));
     float ma = atan2(sky.moon.x, -sky.moon.z), dm = length(float2((az - ma) * 1.4, ev - asin(sky.moon.y)));
-    c += sky.moonStrength * float3(.7, .9, 1.3) * exp(-dm * dm * 90.) * step(.45, vn(q * float2(2., 7.) + t));
+    c += sky.moonStrength * float3(.7, .9, 1.3) * exp(-dm * dm * 90.) * sstep(.35, .75, vn(q * float2(1., 2.4) + t * .5));
     return float4(throughFarAir(frame, u, c, in.world, .7), 1.);
 }
 

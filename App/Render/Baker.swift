@@ -63,7 +63,7 @@ final class Baker {
         e.endEncoding()
         finishMips(c, [relief, albedo, finish])
         c.commit()
-        return Carving(relief: relief, colour: albedo, finish: finish, domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 256 : 96)))
+        return Carving(relief: relief, colour: albedo, finish: finish, domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)))
     }
 
     /// Close-up grain: stone in one texture, metal in the other.

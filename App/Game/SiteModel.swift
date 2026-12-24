@@ -61,12 +61,15 @@ final class SiteModel {
 
         scene.capstones = []
         if site.capstone > 0 {
-            let u = site.capstone, k = mix(0.42, 1, Self.spring(u)), ease = u * u * (3 - 2 * u)
+            let u = site.capstone, k = mix(Self.carriedCapstone, 1, Self.spring(u)), ease = u * u * (3 - 2 * u)
             scene.capstones.append(scene.base * .translation([0, Float(Worksite.courses) * Worksite.courseHeight, 0]) * .yawed((1 - ease) * .pi) * .scale(SIMD3(repeating: k)))
         }
         scene.casing = site.casing * site.casing * (3 - 2 * site.casing)
         scene.showsSurveyLine = site.casing <= 0
     }
+
+    /// The capstone is small in the arms of whoever brings it, and grows into its place.
+    static let carriedCapstone: Float = 0.30
 
     /// Overshoots a little before it settles.
     private static func spring(_ u: Float) -> Float { 1 + 2.4 * powf(u - 1, 3) + 1.4 * powf(u - 1, 2) }
@@ -91,10 +94,11 @@ final class SiteModel {
         let f = site.foot, height = site.rampLevel * Worksite.courseHeight, dx = site.head.x - f.x, dz = site.head.z - f.z
         let l = max((dx * dx + dz * dz).squareRoot(), 0.01), side = SIMD3(-dz / l, 0, dx / l), steps = 14
         var rings: [[SIMD3<Float>]] = []
-        for i in 0...steps {
-            let t = Float(i) / Float(steps) * (1 + 0.5 / l), y = max(0.02, height * min(1, t)), half = 0.92 + 0.05 * sin(Float(i) * 2.3), spread = 0.42 + 0.05 * sin(Float(i) * 1.7)
+        for i in -1...steps {  // it begins under the sand, a little before the foot
+            let t: Float = i < 0 ? -0.4 / l : Float(i) / Float(steps) * (1 + 0.5 / l), y: Float = i < 0 ? -0.12 : max(0.02, height * min(1, t))
+            let half = 0.92 + 0.05 * sin(Float(i) * 2.3), spread = 0.42 + 0.05 * sin(Float(i) * 1.7)
             let at = SIMD3(f.x + dx * t, f.y, f.z + dz * t)
-            let profile: [(Float, Float)] = [(-(half + spread * y), -0.05), (-half, y), (0, y + 0.03), (half, y), (half + spread * y, -0.05)]
+            let profile: [(Float, Float)] = [(-(half + spread * (y + 0.2)), -0.25), (-half, y), (0, y + 0.03), (half, y), (half + spread * (y + 0.2), -0.25)]
             rings.append(profile.map { at + side * $0.0 + SIMD3(0, $0.1, 0) })
         }
         var out: [Float] = []
@@ -103,14 +107,14 @@ final class SiteModel {
             if n.y < 0 { n = -n }
             for p in [a, b, c] { out += [p.x, p.y, p.z, n.x, n.y, n.z] }
         }
-        for i in 0..<steps {
+        for i in 0...steps {
             for j in 0..<4 {
                 let a = rings[i][j], b = rings[i][j + 1], c = rings[i + 1][j + 1], d = rings[i + 1][j]
                 triangle(a, b, c)
                 triangle(a, c, d)
             }
         }
-        let end = rings[steps]
+        let end = rings[steps + 1]
         for j in 1..<4 { triangle(end[0], end[j], end[j + 1]) }
         scene.ramp = out
 

@@ -20,6 +20,8 @@ struct StoneFace {
     float3 normal;
 };
 
+constexpr sampler kQuarry(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(4));
+
 static inline float2 mirrorSigns(float2 u) { return 1. - 2. * gmod(floor(u), 2.); }  // mirrored tiles turn their slopes around
 
 static inline StoneFace stoneFace(StoneOut in, constant FrameUniforms& frame, constant StoneMaterial& m, texture2d<float> relief, texture2d<float> colourMap,
@@ -29,15 +31,31 @@ static inline StoneFace stoneFace(StoneOut in, constant FrameUniforms& frame, co
     W /= W.x + W.y + W.z;
     float3 q = in.local * m.scale * .25 + vary * float3(7.13, 3.71, 5.37);
     float2 a = q.zy, b = q.xz + float2(.37, .11), c = q.xy + float2(.19, .63);
-    float3 al = colourMap.sample(kMirror, a).rgb * W.x + colourMap.sample(kMirror, b).rgb * W.y + colourMap.sample(kMirror, c).rgb * W.z;
+    // most faces look along one axis, and then one side is all there is to read
+    W = W * step(.02, W);
+    W /= W.x + W.y + W.z;
+    float2 ax = dfdx(a), ay = dfdy(a), bx = dfdx(b), by = dfdy(b), cx = dfdx(c), cy = dfdy(c);
+    float3 al = float3(0.);
+    float4 na = float4(0., 0., .06, 1.), nb = na, nc = na;
+    if (W.x > 0.) {
+        al += colourMap.sample(kQuarry, a, gradient2d(ax, ay)).rgb * W.x;
+        na = relief.sample(kQuarry, a, gradient2d(ax, ay));
+    }
+    if (W.y > 0.) {
+        al += colourMap.sample(kQuarry, b, gradient2d(bx, by)).rgb * W.y;
+        nb = relief.sample(kQuarry, b, gradient2d(bx, by));
+    }
+    if (W.z > 0.) {
+        al += colourMap.sample(kQuarry, c, gradient2d(cx, cy)).rgb * W.z;
+        nc = relief.sample(kQuarry, c, gradient2d(cx, cy));
+    }
     al = mix(float3(.80), al, m.tone);
     al *= al * 1.5;
-    float4 na = relief.sample(kMirror, a), nb = relief.sample(kMirror, b), nc = relief.sample(kMirror, c);
     na.xy *= mirrorSigns(a);
     nb.xy *= mirrorSigns(b);
     nc.xy *= mirrorSigns(c);
     float3 n = normalize(ln + m.bump * (float3(0., na.y, na.x) * W.x + float3(nb.x, 0., nb.y) * W.y + float3(nc.xy, 0.) * W.z));
-    float ao = mix(1., na.w * W.x + nb.w * W.y + nc.w * W.z, m.pits), rough = finishMap.sample(kMirror, b).r;
+    float ao = mix(1., na.w * W.x + nb.w * W.y + nc.w * W.z, m.pits), rough = finishMap.sample(kQuarry, b, gradient2d(bx, by)).r;
     float3 colour = in.tint.rgb * in.paint * al * (.93 + .14 * vary);
     if (m.worn) {  // edges catch the light where they are chipped
         float3 e3 = in.half_ - abs(in.local) + W * 9.;

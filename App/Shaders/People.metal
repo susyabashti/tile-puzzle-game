@@ -160,8 +160,8 @@ static Paint paintBody(BodyOut in, float pixel) {
         float3 iris = mix(float3(.16, .066, .022), float3(.36, .175, .060), vn(float2(a * 9., r * 300.))) * mix(1.2, .45, sstep(.006, .0112, r));
         c = mix(c, iris, sstep(.0116, .0106, r));
         c = mix(c, float3(.004), sstep(.0058, .0050, r));
-        c *= mix(.42, 1., sstep(.0135, .0045, q.y - 1.640));
-        o.rough = .06;
+        c *= mix(.42, 1., sstep(.0135, .0045, q.y - 1.640)) * mix(1., .55, sstep(.003, .010, pixel));  // from afar, lids and lashes shade them
+        o.rough = mix(.06, .35, sstep(.003, .010, pixel));
         if (in.face.z > .5) {  // closed
             c = mix(skin * .92, float3(.012), sstep(.0022, .0008, abs(q.y - 1.6325 - .002 * sq((X - .0375) / .02))));
             o.rough = .5;

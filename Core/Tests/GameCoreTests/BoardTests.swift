@@ -93,7 +93,28 @@ private func stripes() -> [[RuneKind]] {
         }
     }
 
-    @Test func playingOnWhileRunesFall() {
+    @Test func aTurnEndsBeforeTheNextBegins() {
+        let b = Board(level: .preview)
+        settle(b)
+        for _ in 0..<20 {
+            guard let first = b.possibleMove() else { break }
+            b.swap(first.0, first.1)
+            _ = b.takeEvents()
+            while !b.isSettled {  // nothing the player does counts until the board has come to rest
+                if let m = b.possibleMove() {
+                    b.swap(m.0, m.1)
+                    b.drag(m.0, towards: SIMD2(m.1.column - m.0.column, m.1.row - m.0.row), amount: 0.5)
+                    b.endDrag(commit: true)
+                }
+                #expect(!b.takeEvents().contains { if case .swapped = $0 { true } else { false } })
+                b.step(1 / 240)
+            }
+            settle(b)
+            #expect(!b.takeEvents().contains { if case .matched = $0 { true } else { false } }, "the chain had already run out")
+        }
+    }
+
+    @Test func swappingAtAnyMomentIsSafe() {
         let b = Board(level: .preview)
         settle(b)
         for i in 0..<2000 {  // swap whenever anything can be swapped, calm or not

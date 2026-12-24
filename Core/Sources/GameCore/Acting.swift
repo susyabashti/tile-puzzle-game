@@ -28,7 +28,7 @@ enum Acting {
         return Pose.Foot(at: Vec3(side * x, y, z - 0.02), pitch: pitch, yaw: side * 0.10)
     }
 
-    private static func stride(_ speed: Float, _ load: Float) -> Float { clamp(speed * mix(1.02, 0.74, load) * 0.62, 0.12, 0.80) }
+    private static func stride(_ speed: Float, _ load: Float) -> Float { clamp(speed * mix(1.02, 0.80, load) * 0.62, 0.12, 0.92) }
     /// Cycles per second that keep the feet planted.
     static func cycleRate(_ speed: Float, _ load: Float) -> Float { speed / stride(speed, load) * 0.62 }
 
@@ -43,7 +43,7 @@ enum Acting {
         let bob = cos(2 * a - 0.9), sway = cos(a - 0.8)
         p.hip = Vec3(-0.020 * cos(a - 0.75) * (1 + load * 0.6), -0.030 - 0.018 * amp - 0.020 * load + 0.016 * bob * amp, 0)
         p.hipTurn = Vec3(mix(0.05, -0.03, load), -0.13 * amp * c, 0.045 * amp * sway)
-        p.chest = Vec3(mix(0.06, -0.16, load) + 0.02 * bob, 0.24 * amp * c * (1 - load * 0.7), -0.05 * amp * sway)
+        p.chest = Vec3(mix(0.06, -0.13, load) + 0.02 * bob, 0.24 * amp * c * (1 - load * 0.7), -0.05 * amp * sway)
         p.head = Vec3(mix(0.02, -0.10, load) - 0.015 * bob, 0, 0)
         if load < 0.5 {
             // the arms trail the legs a little, and the hand comes up as it swings forward
@@ -73,14 +73,16 @@ enum Acting {
     // MARK: Lifting
 
     /// Where a carried block sits, from the ground between the feet.
-    static let carried = (y: Float(1.075), z: Float(0.335))
+    static let carried = (y: Float(1.0), z: Float(0.352))
+    /// From the middle of the block to the hands: low on its sides and close to the body, where arms can bear a weight.
+    private static let grasp = (y: Float(-0.115), z: Float(-0.127))
 
-    /// Hands under a block held against the belly.
+    /// A block held against the belly, gripped from both sides.
     static func hold(_ p: inout Pose, wide w: Float) {
         for side in [Float(1), -1] {
             let hand = Pose.Hand(
-                at: Vec3(side * (w / 2 + 0.012), carried.y - 0.10, carried.z + 0.02), elbow: Vec3(side, -0.45, -0.30),
-                fingers: Vec3(-side * 0.12, -0.36, 0.92), palm: Vec3(-side * 0.86, 0.50, 0))
+                at: Vec3(side * (w / 2 + 0.012), carried.y + grasp.y, carried.z + grasp.z), elbow: Vec3(side * 0.75, -0.50, -0.75),
+                fingers: Vec3(-side * 0.05, -0.22, 0.96), palm: Vec3(-side * 0.95, 0.15, 0))
             if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
         }
     }
@@ -99,10 +101,10 @@ enum Acting {
         p.head = Vec3(0.30 * down - 0.05, 0, 0)
         let y = mix(by, carried.y, up), z = mix(reach, carried.z, up)
         for side in [Float(1), -1] {
-            let at = Vec3(side * mix(0.30, w / 2 + 0.012, q), mix(0.80, y - 0.10 * up - 0.02, q), mix(0.06, z + 0.02, q))
+            let at = Vec3(side * mix(0.30, w / 2 + 0.012, q), mix(0.80, y + grasp.y * up - 0.02 * (1 - up), q), mix(0.06, z + grasp.z, q))
             let hand = Pose.Hand(
-                at: at, elbow: Vec3(side * mix(0.4, 1, q), -0.5 * q, -0.6),
-                fingers: Vec3(-side * 0.12 * q * up, mix(-0.75, -0.30, up) * q, mix(0.55, 0.84, up) * q), palm: Vec3(-side * 0.86 * q, 0.50 * q * up, 0))
+                at: at, elbow: Vec3(side * mix(0.4, 0.75, q), -0.5 * q, mix(-0.6, -0.75, up)),
+                fingers: Vec3(-side * 0.05 * q * up, mix(-0.75, -0.22, up) * q, mix(0.55, 0.96, up) * q), palm: Vec3(-side * 0.95 * q, 0.15 * q * up, 0))
             if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
         }
         return (p, y, z)

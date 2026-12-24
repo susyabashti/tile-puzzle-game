@@ -51,6 +51,13 @@ public final class Worksite {
     public private(set) var plan: Range<Int> = 0..<0
     public private(set) var claimed = 0
     public private(set) var laid = 0
+    /// How many blocks the crew carries up in this level. When there are fewer than stones, each one brings its share of the
+    /// course with it: the block goes in by hand, and the rest closes up beside it.
+    public private(set) var loads = 0
+    public private(set) var loadsLaid = 0
+    private var loadsClaimed = 0
+    private var shares: [Int: [Int]] = [:]
+    private var closing: [(slot: Int, wait: Float)] = []
     public var hasCapstone: Bool { capstone > 0 }
     /// The last level of a wonder also brings the capstone.
     public var isTopLayer: Bool { layer == Self.layers.count - 1 }
@@ -74,7 +81,7 @@ public final class Worksite {
     }
 
     /// Everything the earlier levels built is standing; this level's courses are empty.
-    public func begin(layer: Int) {
+    public func begin(layer: Int, loads wanted: Int? = nil) {
         self.layer = min(max(layer, 0), Self.layers.count - 1)
         let courses = Self.layers[self.layer]
         for i in slots.indices {
@@ -87,6 +94,11 @@ public final class Worksite {
         plan = first..<last + 1
         claimed = 0
         laid = 0
+        loads = min(max(wanted ?? plan.count, 1), plan.count)
+        loadsClaimed = 0
+        loadsLaid = 0
+        shares = [:]
+        closing = []
         fresh = []
         capstone = 0
         casing = 0
@@ -147,26 +159,51 @@ public final class Worksite {
             let course = plan.first { !slots[$0].isLaid }.map { slots[$0].course } ?? slots[plan.lowerBound].course, n = Self.base - course
             let spots = [n / 3, n - 1 - n / 3, n / 2, 1, n - 2]
             let free = spots.lazy.compactMap { c in self.plan.first { self.slots[$0].course == course && self.slots[$0].isFront && self.slots[$0].column == c && !self.slots[$0].isClaimed } }.first
-            if let i = free {
-                slots[i].isClaimed = true
-                slots[i].keystone = keystone
-                claimed += 1
-                return i
-            }
+            if let i = free { return take(i, keystone) }
         }
-        guard let i = plan.first(where: { !slots[$0].isClaimed }) else { return nil }
+        guard let first = plan.first(where: { !slots[$0].isClaimed }) else { return nil }
+        // the block goes at the end of its share, so that whoever brings it stands clear of the rest
+        var last = first, left = share - 1
+        while left > 0, last + 1 < plan.upperBound, !slots[last + 1].isClaimed, slots[last + 1].course == slots[first].course, slots[last + 1].row == slots[first].row {
+            last += 1
+            left -= 1
+        }
+        return take(last, keystone)
+    }
+    /// How many stones the next block stands for.
+    private var share: Int {
+        let left = plan.count - claimed, blocks = max(loads - loadsClaimed, 1)
+        return max(1, (left + blocks - 1) / blocks)
+    }
+    private func take(_ i: Int, _ keystone: Int?) -> Int {
+        var more = share - 1
+        let isLast = loadsClaimed + 1 >= loads
         slots[i].isClaimed = true
         slots[i].keystone = keystone
-        claimed += 1
+        shares[i] = plan.filter { j in
+            guard more > 0, !slots[j].isClaimed, isLast || slots[j].course == slots[i].course else { return false }
+            more -= 1
+            return true
+        }
+        for j in shares[i]! { slots[j].isClaimed = true }
+        claimed += 1 + shares[i]!.count
+        loadsClaimed += 1
         return i
     }
+    /// A block arrives, and its share of the course closes up beside it.
     func lay(_ i: Int) {
         guard !slots[i].isLaid else { return }
+        settleIn(i)
+        loadsLaid += 1
+        if slots[i].row > 0, slots[i].keystone == nil { fresh.append(i) }
+        if fresh.count > 24 { fresh.removeFirst(fresh.count - 24) }
+        let rest = (shares.removeValue(forKey: i) ?? []).sorted { abs($0 - i) < abs($1 - i) }
+        closing += rest.enumerated().map { (slot: $1, wait: 0.18 + 0.09 * Float($0)) }
+    }
+    private func settleIn(_ i: Int) {
         slots[i].isLaid = true
         slots[i].age = 0
         laid += 1
-        if slots[i].row > 0, slots[i].keystone == nil { fresh.append(i) }
-        if fresh.count > 24 { fresh.removeFirst(fresh.count - 24) }
         // the ramp follows, once a whole course is done
         if let next = plan.first(where: { !slots[$0].isLaid }) {
             rampGoal = max(rampGoal, Float(slots[next].course))
@@ -180,6 +217,9 @@ public final class Worksite {
 
     public func update(_ dt: Float) {
         for i in plan where slots[i].isLaid && slots[i].age < 100 { slots[i].age += dt }
+        for i in closing.indices { closing[i].wait -= dt }
+        for c in closing where c.wait <= 0 { settleIn(c.slot) }
+        closing.removeAll { $0.wait <= 0 }
         if capstone > 0 { capstone = min(1, capstone + dt / 0.9) }
         if rampLevel < rampGoal { rampLevel = min(rampGoal, rampLevel + dt * 0.6); settle() }
         if casingGoal > casing {

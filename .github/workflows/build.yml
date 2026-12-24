@@ -1,0 +1,38 @@
+name: Build and test
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Rules and physics
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test --package-path Core
+
+  shaders:
+    name: Shaders
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile every shader
+        run: |
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          status=0
+          for f in App/Shaders/*.metal; do
+            echo "== $f"
+            xcrun -sdk macosx metal -std=metal3.2 -mmacosx-version-min=15.0 -I App/Shaders -Wall -c "$f" -o "/tmp/$(basename "$f").air" || status=1
+          done
+          exit $status

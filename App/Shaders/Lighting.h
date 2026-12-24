@@ -1,0 +1,130 @@
+// How light meets a surface: sun or moon, sky, rim, reflections, shadow.
+#pragma once
+#include "Common.h"
+#include "ShaderTypes.h"
+
+constexpr sampler kShadow(filter::linear, compare_func::less_equal, address::clamp_to_edge);
+constexpr sampler kNearest(filter::nearest, address::clamp_to_edge);
+constexpr sampler kCube(filter::linear, mip_filter::linear);
+
+struct Finish {
+    float3 albedo;
+    float roughness;
+    float metallic;
+    float coat;
+    float coatRoughness;
+    float environment;   // strength of reflections
+    float occlusion;
+    float glass;         // 1 where the surface is polished stone or glass
+    float3 emission;
+};
+
+struct LightContext {
+    constant FrameUniforms& frame;
+    texturecube_array<float> environment;
+    depth2d<float> shadowMap;
+};
+
+static inline float distributionGGX(float a, float nh) {
+    float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.;
+    return a2 / (M_PI_F * d * d);
+}
+static inline float visibilityGGX(float a, float nl, float nv) {
+    float a2 = a * a;
+    return .5 / max(nl * sqrt(a2 + (1. - a2) * nv * nv) + nv * sqrt(a2 + (1. - a2) * nl * nl), 1e-6);
+}
+static inline float3 schlick(float3 f0, float vh) {
+    float f = exp2((-5.55473 * vh - 6.98316) * vh);
+    return f0 * (1. - f) + f;
+}
+static inline float2 environmentTerm(float nv, float roughness) {
+    float4 r = roughness * float4(-1., -.0275, -.572, .022) + float4(1., .0425, 1.04, -.04);
+    float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    return float2(-1.04, 1.04) * a + r.zw;
+}
+static inline float3 reflected(thread const LightContext& c, float3 d, float roughness) {
+    float lod = roughness * float(c.environment.get_num_mip_levels() - 1);
+    float3 a = c.environment.sample(kCube, d, uint(c.frame.environmentA), level(lod)).rgb;
+    float3 b = c.environment.sample(kCube, d, uint(c.frame.environmentB), level(lod)).rgb;
+    return mix(a, b, c.frame.environmentMix);
+}
+
+// Soft shadow that widens with distance from whatever casts it.
+static inline float sunlight(thread const LightContext& c, float3 world, float3 n, float2 pixel) {
+    float3 p = world + n * .02;
+    float4 s = c.frame.shadow * float4(p, 1.);
+    if (any(s.xy < 0.) || any(s.xy > 1.) || s.z > 1.) return 1.;
+    float z = s.z - .0004, texel = c.frame.shadowTexel;
+    float j = fract(52.9829189 * fract(dot(pixel, float2(.06711056, .00583715)))) * 6.2831853;
+    float2x2 turn = float2x2(cos(j), sin(j), -sin(j), cos(j));
+    float blocker = 0., hits = 0.;
+    for (int i = 0; i < 8; i++) {
+        float2 o = turn * (sqrt((float(i) + .5) / 8.) * float2(cos(float(i) * 2.399963), sin(float(i) * 2.399963)));
+        float d = c.shadowMap.sample(kNearest, s.xy + o * texel * 9.);
+        if (d < z) { blocker += d; hits += 1.; }
+    }
+    if (hits < .5) return 1.;
+    float spread = clamp((z - blocker / hits) * c.frame.shadowSoftness, 1.2, 14.);
+    float lit = 0.;
+    for (int i = 0; i < 16; i++) {
+        float2 o = turn * (sqrt((float(i) + .5) / 16.) * float2(cos(float(i) * 2.399963), sin(float(i) * 2.399963)));
+        lit += c.shadowMap.sample_compare(kShadow, s.xy + o * texel * spread, z);
+    }
+    return lit / 16.;
+}
+
+struct Lobe {
+    float3 diffuse, specular, coat;
+};
+static inline void addLight(thread Lobe& o, float3 l, float3 irradiance, float3 n, float3 v, float nv, float alpha, float3 f0, thread const Finish& f) {
+    float nl = saturate(dot(n, l));
+    if (nl <= 0.) return;
+    float3 h = normalize(l + v);
+    float nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
+    o.diffuse += irradiance * nl / M_PI_F;
+    o.specular += irradiance * nl * schlick(f0, vh) * visibilityGGX(alpha, nl, nv) * distributionGGX(alpha, nh);
+    if (f.coat > 0.) {
+        float ca = max(f.coatRoughness * f.coatRoughness, .0028);
+        o.coat += irradiance * nl * schlick(float3(.04), vh) * visibilityGGX(ca, nl, nv) * distributionGGX(ca, nh);
+    }
+}
+
+static inline float3 shade(thread const LightContext& c, thread const Finish& f, float3 world, float3 n, float3 v, float2 pixel, bool shadowed = true) {
+    float nv = clamp(dot(n, v), 1e-3, 1.);
+    float roughness = clamp(f.roughness, .0525, 1.), alpha = roughness * roughness;
+    float3 diffuseColour = f.albedo * (1. - f.metallic), f0 = mix(float3(.04), f.albedo, f.metallic);
+    float lit = shadowed ? sunlight(c, world, n, pixel) : 1.;
+
+    Lobe direct = {float3(0.), float3(0.), float3(0.)};
+    addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);
+    addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, f);
+
+    float3 around = mix(c.frame.groundColour, c.frame.skyColour, .5 * n.y + .5) / M_PI_F + reflected(c, n, 1.) * f.environment;
+    float2 e = environmentTerm(nv, roughness);
+    float3 single = f0 * e.x + e.y;
+    float missing = 1. - (e.x + e.y);
+    float3 average = f0 + (1. - f0) * .047619, multiple = single * average / (1. - missing * average) * missing;
+    float3 r = normalize(mix(reflect(-v, n), n, alpha));
+    float3 indirectSpecular = reflected(c, r, roughness) * f.environment * single + multiple * reflected(c, n, 1.) * f.environment;
+    float3 indirectDiffuse = around * diffuseColour * (1. - max3(single.x + multiple.x, single.y + multiple.y, single.z + multiple.z));
+
+    float ao = f.occlusion, amb = c.frame.ambient;
+    float3 colour = direct.diffuse * diffuseColour * mix(.45, 1., ao) + direct.specular * ao;
+    colour += indirectDiffuse * ao * amb + indirectSpecular * ao * ao * mix(amb, 1., max(f.metallic, f.glass));
+    colour += f.emission;
+    if (f.coat > 0.) {
+        float2 ce = environmentTerm(nv, max(f.coatRoughness, .0525));
+        float3 coat = direct.coat + reflected(c, reflect(-v, n), f.coatRoughness) * f.environment * (.04 * ce.x + ce.y) * ao;
+        colour = colour * (1. - f.coat * schlick(float3(.04), nv)) + coat * f.coat;
+    }
+    return colour;
+}
+
+// Air between the eye and far things: thicker low down, glowing towards the sun.
+static inline float3 throughAir(constant FrameUniforms& f, float3 colour, float3 world) {
+    float3 d = world - f.camera;
+    float far_ = length(d), k = 1. - exp(-pow(max(0., far_ - 26.) * f.fogDensity, 1.35));
+    float3 dir = d / max(far_, 1e-3);
+    float s = pow(saturate(dot(dir, f.sunDirection)), 6.);
+    return mix(colour, mix(f.fogColour, f.fogSunColour, s), k);
+}

@@ -298,8 +298,24 @@ final class Renderer {
         for (i, l) in scene.lights.prefix(4).enumerated() { lights[i] = SIMD4(l.x, l.y, l.z, l.w * h.fire) }
         u.fires = (lights[0], lights[1], lights[2], lights[3])
         u.fireColour = [1, 0.46, 0.13]
+        setFlares(scene.flares, h, &u)
         u.skinLight = h.skin
         return u
+    }
+
+    private func setFlares(_ flares: [Flare], _ h: Hour, _ u: inout FrameUniforms) {
+        var places = [SIMD4<Float>](repeating: .zero, count: Flare.most), bars = places, colours = places
+        let strength: Float = mix(1, 0.62, h.night)  // the eye is wide open at night
+        for (i, f) in flares.prefix(Flare.most).enumerated() {
+            let bar = f.bar, long = simd_length_squared(bar)
+            places[i] = SIMD4(f.place, f.reach)
+            bars[i] = SIMD4(bar, long > 1e-4 ? 1 / long : 0)
+            colours[i] = SIMD4(f.colour * (f.power * strength), 0)
+        }
+        u.flareCount = SIMD4(Float(min(flares.count, Flare.most)), 0, 0, 0)
+        u.flarePlaces = (places[0], places[1], places[2], places[3], places[4], places[5], places[6], places[7])
+        u.flareBars = (bars[0], bars[1], bars[2], bars[3], bars[4], bars[5], bars[6], bars[7])
+        u.flareColours = (colours[0], colours[1], colours[2], colours[3], colours[4], colours[5], colours[6], colours[7])
     }
 
     private func skyUniforms(_ h: Hour, time: Float, sun: SIMD3<Float>, moon: SIMD3<Float>) -> SkyUniforms {
@@ -626,7 +642,7 @@ final class Renderer {
     private func strip(_ scene: inout Scene) {
         if leftOut.contains(.people) { scene.people = [] }
         if leftOut.contains(.runes) { scene.runes = scene.runes.map { _ in [] } }
-        if leftOut.contains(.fires) { for i in scene.bowls.indices { scene.bowls[i].burning = 0 }; scene.lights = [] }
+        if leftOut.contains(.fires) { for i in scene.bowls.indices { scene.bowls[i].burning = 0 }; scene.lights = []; scene.flares = [] }
         if leftOut.contains(.small) {
             scene.chips = []
             scene.particles = []

@@ -5,6 +5,8 @@ public enum BoardEvent {
     case swapped
     case refused
     case matched(combo: Int)
+    /// A match that fell into place by itself: the second or a later one of a chain.
+    case chained(combo: Int, at: SIMD2<Float>)
     case popped(kind: RuneKind, at: SIMD2<Float>, combo: Int)
     case tileBroken(column: Int, row: Int, finished: Bool, last: Bool)
     case bareMatch(at: SIMD2<Float>)
@@ -448,6 +450,7 @@ public final class Board {
             events.append(.matched(combo: combo))
             var hit = Set<Int>()
             let centre = spot.map { SIMD2($0.x, $0.y) } ?? cells.reduce(SIMD2<Float>.zero) { $0 + SIMD2($1.x, $1.y) } / Float(cells.count)
+            if combo > 1 { events.append(.chained(combo: combo, at: centre)) }
             for q in cells { collect(q, &hit, from: centre, combo: combo) }
             if let spot {
                 let kind: RuneKind = longest.count >= 5 ? .star : spot.kind

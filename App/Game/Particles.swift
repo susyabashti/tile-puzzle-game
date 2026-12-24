@@ -1,7 +1,8 @@
 import simd
 
 struct Particle {
-    enum Kind: Float { case glow = 0, dust, spark, flame, beam, ring, glint }
+    /// Each has its shape in Particles.metal, in the same order. From `lotus` to `star` they are the signs that runes leave behind.
+    enum Kind: Float { case glow = 0, dust, spark, flame, ring, glint, petal, lotus, sun, wings, moon, eye, ankh, star, ray, arc, cell }
 
     var kind = Kind.glow
     var at: SIMD3<Float>
@@ -64,7 +65,7 @@ struct Particles {
             let fade = p.steady ? 1 : min(1, p.age / p.fadeIn) * powf(1 - u, p.kind == .spark ? 0.8 : 1.3)
             let angle = p.alongPath ? atan2(p.velocity.y, p.velocity.x) : p.angle
             return ParticleData(
-                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue, angle, p.aspect, p.seed))
+                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed))
         }
     }
 }

@@ -51,9 +51,9 @@ struct Carver {
     float3 rock(float2 p, thread float& rough) {  // the quarry this temple was cut from
         float n = fbm(p * 3.1 + seed), f = fbm(p * 17. + seed), b = fbm(float2(p.x * 1.3, p.y * 9.) + n * 1.5 + seed);
         float3 c;
-        c = mix(float3(.35, .260, .185), float3(.64, .530, .410), n);
-        c = mix(c, float3(.76, .67, .55), sstep(.5, .8, b) * .5);
-        c = mix(c, float3(.44, .21, .085), sstep(.56, .76, fbm(p * 1.6 + 3. + seed)) * .20);
+        c = mix(float3(.34, .285, .225), float3(.62, .550, .465), n);
+        c = mix(c, float3(.74, .69, .61), sstep(.5, .8, b) * .5);
+        c = mix(c, float3(.44, .21, .085), sstep(.56, .76, fbm(p * 1.6 + 3. + seed)) * .12);
         c *= .76 + .36 * f;
         rough = .80 + .14 * f;
         return c;
@@ -341,7 +341,7 @@ struct Carver {
         s.sss = 0.;
         if (!m) return s;
         float r;
-        s.alb = rock(p * .55, r) * float3(1.40, 1.27, 1.06) * (.84 + .26 * bid);
+        s.alb = rock(p * .55, r) * float3(1.27, 1.23, 1.16) * (.84 + .26 * bid);
         s.alb *= mix(1., .74, pit * .7) * mix(1., .30, jo) * mix(1., 1.22, sstep(.05, .0, min(o, e)) + chip * .5);
         s.rough = r;
         float f6 = fbm(p * 6. + 2.), f2 = fbm(p * 2.3 + 7.);

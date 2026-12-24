@@ -57,9 +57,7 @@ final class SiteDrawing {
         bed = Solid.block(worn: 0.01).mesh(device)
         // the casing is a shell a little larger than the steps
         casingShape = Solid.pyramid(half: 7 * Worksite.stone + 0.144, height: Worksite.apex + 0.2).mesh(device)
-        var cap = Painted()
-        cap.add(.pyramid(half: Worksite.stone + 0.035, height: Worksite.apex - Float(Worksite.courses) * Worksite.courseHeight + 0.02), Props.gold, rough: 0.16, metal: 1)
-        capstone = cap.mesh(device)
+        capstone = Props.capstone(half: Worksite.stone + 0.035, height: Worksite.apex - Float(Worksite.courses) * Worksite.courseHeight + 0.02).mesh(device)
         sleeper = Props.sleeper().mesh(device)
         crane = Props.crane().mesh(device)
         line = Props.surveyLine(Worksite.half(0) + 0.30).mesh(device)

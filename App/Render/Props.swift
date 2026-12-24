@@ -7,6 +7,40 @@ enum Props {
     static let wood = SIMD3<Float>(0.30, 0.17, 0.085), rope = SIMD3<Float>(0.78, 0.60, 0.36), bronze = SIMD3<Float>(0.72, 0.40, 0.15)
     static let gold = SIMD3<Float>(1, 0.72, 0.28)
 
+    /// The golden top, covered with sheets of gold. None of them lies quite flat, so each catches another part of the sky.
+    static func capstone(half b: Float, height h: Float) -> Painted {
+        var p = Painted()
+        p.add(.pyramid(half: b * 0.99, height: h * 0.99), gold * SIMD3(0.45, 0.34, 0.22), rough: 0.45, metal: 1)
+        let rows: [(from: Float, to: Float, sheets: Int)] = [(0, 0.20, 4), (0.20, 0.40, 3), (0.40, 0.60, 2), (0.60, 0.80, 1), (0.80, 1, 1)]
+        let seam: Float = 0.005
+        var number: Float = 0
+        func chance() -> Float {
+            number += 1
+            let v = sin(number * 12.9898) * 43758.547
+            return v - v.rounded(.down)
+        }
+        for side in 0..<4 {
+            let turn = simd_quatf(angle: Float(side) * .pi / 2, axis: [0, 1, 0])
+            for row in rows {
+                let low = row.from * h + seam, high = row.to < 1 ? row.to * h - seam : h
+                for i in 0..<row.sheets {
+                    let left = Float(i) / Float(row.sheets) * 2 - 1, right = Float(i + 1) / Float(row.sheets) * 2 - 1
+                    let tilt = SIMD3<Float>((chance() - 0.5) * 0.16, b / h + (chance() - 0.5) * 0.16, 1), n = turn.act(simd_normalize(tilt))
+                    let corners: [(t: Float, y: Float, inward: Float)] = [(left, low, seam), (right, low, -seam), (right, high, -seam), (left, high, seam)]
+                    var s = Solid()
+                    for (t, y, inward) in corners {
+                        let wide = b * (1 - y / h), x = t * wide + (wide > seam ? inward : 0)
+                        s.positions.append(turn.act(SIMD3(x, y, wide)))
+                        s.normals.append(n)
+                    }
+                    s.indices = [0, 1, 2, 0, 2, 3]
+                    p.add(s, gold * mix(0.90, 1.04, chance()), rough: 0.14 + 0.12 * chance(), metal: 1)
+                }
+            }
+        }
+        return p
+    }
+
     // MARK: Tools
 
     static func staff() -> Painted {

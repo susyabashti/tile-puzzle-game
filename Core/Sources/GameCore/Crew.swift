@@ -216,6 +216,8 @@ public final class Crew {
     public var waiting: Int { stones.bodies.reduce(0) { $0 + ($1.role != .shard && !$1.isHeld ? 1 : 0) } }
     /// Where everybody is.
     public var places: [Vec3] { workers.map(\.at) }
+    /// Whether nobody is up on the ramp or on the wonder any more.
+    public var isDown: Bool { workers.allSatisfy { $0.isTreading || $0.at.y < ground + 0.1 } }
     public var isBusy: Bool { site.isBusy || waiting > 0 || workers.contains { $0.load != nil } }
 
     /// When the last stone is up the crew gathers in front of the wonder; in the morning it goes back to the board.
@@ -235,7 +237,7 @@ public final class Crew {
                 w.task = .rest
                 w.turn = stance(w, .work)
             } else if w.task == .rest {
-                go(w, .home, [w.home])
+                go(w, .home, on ? wayHome(w) : [w.home])
             }
         }
     }
@@ -363,8 +365,12 @@ public final class Crew {
     /// Home along the front, each on a line of their own, so that nobody has to push past those who are there already.
     private func wayHome(_ w: Worker) -> [Vec3] {
         let a = w.at, b = w.home, d = b.x - a.x
-        // whoever comes down when all is done is with the others already, and does not go round by the board
-        guard abs(d) > 1.8, !(isGathered && a.z < corner.z - 1) else { return [b] }
+        if isGathered {
+            // round the corner of the temple, unless they are past it already
+            let isPast = a.z < corner.z - 1 || a.x > corner.x - 0.4
+            return isPast ? [b] : [Vec3(corner.x + (w.own - 0.5) * 1.2, ground, corner.z + 0.2 + w.own * 0.9), b]
+        }
+        guard abs(d) > 1.8 else { return [b] }
         let z = min(max(lane, 3.7) + w.own * 1.2, 5.0), way: Float = d > 0 ? 1 : -1
         return [Vec3(a.x + way * min(1.4, abs(d) * 0.4), ground, z), Vec3(b.x - way * 0.35, ground, z), b]
     }
@@ -533,7 +539,7 @@ public final class Crew {
                     w.pause = dice.range(0.15, 0.5)
                 }
             }
-            if w.task == .home, walk(w, isGathered ? 2.5 : 1.45, dt) { w.task = .rest; w.speed = 0 }
+            if w.task == .home, walk(w, isGathered ? 3.3 : 1.45, dt) { w.task = .rest; w.speed = 0 }
 
         case .fetch:
             guard let b = w.load else { w.task = .rest; return }
@@ -611,7 +617,7 @@ public final class Crew {
         case .back:
             let onRamp = w.at.y > ground + 0.05
             if isGathered, !onRamp { return go(w, .home, wayHome(w)) }
-            if walk(w, (onRamp ? 1.9 : 2.2) * hurry, dt) {
+            if walk(w, isGathered ? 3 : (onRamp ? 1.9 : 2.2) * hurry, dt) {
                 if !findStone(w) { go(w, .home, wayHome(w)) }
             }
         case .toStone, .dress: break
@@ -684,16 +690,16 @@ public final class Crew {
             }
         case .dress:
             w.clock += dt
-            guard w.clock > w.dressing else { return }
+            guard w.clock > w.dressing || isGathered else { return }
             let before = w.slot.map { site.masonWay($0)[0] }
             if next(), let s = w.slot, let before {
                 go(w, .toStone, [before] + site.masonWay(s))
-            } else if w.clock > w.dressing + 2.5, let before {
+            } else if w.clock > w.dressing + 2.5 || isGathered, let before {
                 w.slot = nil
                 go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] : []) + [w.home])
             }
         case .home:
-            if walk(w, 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
+            if walk(w, isGathered ? 3 : 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
         default: w.task = .rest
         }
     }

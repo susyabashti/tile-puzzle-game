@@ -153,15 +153,18 @@ import Testing
         print("crew: the capstone was up after \(clock) s")
         #expect(site.hasCapstone && !crew.isBusy)
 
-        // the last ones come straight down to the others, and nobody goes round by the board to get there
-        run(stones, crew, 0.5)
+        // the last ones come down before the ramp goes, and everybody gathers in front of the wonder
         crew.celebrate(true)
+        var down: Float = 0, highest: Float = 0
+        while !crew.isDown, down < 12 {
+            run(stones, crew, 0.1, .cheer)
+            down += 0.1
+        }
         site.finish()
-        var front: Float = -100
-        run(stones, crew, 12, .cheer) { front = max(front, crew.places.map(\.z).max() ?? 0) }
+        run(stones, crew, max(0, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
         let last = crew.places.map(\.z).max() ?? 0
-        print("crew: gathering, nobody was nearer than \(front), and all stand behind \(last)")
-        #expect(last < -5)
+        print("crew: all down after \(down) s, and after 11 s all stand behind \(last)")
+        #expect(down < 7 && highest < 0.1 && last < -5)
     }
 
     /// Somebody faints, two bearers come with a stretcher, and everybody else stays clear of them.

@@ -242,13 +242,14 @@ final class Game {
             }
             crew.rush = 1
             crew.celebrate(true)
-            if site.isTopLayer { site.finish() }
             sound?.play(.win)
             stage = .celebration(since: time)
         case .celebration(let since):
             goal = 1
             pace = dt * 0.06
-            if runsItself, time - since > (site.isTopLayer ? 15 : 9) { darken(dt, then: (number + 1) % Journey.count) }
+            // the ramp only goes once nobody is on it
+            if site.isTopLayer, crew.isDown || time - since > 7 { site.finish() }
+            if runsItself, time - since > (site.isTopLayer ? 17 : 9) { darken(dt, then: (number + 1) % Journey.count) }
         }
         hour += min(max(goal - hour, -dt), pace)
         if !isDarkening { curtain = max(0, curtain - dt / 1.2) }
@@ -820,7 +821,7 @@ final class Game {
             return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k - low, 0), near: max(8, far - 19), aspect: aspect)
         case .finished:
             // from the left, so that the moon stands beside it at night
-            let a = -0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            let a = -0.13 + (sway.x * 0.012 + 0.010 * sin(time * 0.12)) * calm, c = site.centre
             guard case .pyramid = model else {
                 // its tip right under the name, its foot high enough to leave room for the buttons
                 let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
@@ -852,7 +853,7 @@ final class Game {
         s.hour = heldHour ?? hour
         if view == .finished, hasMountains {
             // it climbs out from behind the mountains, to the right of the name
-            let low = s.steadyCamera.ray(heavens(s.hour).moon), high = aim(life: 0).ray([0.84, 0.72])
+            let low = s.steadyCamera.ray(heavens(s.hour).moon), high = aim(life: 0).ray([0.862, 0.72])
             s.moon = simd_normalize(mix(low, high, k))
         }
         s.time = time

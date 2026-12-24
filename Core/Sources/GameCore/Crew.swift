@@ -305,6 +305,7 @@ public final class Crew {
             events.append(.laid(a.body, slot: nil, at: a.at))
             stones.remove(a.body)
         }
+        if mood == .strike, rescue == nil { rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge) }
         let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
         for _ in 0..<n {
             time += part
@@ -325,7 +326,6 @@ public final class Crew {
             w.isMoving = w.speed > (w.isMoving ? 0.06 : 0.12)
         }
         if mood == .strike {
-            if rescue == nil { rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge) }
             if let at = rescue?.update(dt) { events.append(.fainted(at)) }
             for b in stones.bodies where b.role != .shard && !b.isHeld {
                 guard let speed = rescue?.pushes(b.position) else { continue }
@@ -468,9 +468,12 @@ public final class Crew {
         if mood == .strike {
             if w === rescue?.patient { halt(w) } else { comeToRest(w, dt) }
             if w.isTreading { (w.speed, w.isMoving) = (0, false) }
-            if w.task == .haul { w.setDown = min(1, w.setDown + dt / 0.6) }
-            guard let rescue, w !== rescue.patient, w.mason == nil, w.at.y < ground + 0.02 else { return }
-            let away = rescue.clears(w.at, w.stepsAside ? 0.98 : 0.80) ?? elbowRoom(w)
+            let isFree = w !== rescue?.patient && w.mason == nil && w.at.y < ground + 0.02
+            // a block is not put down where the stretcher has to go
+            let first = isFree && w.task == .haul && w.setDown == 0 ? rescue?.keepsFree(w.at) : nil
+            if w.task == .haul, first == nil { w.setDown = min(1, w.setDown + dt / 0.6) }
+            guard let rescue, isFree else { return }
+            let away = first ?? rescue.clears(w.at, w.stepsAside ? 0.98 : 0.80) ?? elbowRoom(w)
             w.stepsAside = away != nil
             if let away {
                 w.at += away * (1.1 * dt)
@@ -689,7 +692,7 @@ public final class Crew {
             (p, doing, fade) = (a.pose, "strike", 0.35)
             w.beat = a.beat
         } else if w.isMoving {
-            let load: Float = w.task == .haul && mood != .strike ? 1 : 0, speed = w.speed / w.scale
+            let load: Float = w.task == .haul && w.setDown == 0 ? 1 : 0, speed = w.speed / w.scale
             p = stride(w, speed, load, dt)
             if abs(w.slope) > 0.02 { Acting.climb(&p, w.slope) }
             if load > 0 { Acting.hold(&p, wide: width(w)) }

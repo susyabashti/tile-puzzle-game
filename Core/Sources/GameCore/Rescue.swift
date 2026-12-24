@@ -193,6 +193,12 @@ final class Rescue {
         return (isBehind ? -1 : 1) * (0.5 + 2.2 * (1 - abs(off) / wide))
     }
 
+    /// Where somebody with a block should go before putting it down, or nothing when it is in nobody's way here.
+    func keepsFree(_ p: Vec3) -> Vec3? {
+        let off = p.z - spot.z
+        guard stage.rawValue < Stage.leaving.rawValue, p.x > spot.x - Self.arm - 0.7, abs(off) < 0.85 else { return nil }
+        return Vec3(0, 0, off < 0 ? -1 : 1)
+    }
     /// Where somebody at `p` should go to be out of the way, or nothing.
     func clears(_ p: Vec3, _ need: Float) -> Vec3? {
         let lying = Vec3(clamp(p.x, spot.x - 0.9, spot.x + 0.9), 0, feet.z - 0.15)

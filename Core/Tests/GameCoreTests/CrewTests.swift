@@ -47,6 +47,7 @@ import Testing
             clock += 5
             story += " \(Int(clock))s:\(site.laid)/\(crew.waiting)"
         }
+        handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count  // the very last one
         print("crew: laid and still loose" + story)
         for b in stones.bodies where !b.isHeld && b.role != .shard { print("crew: left over \(b.role) at \(b.position) asleep \(b.isAsleep)") }
         for w in crew.workers where w.load != nil {
@@ -90,6 +91,42 @@ import Testing
         #expect(worst > -0.01)
         #expect(highest <= top)
         #expect(site.laid > 5)
+    }
+
+    /// People keep a distance: on the ramp, at the pile and on the way home.
+    @Test func nobodyWalksThroughAnybody() {
+        for layer in [0, 2, 4] {
+            let (stones, site, crew) = makeSite(layer)
+            site.begin(layer: layer, loads: 40)
+            crew.fit(halfWidth: 10)
+            var touching = 0, seen = 0, worst = "", longest = 0
+            var runs: [Int: Int] = [:]
+            func look() {
+                for i in 0..<crew.count {
+                    for j in i + 1..<crew.count where crew.workers[i].mason == nil && crew.workers[j].mason == nil {
+                        let a = crew.workers[i], b = crew.workers[j], d = a.at - b.at, key = i * 100 + j
+                        seen += 1
+                        guard length(Vec3(d.x, 0, d.z)) < 0.27, abs(d.y) < 0.6 else { runs[key] = 0; continue }
+                        touching += 1
+                        runs[key, default: 0] += 1
+                        if runs[key]! > longest {
+                            longest = runs[key]!
+                            worst = "\(a.index) \(a.task) and \(b.index) \(b.task) at \(a.at)"
+                        }
+                    }
+                }
+            }
+            for i in 0..<40 {
+                stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8))
+                run(stones, crew, 1.5, each: look)
+            }
+            run(stones, crew, 70, each: look)
+            // looked at ten times a second
+            print("crew: layer \(layer), \(Float(touching) / 10) seconds of touching, the longest \(Float(longest) / 10): \(worst)")
+            #expect(longest < 15)
+            let home = crew.workers.filter { $0.mason == nil && $0.task == .rest }.count
+            #expect(home >= 14)
+        }
     }
 
     @Test func aStrikePutsTheBlocksDownAndWorkGoesOnAfter() {

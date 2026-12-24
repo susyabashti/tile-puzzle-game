@@ -1,0 +1,166 @@
+/// The seven wonders, in the order they are built.
+public enum Wonder: Int, CaseIterable, Codable, Sendable {
+    case giza, babylon, ephesus, olympia, halicarnassus, rhodes, alexandria
+
+    public static let levels = 7
+
+    public var place: String {
+        ["Giza", "Babylon", "Ephesus", "Olympia", "Halicarnassus", "Rhodes", "Alexandria"][rawValue]
+    }
+    public var name: String {
+        [
+            "The Great Pyramid of Giza", "The Hanging Gardens of Babylon", "The Temple of Artemis at Ephesus", "The Statue of Zeus at Olympia",
+            "The Mausoleum at Halicarnassus", "The Colossus of Rhodes", "The Lighthouse of Alexandria",
+        ][rawValue]
+    }
+    /// For big letters.
+    public var title: String {
+        ["The Great Pyramid", "The Hanging Gardens", "The Temple of Artemis", "The Statue of Zeus", "The Mausoleum", "The Colossus", "The Lighthouse"][rawValue]
+    }
+    /// What each level adds to it.
+    public var stages: [Stage] {
+        let s: [String] = [
+            ["The foundation", "The first courses+", "The queen\u{2019}s chamber", "The grand gallery", "The king\u{2019}s chamber", "The upper courses+", "The golden capstone"],
+            ["The vaults+", "The first terrace", "The great stairs+", "The second terrace", "The water screws+", "The upper gardens+", "The crown of palms"],
+            ["The marble steps+", "The first columns+", "The inner court", "The carved drums+", "The long beams+", "The pediment", "The goddess Artemis"],
+            ["The temple floor", "The cedar throne", "The golden robe", "The ivory arms+", "The sceptre", "The face of Zeus", "The olive crown"],
+            ["The podium", "The stone lions+", "The colonnade", "The battle frieze", "The stepped roof", "The great statues+", "The marble chariot"],
+            ["The marble base", "The iron frame", "The bronze legs+", "The bronze body", "The mighty arms+", "The face of Helios", "The crown of rays"],
+            ["The harbour rock", "The square tower", "The long ramp", "The octagon", "The round tower", "The mirror", "The great fire"],
+        ][rawValue]
+        return s.map { $0.hasSuffix("+") ? Stage(name: String($0.dropLast()), isPlural: true) : Stage(name: $0, isPlural: false) }
+    }
+    public struct Stage: Sendable {
+        public let name: String
+        let isPlural: Bool
+        public var whenBuilt: String { name + (isPlural ? " are built" : " is built") }
+    }
+    public var next: Wonder? { Wonder(rawValue: rawValue + 1) }
+}
+
+/// Forty-nine levels, and how hard each of them is.
+public enum Journey {
+    public static let count = Wonder.allCases.count * Wonder.levels
+
+    public static func wonder(of level: Int) -> Wonder { Wonder(rawValue: min(max(level / Wonder.levels, 0), 6))! }
+
+    /// `lap` 0 is the first journey. Whoever has built everything sets out again, to harder boards and less patient workers.
+    public static func level(_ index: Int, lap: Int = 0) -> Level {
+        let i = min(max(index, 0), count - 1), plan = plans[i], way = Float(i) / Float(count - 1)
+        var level = Level(
+            rows: plan.rows.split(separator: " ").map(String.init), keystones: plan.keystones.map { (column: $0.0, row: $0.1) },
+            patience: 150 - 50 * way, seed: UInt64(i + 1) &* 7_919)
+        guard lap > 0 else { return level }
+        var dice = Dice(seed: UInt64(i + 1) &* 104_729)
+        let more: Float = min(0.25 + 0.15 * Float(lap), 0.7)
+        for r in 0..<Board.size { for c in 0..<Board.size where level.tiles[r][c] == 1 && dice.unit() < more { level.tiles[r][c] = 2 } }
+        let free = (0..<Board.size).filter { c in !plan.keystones.contains { $0.0 == c } }
+        level.keystones.append((column: free[dice.below(free.count)], row: 7))
+        level.patience *= 0.72
+        level.grace *= 0.72
+        return level
+    }
+
+    /// Stone under each cell, rows from the top down: `#` is one layer, `@` two, `.` none. Keystones are (column, row from the bottom).
+    private static let plans: [(rows: String, keystones: [(Int, Int)])] = [
+        // Giza: steps and pyramids
+        ("........ ........ ........ ........ ........ ..####.. .######. .######.", [(3, 5)]),
+        ("........ ........ ........ ...##... ..####.. .######. .######. ########", [(2, 6)]),
+        ("........ ........ ...##... ..####.. ..####.. .######. ######## ########", [(2, 6), (5, 7)]),
+        ("........ ##....## ##....## ##.##.## ##.##.## ##.##.## ######## ########", [(3, 6), (4, 7)]),
+        ("...##... ..####.. ..#..#.. .##..##. .##..##. ##.##.## ######## ########", [(2, 6), (5, 6)]),
+        ("........ .######. ######## ##....## ##.##.## ##.##.## ######## .######.", [(1, 6), (6, 7)]),
+        ("...##... ..####.. ..####.. .######. .######. ######## ######## ########", [(3, 6), (4, 7), (1, 7)]),
+        // Babylon: terraces and hanging vines
+        ("........ ######## #..##..# #..##..# ...##... ..####.. .######. ########", [(3, 6), (6, 7)]),
+        ("#.#.#.#. #.#.#.#. ######## .#.#.#.# .#.#.#.# ######## ######## ........", [(2, 6), (5, 7)]),
+        ("######.. ######.. ..####.. ..###### ....#### ....#### ######## ########", [(1, 6), (6, 7)]),
+        ("##....## ###..### .######. ..####.. ..####.. .######. ######## ##.##.##", [(3, 6), (4, 7)]),
+        ("######## #......# #.####.# #.#..#.# #.#..#.# #.####.# #......# ########", [(2, 6), (5, 6), (3, 7)]),
+        ("..####.. .######. ###..### ##....## ##....## ###..### ######## ..####..", [(1, 6), (6, 6), (4, 7)]),
+        ("#..##..# ######## ######## ..####.. ..####.. ######## ######## #..##..#", [(1, 7), (3, 6), (6, 7)]),
+        // Ephesus: columns and pediments
+        ("...##... .######. ######## #.#..#.# #.#..#.# #.#..#.# ######## ########", [(3, 6), (4, 7)]),
+        ("######## ######## ##.##.## ##.##.## ##.##.## ##.##.## ######## ........", [(2, 6), (5, 7)]),
+        ("..#..#.. .######. .######. ######## ######## .######. .######. ..#..#..", [(1, 6), (6, 7)]),
+        ("##....## ######## ##.##.## ##.##.## ######## ##....## ######## ##....##", [(3, 7), (4, 6), (0, 7)]),
+        ("...##... ..####.. .######. ###..### ###..### .######. ######## ########", [(2, 7), (5, 7), (3, 6)]),
+        ("######## #.####.# #.####.# ##.##.## ##.##.## #.####.# #.####.# ########", [(1, 7), (6, 7), (4, 6)]),
+        ("..####.. ######## ######## ##.##.## ##.##.## ######## ######## ########", [(0, 6), (7, 6), (3, 7)]),
+        // Olympia: the throne, and the first doubled stones
+        ("...##... ..####.. ..####.. .##@@##. .##@@##. ######## ######## ########", [(2, 7), (5, 7)]),
+        ("#......# ##....## ###..### ##@@@@## ##@@@@## ###..### ######## ########", [(3, 7), (4, 6)]),
+        (".##..##. ######## ##@##@## .######. ..#@@#.. .######. ######## ########", [(1, 7), (6, 7), (3, 6)]),
+        ("######## #@@@@@@# #@....@# #@.##.@# #@.##.@# #@....@# #@@@@@@# ########", [(3, 7), (4, 7)]),
+        ("..####.. .#@##@#. ######## ##@@@@## ######## .######. ..@@@@.. ..@@@@..", [(2, 6), (5, 6), (0, 6)]),
+        ("@@....@@ @@@..@@@ .@@##@@. ..####.. ..####.. .@@##@@. @@@..@@@ @@....@@", [(1, 7), (6, 7), (3, 6)]),
+        ("..@@@@.. .######. ##@@@@## ##@@@@## ######## ######## ######## @@@@@@@@", [(2, 7), (5, 7), (0, 6)]),
+        // Halicarnassus: tiers of a tomb
+        ("...@@... ..@##@.. .@####@. @######@ #.#..#.# #.#..#.# ######## @@@@@@@@", [(3, 7), (4, 6)]),
+        ("@@@@@@@@ @......@ ######## #.#..#.# #.#..#.# ######## @......@ @@@@@@@@", [(2, 7), (5, 7), (3, 6)]),
+        ("@.@..@.@ ######## .#@@@@#. .#@..@#. .#@..@#. .#@@@@#. ######## @.@..@.@", [(1, 6), (6, 6), (4, 7)]),
+        ("..####.. .#@@@@#. #@@..@@# #@....@# #@....@# #@@..@@# .#@@@@#. ..####..", [(3, 7), (4, 7), (1, 6)]),
+        ("@@@@.... @##@.... @##@@@@. @@@@##@. .@##@@@@ .@@@@##@ ....@##@ ....@@@@", [(1, 7), (2, 6), (6, 4)]),
+        ("#@#@#@#@ @#@#@#@# #@#..@#@ @#....@# #@....#@ @#@..#@# #@#@#@#@ @#@#@#@#", [(1, 7), (3, 7), (6, 6)]),
+        ("...@@... ..@@@@.. .@@##@@. @@####@@ @@####@@ ######## @@@@@@@@ @@@@@@@@", [(2, 7), (4, 7), (6, 6)]),
+        // Rhodes: the harbour and the giant
+        ("...@@... ...@@... .######. #.@@@@.# ..@@@@.. ..@..@.. .@@..@@. @@@..@@@", [(3, 7), (4, 6), (2, 6)]),
+        ("@@....@@ @##..##@ .@####@. ######## ######## .@####@. @##..##@ @@....@@", [(1, 7), (6, 7), (3, 6)]),
+        ("#..@@..# ##@@@@## .@@..@@. @@.##.@@ @@.##.@@ .@@..@@. ##@@@@## #..@@..#", [(2, 7), (5, 7), (3, 6)]),
+        ("@@@@@@@@ #......# #.@@@@.# #.@##@.# #.@##@.# #.@@@@.# #......# @@@@@@@@", [(1, 7), (3, 7), (6, 7)]),
+        (".@@..@@. @@@@@@@@ @@####@@ .@####@. ..@##@.. ..@##@.. ...@@... ...@@...", [(1, 6), (3, 7), (6, 6)]),
+        ("@#@##@#@ @#@##@#@ @#@##@#@ @@@##@@@ ..@@@@.. @@@@@@@@ ##....## @@@@@@@@", [(0, 7), (3, 6), (7, 7), (4, 7)]),
+        ("..@@@@.. ..@@@@.. @@@##@@@ @@####@@ .@@##@@. .@@..@@. @@@..@@@ @@@@@@@@", [(1, 7), (3, 7), (5, 6), (6, 7)]),
+        // Alexandria: the tower of light
+        ("...@@... ..@@@@.. ...##... ...##... ..@##@.. ..####.. .@@##@@. @@@@@@@@", [(3, 7), (4, 6), (2, 7)]),
+        ("@..@@..@ .@.@@.@. ..@@@@.. @@@##@@@ @@@##@@@ ..@@@@.. .@.@@.@. @..@@..@", [(1, 7), (3, 7), (6, 7)]),
+        ("@@@@@@@@ @@....@@ @.@@@@.@ @.@##@.@ @.@##@.@ @.@@@@.@ @@....@@ @@@@@@@@", [(2, 7), (5, 7), (4, 6)]),
+        ("##@@@@## #@@..@@# @@.##.@@ @.#@@#.@ @.#@@#.@ @@.##.@@ #@@..@@# ##@@@@##", [(1, 7), (4, 7), (6, 6), (3, 6)]),
+        ("...@@... ..@@@@.. ..@##@.. .@@##@@. .@####@. @@####@@ @@@##@@@ @@@@@@@@", [(0, 6), (2, 7), (5, 7), (7, 6)]),
+        ("@@@##@@@ @##@@##@ @#@@@@#@ #@@..@@# #@@..@@# @#@@@@#@ @##@@##@ @@@##@@@", [(1, 7), (3, 7), (4, 6), (6, 7)]),
+        ("@@@@@@@@ @@@@@@@@ @@@##@@@ @@####@@ @@####@@ @@@##@@@ @@@@@@@@ @@@@@@@@", [(1, 7), (3, 7), (4, 7), (6, 7)]),
+    ]
+}
+
+/// How far the player has come. Kept between games.
+public struct Progress: Codable, Equatable, Sendable {
+    /// 0 on the first journey; one more for each time all seven wonders have been built.
+    public private(set) var lap = 0
+    /// How many levels of this journey are built.
+    public private(set) var built = 0
+    private var best: [Int: Int] = [:]
+    /// Whether the end of the journey has been celebrated.
+    public var isCelebrated = false
+
+    public init() {}
+
+    public var isFresh: Bool { lap == 0 && built == 0 }
+    public var isComplete: Bool { built >= Journey.count }
+    /// The level to play next.
+    public var next: Int { min(built, Journey.count - 1) }
+    public var wonder: Wonder { Journey.wonder(of: next) }
+
+    public func isOpen(_ level: Int) -> Bool { level >= 0 && level < Journey.count && level <= built }
+    public func isBuilt(_ level: Int) -> Bool { level < built }
+    public func isBuilt(_ wonder: Wonder) -> Bool { built >= (wonder.rawValue + 1) * Wonder.levels }
+    /// How many of its seven levels stand.
+    public func stagesBuilt(of wonder: Wonder) -> Int { min(max(built - wonder.rawValue * Wonder.levels, 0), Wonder.levels) }
+    public func best(_ level: Int) -> Int? { best[lap * Journey.count + level] }
+    public func points(for wonder: Wonder) -> Int { (0..<Wonder.levels).reduce(0) { $0 + (best(wonder.rawValue * Wonder.levels + $1) ?? 0) } }
+    public var points: Int { (0..<Journey.count).reduce(0) { $0 + (best($1) ?? 0) } }
+
+    /// Returns whether this was the best score so far.
+    @discardableResult public mutating func finish(_ level: Int, score: Int) -> Bool {
+        if level == built { built += 1 }
+        let key = lap * Journey.count + level, isBest = score > best[key] ?? 0
+        if isBest { best[key] = score }
+        return isBest
+    }
+    /// The same seven wonders again, harder.
+    public mutating func setOutAgain() {
+        guard isComplete else { return }
+        lap += 1
+        built = 0
+        isCelebrated = false
+    }
+}

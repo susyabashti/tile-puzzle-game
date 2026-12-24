@@ -5,6 +5,8 @@ public struct Level: Sendable {
     public var keystones: [(column: Int, row: Int)]
     /// How long the workers wait without a single broken tile, in seconds.
     public var patience: Float
+    /// How many seconds of patience every broken tile gives back.
+    public var grace: Float = 1.8
     public var seed: UInt64
 
     public init(tiles: [[Int]], keystones: [(column: Int, row: Int)], patience: Float, seed: UInt64) {

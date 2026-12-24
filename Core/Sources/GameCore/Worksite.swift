@@ -135,13 +135,31 @@ public final class Worksite {
     /// The slope a worker walks on, or nothing when the first course is still being laid on bare ground.
     public var isRampUp: Bool { rampLevel > 0.1 && rampSunk < 1 }
 
+    /// A point on the ramp: `along` runs from 0 at its foot to 1 at its head, `aside` is metres to the right for someone going up.
+    func onRamp(_ along: Float, _ aside: Float) -> Vec3 {
+        let d = head - foot, l = max(rampLength, 0.01)
+        return Vec3(foot.x + d.x * along - d.z / l * aside, foot.y + d.y * clamp(along), foot.z + d.z * along + d.x / l * aside)
+    }
+    var rampLength: Float { length(Vec3(head.x - foot.x, 0, head.z - foot.z)) }
+    /// How high the ramp is under this place, or nothing when the place is not on it.
+    func rampHeight(at p: Vec3) -> Float? {
+        let d = head - foot, q = p - foot, l = rampLength
+        guard isRampUp, l > 0.1 else { return nil }
+        let along = (q.x * d.x + q.z * d.z) / (l * l), aside = abs(q.x * d.z - q.z * d.x) / l
+        guard along > 0, along < 1, aside < 1 else { return nil }
+        return foot.y + d.y * along + 0.04 * clamp(along * 12)  // the sleepers stand out a little
+    }
+
     /// Where someone stands to lay a stone, and the points on the way there from the head of the ramp.
     func wayTo(_ i: Int) -> [Vec3] {
         let s = slots[i], floor = Float(s.course) * Self.courseHeight, h = Self.half(s.course)
         let beside = Vec3(s.at.x + 0.60, floor, s.at.z)
         // round the right-hand side of whatever is already standing in the front row
         if s.isFront { return [world(Vec3(s.at.x + 0.62, floor, h + 0.17)), world(Vec3(s.at.x + 0.58, floor, s.at.z))] }
-        return [world(Vec3(max(s.at.x + 0.62, 0.3), floor, min(s.at.z + 1.4, h + 0.17))), world(beside)]
+        // straight in and then across, clear of a keystone that already stands in the front row
+        let x = max(s.at.x + 0.62, 0.3), z = min(s.at.z + 1.4, h + 0.17), door: Float = 0.6
+        let turn = abs(x - door) > 0.8 && z < h - 0.9 ? [world(Vec3(door, floor, z))] : []
+        return turn + [world(Vec3(x, floor, z)), world(beside)]
     }
     /// Where a mason squats to dress a stone that was just laid.
     func masonWay(_ i: Int) -> [Vec3] {
@@ -157,7 +175,7 @@ public final class Worksite {
     func claim(keystone: Int? = nil) -> Int? {
         if let keystone {
             let course = plan.first { !slots[$0].isLaid }.map { slots[$0].course } ?? slots[plan.lowerBound].course, n = Self.base - course
-            let spots = [n / 3, n - 1 - n / 3, n / 2, 1, n - 2]
+            let spots = [n / 3, n - 1 - n / 3, 1, n - 2, n / 2]
             let free = spots.lazy.compactMap { c in self.plan.first { self.slots[$0].course == course && self.slots[$0].isFront && self.slots[$0].column == c && !self.slots[$0].isClaimed } }.first
             if let i = free { return take(i, keystone) }
         }
@@ -214,6 +232,21 @@ public final class Worksite {
     func setCapstone() { if capstone == 0 { capstone = 0.001 } }
     /// The ramp goes, and white casing slides down over the steps.
     public func finish() { casingGoal = 1 }
+
+    /// The whole wonder as it stands when everything is done.
+    public func complete() {
+        begin(layer: Self.layers.count - 1)
+        for i in plan {
+            slots[i].isLaid = true
+            slots[i].isClaimed = true
+        }
+        claimed = plan.count
+        laid = plan.count
+        capstone = 1
+        casing = 1
+        casingGoal = 1
+        rampSunk = 1
+    }
 
     public func update(_ dt: Float) {
         for i in plan where slots[i].isLaid && slots[i].age < 100 { slots[i].age += dt }

@@ -124,11 +124,11 @@ private enum Score {
             for (i, s) in patterns[order[bar]].enumerated() where s >= 0 {
                 let f = hz(strings[s]), strong: Float = i == 0 ? 1 : i == 4 ? 0.8 : 0.62
                 t.add(pluck(f, s < 2 ? 4.2 : 3.2, soft: 0.52, rings: s < 2 ? 7 : 5, &dice), at: Float(bar * 4) + Float(i) / 2, late: dice.range(0, 0.018), side: -0.25 + Float(s) * 0.09,
-                    0.30 * strong * dice.range(0.82, 1.08))
+                    0.62 * strong * dice.range(0.82, 1.08))
             }
             if bar % 8 == 7 {  // a hand drawn across the strings leads back to the beginning
                 for (i, m) in [Float(62), 63, 66, 67, 69, 70, 72, 74].enumerated() {
-                    t.add(pluck(hz(m), 2.4, soft: 0.45, rings: 4, &dice), at: Float(bar * 4) + 2.6, late: Float(i) * 0.075, side: -0.1 + Float(i) * 0.08, 0.10 + 0.012 * Float(i))
+                    t.add(pluck(hz(m), 2.4, soft: 0.45, rings: 4, &dice), at: Float(bar * 4) + 2.6, late: Float(i) * 0.075, side: -0.1 + Float(i) * 0.08, 0.20 + 0.024 * Float(i))
                 }
             }
         }
@@ -172,7 +172,7 @@ private enum Score {
                 band += kf * high
                 out[k] = loud * (tone * (0.9 + 0.1 * sinf(2 * .pi * 4.9 * s + 1) * tremble) + band * 0.10 + air * 0.012)
             }
-            t.add(out, at: 0, late: Float(at) / Tape.rate, side: 0.22, 0.105)
+            t.add(out, at: 0, late: Float(at) / Tape.rate, side: 0.22, 0.185)
             at += n
             beat += note.1
         }
@@ -221,11 +221,11 @@ private enum Score {
             for (i, c) in p.enumerated() {
                 let at = Float(b * 4) + Float(i) / 2, late = dice.range(0, 0.012)
                 switch c {
-                case "D": t.add(deep(&dice), at: at, late: late, side: -0.06, i == 0 ? 0.30 : 0.23)
-                case "t": t.add(sharp(&dice), at: at, late: late, side: 0.16, dice.range(0.075, 0.115))
-                default: if dice.unit() < 0.45 { t.add(sharp(&dice), at: at, late: late, side: 0.10, 0.028) }
+                case "D": t.add(deep(&dice), at: at, late: late, side: -0.06, i == 0 ? 0.54 : 0.41)
+                case "t": t.add(sharp(&dice), at: at, late: late, side: 0.16, dice.range(0.14, 0.21))
+                default: if dice.unit() < 0.45 { t.add(sharp(&dice), at: at, late: late, side: 0.10, 0.05) }
                 }
-                if b > 0, i % 2 == 1 { t.add(bells(&dice), at: at, late: late, side: 0.42, dice.range(0.010, 0.020)) }
+                if b > 0, i % 2 == 1 { t.add(bells(&dice), at: at, late: late, side: 0.42, dice.range(0.018, 0.036)) }
             }
         }
         return t
@@ -235,9 +235,9 @@ private enum Score {
         var t = Tape(bars: 4), dice = Dice(seed: 5)
         for i in 0..<64 {
             let at = Float(i) / 4
-            if i % 4 == 0 { t.add(deep(&dice, low: 58), at: at, side: -0.1, 0.40) }
-            if i % 4 == 3 { t.add(deep(&dice, low: 70), at: at, side: 0.1, 0.24) }
-            if i % 2 == 0 { t.add(sharp(&dice), at: at, side: 0.2, i % 8 == 4 ? 0.13 : 0.06) }
+            if i % 4 == 0 { t.add(deep(&dice, low: 58), at: at, side: -0.1, 0.55) }
+            if i % 4 == 3 { t.add(deep(&dice, low: 70), at: at, side: 0.1, 0.34) }
+            if i % 2 == 0 { t.add(sharp(&dice), at: at, side: 0.2, i % 8 == 4 ? 0.19 : 0.09) }
         }
         return t
     }
@@ -252,7 +252,7 @@ private enum Score {
             let rounds = Double((f * long).rounded()), l = cosf((side + 1) * .pi / 4), r = sinf((side + 1) * .pi / 4)
             for i in 0..<n {
                 let p = Float((Double(i) * rounds / Double(n)).truncatingRemainder(dividingBy: 1)) * 2 * .pi, swell = 0.72 + 0.28 * sinf(2 * .pi * turns * Float(i) / Float(n) + side * 5)
-                let s = (sinf(p) + 0.30 * sinf(2 * p) + 0.12 * sinf(3 * p)) * swell * gain * 0.34
+                let s = (sinf(p) + 0.30 * sinf(2 * p) + 0.12 * sinf(3 * p)) * swell * gain * 0.22
                 t.left[i] += s * l
                 t.right[i] += s * r
             }

@@ -265,10 +265,11 @@ public final class Board {
                         forEachRune { if $0.kind == other || other == .star { value += worth[$0.column][$0.row] } }
                     } else {
                         exchange(a, b)
-                        var cells = Set<SIMD2<Int>>()
+                        // in a fixed order: a set would add the same numbers up differently each time, and break ties at random
+                        var cells: [SIMD2<Int>] = []
                         for q in [a, b] {
                             let run = runCells(q)
-                            cells.formUnion(run)
+                            for at in run where !cells.contains(at) { cells.append(at) }
                             if run.count > 3 { value += Float(run.count - 3) * 12 }
                         }
                         for at in cells {
@@ -288,8 +289,8 @@ public final class Board {
         return best
     }
     /// The cells of the runs of three or more that this rune is part of.
-    private func runCells(_ q: Rune) -> Set<SIMD2<Int>> {
-        var out = Set<SIMD2<Int>>()
+    private func runCells(_ q: Rune) -> [SIMD2<Int>] {
+        var out: [SIMD2<Int>] = []
         guard q.kind.isPlain else { return out }
         for d in [SIMD2(1, 0), SIMD2(0, 1)] {
             let from = SIMD2(q.column, q.row)
@@ -298,7 +299,7 @@ public final class Board {
                 var at = from &+ d &* s
                 while kind(at.x, at.y) == q.kind { run.append(at); at = at &+ d &* s }
             }
-            if run.count >= 3 { out.formUnion(run) }
+            if run.count >= 3 { for at in run where !out.contains(at) { out.append(at) } }
         }
         return out
     }

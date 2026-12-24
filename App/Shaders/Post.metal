@@ -163,7 +163,8 @@ fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms&
     c += glow.sample(kLinear, in.uv).rgb * g.bloom;
     c *= 1. - g.vignette * sstep(.28, .85, length((in.uv - .5) * float2(1.05, 1.)));
     c = neutral(c * g.exposure, g.headroom) * g.gain;
-    c = max(mix(float3(dot(c, float3(.2126, .7152, .0722))), c, g.saturation), 0.);
+    float strong = (max3(c.r, c.g, c.b) - min3(c.r, c.g, c.b)) / max(max3(c.r, c.g, c.b), 1e-3);  // muted colours gain the most
+    c = max(mix(float3(dot(c, float3(.2126, .7152, .0722))), c, 1. + (g.saturation - 1.) * mix(1.5, .55, strong)), 0.);
     float3 low = pow(min(c, 1.), g.contrast) * (1. - g.lift) + g.lift;
     c = low + max(c - 1., 0.);
     c *= 1. - g.fade;

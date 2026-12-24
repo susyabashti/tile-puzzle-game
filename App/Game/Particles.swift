@@ -1,7 +1,7 @@
 import simd
 
 struct Particle {
-    enum Kind: Float { case glow = 0, dust, spark, flame, beam, ring }
+    enum Kind: Float { case glow = 0, dust, spark, flame, beam, ring, glint }
 
     var kind = Kind.glow
     var at: SIMD3<Float>

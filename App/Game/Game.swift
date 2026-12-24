@@ -82,6 +82,8 @@ final class Game {
     var shakes = true
     var isCalm = false
     private var broken = 0
+    /// How much of a tile each cell still shows, following the board.
+    private var covers = Array(repeating: Array(repeating: Float(0), count: 8), count: 8)
     private var stonesMade = 0
     private var joy: Float = 0
     /// How long ago Ra was called.
@@ -192,6 +194,7 @@ final class Game {
         particles.update(dt)
         chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
         updateLoose(dt)
+        updateCovers(dt)
         ambience(dt)
 
         shake *= exp(-7 * dt)
@@ -302,6 +305,7 @@ final class Game {
         plaques = []
         golden = nil
         if isElsewhere { moveOn() }
+        updateCovers(1)
         site.begin(layer: layer, loads: loads)
         crew.reset()
         crew.fit(halfWidth: 6.55 * aspect)
@@ -360,6 +364,10 @@ final class Game {
     /// The time is up.
     func loseHeart() { patience = 0 }
 
+    /// Follows the tiles as they break, a moment behind.
+    private func updateCovers(_ dt: Float) {
+        for c in 0..<8 { for r in 0..<8 { covers[c][r] += clamp((board.layers[c][r] > 0 ? 1 : 0) - covers[c][r], -dt * 5, dt * 5) } }
+    }
     private func updateLoose(_ dt: Float) {
         fragments.removeAll { f in
             guard f.body.age > f.life else { return false }
@@ -558,12 +566,14 @@ final class Game {
     private func burst(_ kind: RuneKind, _ p: SIMD3<Float>, _ big: Float) {
         let c = Self.colours[kind.rawValue]
         particles.add(Particle(at: p, size: 1.1 * big, endSize: 1.9 * big, colour: c * 1.6 + 0.25, opacity: 0.85, life: 0.38, fadeIn: 0.02))
-        particles.add(Particle(kind: .ring, at: p, size: 0.5, endSize: 1.7 * big, colour: c + 0.5, opacity: 0.6, life: 0.35, fadeIn: 0.02))
-        for _ in 0..<10 {
+        particles.add(Particle(kind: .ring, at: p, size: 0.5, endSize: 1.9 * big, colour: c * 1.4 + 0.5, opacity: 0.75, life: 0.38, fadeIn: 0.02))
+        particles.add(Particle(at: p, size: 2.4 * big, endSize: 3.4 * big, colour: c * 1.2, opacity: 0.35, life: 0.6, fadeIn: 0.03))
+        particles.add(Particle(kind: .glint, at: p + [0, 0, 0.3], size: 1.0, endSize: 2.6 * big, angle: any(-0.3, 0.3), turning: 1.2, colour: c * 1.6 + 1, life: 0.42, fadeIn: 0.05))
+        for _ in 0..<15 {
             let a = around(any(0, 6.28)), v = any(1.5, 6)
             particles.add(Particle(
                 kind: .spark, at: p + SIMD3(a * 0.2, -0.05), velocity: SIMD3(a.x * v, a.y * v + 1.5, any(0, 2.4)), gravity: 9, drag: 1.6, size: any(0.22, 0.38), endSize: 0.05,
-                aspect: 0.22, colour: c * 1.8 + 0.5, life: any(0.35, 0.75), fadeIn: 0.01, alongPath: true))
+                aspect: 0.22, colour: c * 2.4 + 0.5, life: any(0.4, 0.9), fadeIn: 0.01, alongPath: true))
         }
         for i in 0..<11 {
             let a = around(any(0, 6.28)), v = any(0.8, 3.4), isGold = i % 3 == 0, s = any(0.035, 0.085) * (isGold ? 0.8 : 1)
@@ -621,7 +631,10 @@ final class Game {
         }
         stonesMade = max(stonesMade, due)
         puff(centre + [0, 0, 0.35], 6)
-        particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.6, endSize: 0.8, colour: [1.5, 1.0, 0.5], opacity: 0.35, life: 0.25, fadeIn: 0.01))
+        particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.8, endSize: 1.0, colour: [2.2, 1.2, 0.45], opacity: 0.55, life: 0.32, fadeIn: 0.01))
+        if isBare {  // the clear blue under it lights up once
+            particles.add(Particle(at: centre + [0, 0, 0.1], size: 1.2, endSize: 1.7, colour: [0.25, 0.7, 2.6], opacity: 0.8, life: 0.9, fadeIn: 0.15))
+        }
         shake = max(shake, 0.10)
         sound?.play(isBare ? .crumble : .crack)
     }
@@ -745,6 +758,11 @@ final class Game {
                 particles.add(Particle(
                     kind: .spark, at: p, velocity: upright ? [0, v, 0] : [v, 0, 0], size: 0.28, endSize: 0.05, aspect: 0.22, colour: c * 1.8 + 0.5, life: 0.36, alongPath: true))
             }
+        }
+        if seesBoard, !isWaiting, any(0, 1) < dt * 2.6 {  // gold and gems catch the light, here and there
+            let at = world(SIMD2(Float(Int.random(in: 0...7)), Float(Int.random(in: 0...7))), 0.34), out = SIMD3<Float>(Bool.random() ? 0.36 : -0.36, Bool.random() ? 0.36 : -0.36, 0)
+            particles.add(Particle(
+                kind: .glint, at: at + out, size: 0.2, endSize: any(0.7, 1.2), angle: any(-0.2, 0.2), turning: 0.5, colour: [2.6, 2.0, 1.1], opacity: any(0.6, 1), life: any(0.5, 0.9), fadeIn: 0.22))
         }
         if any(0, 1) < dt * 8 {  // motes in the light
             let h = Hour.at(heldHour ?? hour).hour
@@ -885,6 +903,7 @@ final class Game {
             if r.state == .popping, board.time > r.popAt { size = 1 + 0.16 * clamp((board.time - r.popAt) / 0.12) }
             let age = board.time - r.bornAt
             if age < 0.28 { let u = clamp(age / 0.28) - 1; size *= 1 + 2.2 * u * u * u + 1.2 * u * u }
+            size *= 1 - 0.115 * cover(p)  // a tile shows all round the rune that lies on it
             let shape = SIMD3(size * (1 - r.squash * 0.7), size * (1 + r.squash), size)
             s.runes[r.kind.rawValue].append(InstanceData(.translation(at) * .tilt(r.tilt) * .scale(shape), glow: r.glow, line: r.isLine, vary: r.seed * 10))
             let k = 0.97 / (1 + r.lift * 1.5)
@@ -904,10 +923,14 @@ final class Game {
         }
         if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
         people(&s)
+        // the last few tiles call out
+        let beacon = board.tilesLeft <= 6 ? 0.22 + 0.22 * sin(time * 4.2) : 0
         for c in 0..<8 {
             for r in 0..<8 where seesBoard && board.layers[c][r] > 0 {
                 let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
-                s.slabs[look.slab].append(InstanceData(m, vary: Float((c * 13 + r * 7) % 11)))
+                var tile = InstanceData(m, glow: beacon, vary: Float((c * 13 + r * 7) % 11))
+                tile.effect.y = Float(board.layers[c][r])
+                s.slabs[look.slab].append(tile)
             }
         }
         for f in fragments where seesBoard {
@@ -955,6 +978,11 @@ final class Game {
         for p in crew.props {
             s.tools[p.tool, default: []].append(InstanceData(.translation(p.at) * .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))) * .scale(SIMD3(repeating: 0.8))))
         }
+    }
+    /// How much of a tile lies under this point of the board, 0...1.
+    private func cover(_ p: SIMD2<Float>) -> Float {
+        let x = clamp(p.x, 0, 7), y = clamp(p.y, 0, 7), c = min(Int(x), 6), r = min(Int(y), 6), u = x - Float(c), v = y - Float(r)
+        return mix(mix(covers[c][r], covers[c + 1][r], u), mix(covers[c][r + 1], covers[c + 1][r + 1], u), v)
     }
     private func pose(_ b: Body) -> simd_float4x4 { .translation(b.position) * .rotation(simd_quatf(vector: SIMD4(b.turn.v, b.turn.w))) }
 }

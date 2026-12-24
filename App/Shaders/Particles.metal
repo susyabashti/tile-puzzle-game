@@ -1,4 +1,4 @@
-// Dust, sparks, glows, flames and beams. Kind: 0 glow, 1 dust, 2 spark, 3 flame, 4 beam, 5 ring.
+// Dust, sparks, glows, flames, beams and glints. Kind: 0 glow, 1 dust, 2 spark, 3 flame, 4 beam, 5 ring, 6 glint.
 #include "Common.h"
 #include "ShaderTypes.h"
 
@@ -52,8 +52,12 @@ fragment float4 particleFragment(ParticleOut in [[stage_in]], constant FrameUnif
         float e = abs(in.uv.y), n = vn(float2(in.uv.x * 6. - frame.time * 22., seed * 50.));
         a = (pow(max(0., 1. - e), 6.) * 1.4 + pow(max(0., 1. - e), 1.8) * .35 * (.5 + n)) * sstep(1., .7, abs(in.uv.x));
         c = mix(c, float3(1.), pow(max(0., 1. - e), 9.) * .8);
-    } else {
+    } else if (k < 5.5) {
         a = sstep(.16, 0., abs(r - .8)) * .9;
+    } else {  // the four points of light on polished gold
+        float2 q = abs(in.uv);
+        a = pow(max(0., 1. - q.x), 3.) * exp(-q.y * 26.) + pow(max(0., 1. - q.y), 3.) * exp(-q.x * 26.) + .55 * exp(-r * r * 60.);
+        c = mix(c, float3(max3(c.r, c.g, c.b)), saturate(a - .5));
     }
     a *= in.colour.a;
     if (a < .002) discard_fragment();

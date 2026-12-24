@@ -70,7 +70,20 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
     float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
     colour *= colour * m.tint;
-    float deep = 0.;
+    float deep = 0., embers = 0.;
+    if (m.glow == 4) {  // what shines through the cracks of a tile, not a gem
+        embers = finish.z;
+        finish.z = 0.;
+        if (in.effect.y > 1.5) {  // still whole: bound in red enamel, which breaks away first
+            float2 q = abs(in.local);
+            float ring = max(q.x, q.y), band = sstep(.385, .392, ring) * sstep(.478, .471, ring);
+            float line = max(sstep(.010, .004, abs(ring - .388)), sstep(.010, .004, abs(ring - .474)));
+            colour = mix(mix(colour, float3(.78, .012, .020), band), kGold, line);
+            finish.x = mix(mix(finish.x, .16, band), .24, line);
+            finish.y = line;
+            embers = 0.;
+        }
+    }
 
     float3x3 frameOf = float3x3(in.axisX, in.axisY, in.axisZ);
     float3 view = normalize(frame.camera - in.world);
@@ -128,13 +141,18 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         float w = finish.z * (1. - finish.y);
         float2 sun = -normalize((float3(frame.lightDirection) * frameOf).xy + 1e-5);
         float side = sstep(-.35, .42, dot(p, sun) * 1.6), fresnel = sq(1. - clamp(dot(normal, view), 0., 1.));
-        emission += colour * w * (.70 * side * side * side + .55 * max(0., dot(n.xy, sun)) + .45 * fresnel + .40 * deep * deep);
+        emission += colour * w * (.22 + .85 * side * side * side + .60 * max(0., dot(n.xy, sun)) + .45 * fresnel + .55 * deep * deep);
         if (m.glow == 2) {
             float a = atan2(p.y, p.x + 1e-5);
             float3 iris = .5 + .5 * cos(6.283 * (float3(0., .33, .67) + length(p) * 1.6 - frame.time * .25 + .12 * sin(a * 8. + frame.time)));
             emission += iris * (1. - finish.y) * (.55 + .45 * sin(a * 8. - frame.time * 2.)) * 1.1 * sstep(.40, .1, length(p));
         }
         emission += (colour * 1.4 + float3(1., .75, .4) * finish.y * .6) * glow * 1.5;
+        if (in.world.z > -2.) {  // now and then a gleam runs over the whole board
+            float at = dot(in.world.xy, float2(.84, .54)) - (fract(frame.time * .13) * 32. - 11.);
+            float gleam = exp(-sq(at * 1.5)) + .55 * exp(-sq((at + 1.25) * 4.5));
+            emission += (colour * 1.5 * w + float3(1., .78, .42) * finish.y * (.25 + .75 * sq(saturate(n.x * .6 + n.y * .8 + .35)))) * gleam;
+        }
         if (in.effect.y > .5) {  // a line rune pulses along its row and column
             float dim = 1. - .6 * dot(colour, float3(.33)), cross_ = max(exp(-sq(p.x * 13.)), exp(-sq(p.y * 13.))), f = fract(frame.time * .9);
             float pulse = exp(-sq((max(abs(p.x), abs(p.y)) - f * .5) * 12.));
@@ -143,7 +161,15 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     } else if (m.glow == 3) {
         emission += float3(1., .7, .3) * glow * .25;
     } else if (m.glow == 4) {
+        // light wells up in the tiles that still have to go, in slow waves from corner to corner
+        float wave = .5 + .5 * sin(frame.time * 1.6 - (in.world.x - in.world.y) * .62);
+        wave *= wave;
+        float2 q = abs(in.local);
+        float rim = sstep(.36, .42, max(q.x, q.y));
         emission += float3(1., .75, .4) * glow;
+        emission += float3(1.9, .62, .10) * embers * (.75 + 1.5 * wave + 2. * glow);
+        float3 warm = in.effect.y > 1.5 ? float3(.30 + .35 * wave) : float3(1., .86, .62) * (.20 + .30 * wave);
+        emission += colour * warm * rim;
     }
 
     Finish f;

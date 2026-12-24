@@ -353,6 +353,7 @@ fragment float4 kitFragment(KitOut in [[stage_in]], constant KitUniforms& u [[bu
     float2 from = -normalize(L.xy);
     float side = sstep(-.35, .42, dot(float2(uv.x - .5, .5 - uv.y), from) * 1.6);
     c += albedo * F.y * (.70 * side * side * side + .55 * max(0., dot(N.xy, from)) + .45 * sq(1. - N.z) + u.glow);
+    if (u.kind == 8) c += float3(1.9, .62, .10) * F.y;  // the tiles of the board, with light in their cracks
     c = settle(c * .80) * float3(1., 1.02, .98);
     c = clamp(mix(float3(dot(c, float3(.2126, .7152, .0722))), c, 1.10), 0., 1.);
     return float4(pow(c, float3(1.16)) * F.z, F.z);

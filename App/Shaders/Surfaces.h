@@ -59,7 +59,10 @@ struct Carver {
         return c;
     }
 
-    float3 slabRock(float2 p, thread float& r) { return rock(p, r) * float3(.66, .50, .40); }
+    float3 slabRock(float2 p, thread float& r) {  // pale limestone, the stone that the blocks are made of
+        float3 c = rock(p, r);
+        return mix(c * 1.25, float3(.92, .79, .58) * (.70 + .50 * fbm(p * 5. + seed)), .72);
+    }
 
     float3 gem(float2 p, int k, thread float& metal, thread float& rough) {
         float2 w = p + .10 * float2(fbm(p * 4. + seed), fbm(p * 4. + seed + 9.));
@@ -68,7 +71,7 @@ struct Carver {
         rough = .13 + .09 * f;
         float3 c;
         if (k == 1) {
-            c = mix(float3(.003, .014, .15), float3(.010, .075, .50), sstep(.25, .75, n));
+            c = mix(float3(.002, .020, .24), float3(.006, .110, .78), sstep(.25, .75, n));
             float v = sstep(.60, .74, fbm(w * float2(7., 12.) + 31.));
             c = mix(c, float3(.16, .28, .66), v * .40);
             c = mix(c, float3(.32, .42, .72), sstep(.955, .995, v2) * .45);
@@ -78,27 +81,27 @@ struct Carver {
             c = mix(c, kGold, py);
         } else if (k == 2) {
             float b = .5 + .5 * sin(46. * (fbm(w * 2.6 + 5.) + .28 * p.y)), b2 = .5 + .5 * sin(150. * (fbm(w * 2.6 + 5.) + .28 * p.y));
-            c = mix(float3(.001, .045, .020), float3(.004, .26, .105), b * .6 + .25 * n + .15 * b2);
-            c = mix(c, float3(.03, .46, .22), pow(b, 9.) * .45);
+            c = mix(float3(.001, .075, .030), float3(.002, .40, .140), b * .6 + .25 * n + .15 * b2);
+            c = mix(c, float3(.04, .74, .32), pow(b, 9.) * .45);
         } else if (k == 3) {
-            c = mix(float3(.13, .001, .005), float3(.56, .006, .016), sstep(.2, .8, n));
+            c = mix(float3(.22, .001, .008), float3(.80, .006, .022), sstep(.2, .8, n));
             c = mix(c, float3(.8, .05, .03), sstep(.62, .82, f) * .25);
             c = mix(c, float3(.95, .25, .14), sstep(.965, .995, v2) * .35);
         } else if (k == 4) {
             float z = .5 + .5 * sin(30. * (p.x * .5 + p.y * .86 + .22 * n));
-            c = mix(float3(.055, .004, .15), float3(.24, .035, .54), sstep(.2, .85, n * .7 + z * .3));
+            c = mix(float3(.085, .004, .24), float3(.34, .030, .80), sstep(.2, .85, n * .7 + z * .3));
             c = mix(c, float3(.55, .28, .85), sstep(.66, .85, f) * .3);
             c = mix(c, float3(.62, .42, .92), sstep(.96, .995, v2) * .4);
         } else if (k == 5) {
             float v = fbm(float2(p.x * 3., p.y * 8.) + n * 2.);
-            c = mix(float3(.25, .33, .41), float3(.50, .57, .61), v);
+            c = mix(float3(.30, .42, .54), float3(.62, .74, .82), v);
             c = mix(c, float3(.22, .33, .42), sstep(.56, .70, fbm(w * 9. + 3.)) * .6);
             c = mix(c, float3(.62, .44, .24), sstep(.965, .995, v2) * .4);
         } else if (k == 6) {
             c = mix(float3(.012, .012, .020), float3(.05, .035, .09), n);
             rough = .07;
         } else {
-            c = mix(float3(.30, .042, .001), float3(.80, .200, .001), sstep(.2, .8, n));
+            c = mix(float3(.52, .070, .001), float3(1.0, .300, .001), sstep(.2, .8, n));
             float3 q = voro(w * 13.);
             c *= .80 + .32 * sstep(0., .4, q.x);
             c = mix(c, float3(1., .42, .05), sstep(.965, .995, v2) * .4);
@@ -214,9 +217,10 @@ struct Carver {
         s.sss = 0.;
         if (!m) return s;
         float r;
-        s.alb = slabRock(p * 1.2 + seed, r) * mix(1., .22, ck) * mix(1., .55, fine) * mix(1., .75, hair) * (.86 + .3 * v.z) *
+        s.alb = slabRock(p * 1.2 + seed, r) * mix(1., .30, ck) * mix(1., .55, fine) * mix(1., .75, hair) * (.90 + .2 * v.z) *
                 mix(1.18, 1., sstep(.0, .03, e));
         s.rough = r;
+        s.sss = max(ck, .6 * fine);  // where the fire shows through
         return s;
     }
 
@@ -235,18 +239,18 @@ struct Carver {
         }
         float2 c = .5 - abs(p);
         float ln = min(c.x, c.y);
-        float ge = sstep(.030, .026, ln);
+        float ge = sstep(.011, .008, ln);
         float cor = length(c);
-        ge = max(ge, sstep(.150, .146, cor));
+        ge = max(ge, sstep(.074, .070, cor));
         float bw = sstep(.004, .001, abs(st - .022));
-        s.h = .012 * sstep(.034, .022, ln) + .012 * sstep(.154, .142, cor) - .006 * cut(abs(cor - .105), .006) + .006 * sstep(.006, -.004, st);
+        s.h = .012 * sstep(.014, .004, ln) + .012 * sstep(.078, .066, cor) - .006 * cut(abs(cor - .048), .005) + .006 * sstep(.006, -.004, st);
         s.metal = 0.;
         s.alb = float3(0);
         s.rough = .2;
         s.sss = 0.;
         if (!m) return s;
         float n = fbm(p * 7.), q = fbm(p * 23.);
-        s.alb = mix(float3(.004, .030, .15), float3(.010, .085, .36), n) * (.7 + .6 * q);
+        s.alb = mix(float3(.004, .045, .26), float3(.010, .150, .66), n) * (.75 + .5 * q);
         float me = max(max(ge, sstep(.004, -.004, st)), bw);
         s.alb = mix(s.alb, kGold * (.75 + .3 * n), me);
         s.metal = me;
@@ -338,15 +342,15 @@ struct Carver {
         s.sss = 0.;
         if (!m) return s;
         float r;
-        s.alb = rock(p * .55, r) * (.74 + .42 * bid);
+        s.alb = rock(p * .55, r) * float3(1.52, 1.28, .98) * (.80 + .34 * bid);
         s.alb *= mix(1., .55, pit * .7) * mix(1., .30, jo) * mix(1., 1.22, sstep(.05, .0, min(o, e)) + chip * .5);
         s.rough = r;
         float f6 = fbm(p * 6. + 2.), f2 = fbm(p * 2.3 + 7.);
-        float keep = sstep(.34, .56, f6 * .62 + f2 * .45), leaf = sstep(.34, .50, f6 * .6 + f2 * .45);
+        float keep = sstep(.34, .56, f6 * .62 + f2 * .45), leaf = sstep(.24, .38, f6 * .6 + f2 * .45);
         s.alb = mix(s.alb, s.alb * float3(.86, .74, .62), inP * .6);
         s.alb = mix(s.alb, s.alb * float3(.42, .30, .22), ik);
         gold = max(gold, ik * leaf);
-        s.alb = mix(s.alb, pc * (.70 + .55 * f6), paint * keep * .92);
+        s.alb = mix(s.alb, pc * (1.05 + .60 * f6), paint * mix(.55, 1., keep) * .96);
         s.rough = mix(s.rough, .62, paint * keep);
         gold = max(gold, sstep(.3, .7, raised));
         float tn = fbm(p * 5.);

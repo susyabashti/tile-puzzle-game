@@ -667,7 +667,7 @@ final class Renderer {
             let look = tiles[i]
             let m = i == 7
                 ? Self.material(look, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1, glow: 3)
-                : Self.material(look, coat: 1, environment: 1.28, fine: gemFine, polish: 0.26, patina: 0.62, depth: 0.10, glow: i == 6 ? 2 : 1)
+                : Self.material(look, coat: 1, environment: 1.55, fine: gemFine, polish: 0.20, patina: 0.42, depth: 0.10, glow: i == 6 ? 2 : 1)
             out.carved.append(Item(mesh: i == 7 ? keystonePlate : plate, look: look, material: arena.push(m), instances: arena.push(scene.runes[i]), count: scene.runes[i].count,
                 shadowMesh: i == 7 ? keystoneShadow : plateShadow))
         }
@@ -676,14 +676,14 @@ final class Renderer {
             out.carved.append(Item(mesh: shardMeshes[s.pattern][s.piece], look: slabs[s.slab], material: slabMaterials[s.slab], instances: arena.push(s.instance), count: 1))
         }
         if scene.showsTemple { out.carved.append(Item(
-            mesh: templeMesh, look: frame, material: arena.push(Self.material(frame, base: -1.1, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1)),
+            mesh: templeMesh, look: frame, material: arena.push(Self.material(frame, base: -1.1, environment: 1.05, fine: stoneFine, polish: 0.24, patina: 0.7)),
             instances: arena.push(InstanceData(matrix_identity_float4x4)), count: 1, shadowMesh: templeShadow)) }
         for i in 0..<3 where !scene.slabs[i].isEmpty {
             out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count))
         }
         let cells = (0..<64).map { InstanceData(.translation([Float($0 % 8) - Place.half, Float($0 / 8) - Place.half, Place.floor])) }
         if scene.showsTemple { out.carved.append(Item(
-            mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.3, environment: 0.8, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.62)),
+            mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.6, environment: 1.2, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.5)),
             instances: arena.push(cells), count: 64, castsShadow: false)) }
 
         out.tube = arena.push(InstanceData(.translation(Place.tube)))

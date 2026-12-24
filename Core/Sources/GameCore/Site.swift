@@ -61,6 +61,11 @@ public class Site {
         let d = head - foot, l = max(wayLength, 0.01)
         return Vec3(foot.x + d.x * along - d.z / l * aside, foot.y + d.y * clamp(along), foot.z + d.z * along + d.x / l * aside)
     }
+    /// The same the other way round: how far along this place is, and how far to the right.
+    func onWay(_ p: Vec3) -> (along: Float, aside: Float) {
+        let d = head - foot, q = p - foot, l = max(wayLength, 0.01)
+        return ((q.x * d.x + q.z * d.z) / (l * l), (q.z * d.x - q.x * d.z) / l)
+    }
     /// Where to go first so as not to cut across the way itself, or nothing when the line is free.
     func wayAround(from a: Vec3, to b: Vec3) -> [Vec3] { [] }
     var wayLength: Float { length(Vec3(head.x - foot.x, 0, head.z - foot.z)) }

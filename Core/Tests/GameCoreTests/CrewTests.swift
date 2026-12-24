@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GameCore
 
@@ -126,6 +127,66 @@ import Testing
             #expect(longest < 15)
             let home = crew.workers.filter { $0.mason == nil && $0.task == .rest }.count
             #expect(home >= 14)
+        }
+    }
+
+    /// What a viewer sees: no gliding sideways, no jerks, no stop and go, and feet that keep up with the body.
+    @Test func everybodyWalksSmoothly() {
+        for layer in [0, 5] {
+            let (stones, site, crew) = makeSite(layer)
+            site.begin(layer: layer, loads: 30)
+            crew.fit(halfWidth: 10)
+            let n = crew.workers.count
+            var last = crew.places, before = [Vec3](repeating: .zero, count: n), isFast = [Bool](repeating: false, count: n)
+            var steps = 0, gliding = 0, jerks = 0, stops = 0, pressing = 0, slipping = 0
+            var way: Float = 0, mostSideways: Float = 0, mostChange: Float = 0, mostSpin: Float = 0
+            for i in 0..<120 * 60 {
+                if i % 90 == 0, i / 90 < 30 {
+                    let k = i / 90
+                    stones.add(.block, at: Vec3(Float(k % 7) - 3, Float(k % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8))
+                }
+                stones.step(1 / 120)
+                stones.step(1 / 120)
+                let turns = crew.workers.map(\.turn)
+                crew.update(1 / 60, mood: .work)
+                for (k, w) in crew.workers.enumerated() {
+                    let d = w.at - last[k], v = Vec3(d.x, 0, d.z) * 60, speed = length(v), change = length(v - before[k]) * 60
+                    let sideways = abs(v.x * cos(turns[k]) - v.z * sin(turns[k]))
+                    last[k] = w.at
+                    before[k] = v
+                    mostChange = max(mostChange, change)
+                    mostSpin = max(mostSpin, abs(w.spin))
+                    if change > 8 { jerks += 1 }
+                    if w.speed > 0.6 { isFast[k] = true }
+                    if w.speed < 0.15, isFast[k] {
+                        if crew.isUnderWay(w) { stops += 1 }
+                        isFast[k] = false
+                    }
+                    guard speed > 0.1 else { continue }
+                    steps += 1
+                    way += speed / 60
+                    mostSideways = max(mostSideways, sideways)
+                    if sideways > 0.45 { gliding += 1 }
+                    if abs(w.speed - speed) > 0.3 { slipping += 1 }
+                    // nobody jogs on somebody's heels
+                    guard w.speed > 1.7 else { continue }
+                    let ahead = Vec3(sin(w.turn), 0, cos(w.turn))
+                    for o in crew.workers where o !== w && abs(o.at.y - w.at.y) < 0.6 {
+                        let to = Vec3(o.at.x - w.at.x, 0, o.at.z - w.at.z), l = length(to)
+                        if l < 0.6, dot(to, ahead) > 0.8 * l, dot(o.velocity, w.velocity) > 0 { pressing += 1 }
+                    }
+                }
+            }
+            let part = 100 / Float(max(steps, 1))
+            print("crew: smooth \(layer), \(way) m walked, \(stops) stops on the way, most sideways \(mostSideways) and too much of it for \(Float(gliding) * part) %, most change \(mostChange) and too much for \(Float(jerks) * part) %, feet out of step for \(Float(slipping) * part) %, most spin \(mostSpin), on somebody's heels \(Float(pressing) / 60) s")
+            #expect(way > 500)
+            #expect(Float(gliding) * part < 0.5)
+            #expect(mostSideways < 1.2)
+            #expect(Float(jerks) * part < 0.5)
+            #expect(Float(slipping) * part < 3)
+            #expect(Float(stops) < way * 0.03)
+            #expect(mostSpin < 3.5)
+            #expect(pressing < 120)
         }
     }
 

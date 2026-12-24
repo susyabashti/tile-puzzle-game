@@ -56,7 +56,16 @@ public final class Crew {
         var at: Vec3
         var turn: Float = 0
         var facing: Float = 0
+        /// How fast they really get along, a little smoothed. The legs follow this.
         var speed: Float = 0
+        /// How fast they mean to go: ahead, to their left, and both together in the world.
+        var forward: Float = 0
+        var sideways: Float = 0
+        var velocity = Vec3.zero
+        /// How others press them out of the way.
+        var push = Vec3.zero
+        /// How fast the body turns, in radians per second.
+        var spin: Float = 0
         var slope: Float = 0
         var isMoving = false
         /// Whether they hurry on this leg of the way, and how far they have gone from a walk, 0, into a run, 1.
@@ -64,14 +73,17 @@ public final class Crew {
         var run: Float = 0
         /// Their own way of walking.
         let style: Gait.Style
-        /// How long somebody in front has been in the way, and how long to squeeze past them.
-        var held: Float = 0
-        var squeeze: Float = 0
+        /// How long not to run, after catching up with somebody.
+        var calm: Float = 0
+        /// How far they turn off the direct way for the sake of others.
+        var veer: Float = 0
+        /// Whether they are on their way in this very moment, all but there, or waiting for those in front.
+        var isWalking = false
+        var isClose = false
+        var isQueuing = false
         /// How close to the next point of the way so far, and how long without getting any closer.
         var nearest = Float.infinity
         var stuck: Float = 0
-        /// The side on which obstacles are passed.
-        var passes: Float = 1
         /// Where on the way the ramp ends and the wonder begins.
         var entry = 0
 
@@ -132,9 +144,9 @@ public final class Crew {
 
     let workers: [Worker]
     public let site: Site
-    private let stones: RigidWorld
+    let stones: RigidWorld
     private var dice = Dice(seed: 99)
-    private let ground: Float
+    let ground: Float
     /// Where the way to the site leaves the forecourt.
     public var corner = Vec3(7.4, -5.55, 1.55)
     private var spread: Float = 1
@@ -248,6 +260,7 @@ public final class Crew {
                 w.at = w.home
                 w.task = .rest
                 w.turn = stance(w, .work)
+                halt(w)
             } else if w.task == .rest {
                 go(w, .home, on ? wayHome(w) : [w.home])
             }
@@ -273,9 +286,11 @@ public final class Crew {
             w.isJogging = false
             w.setDown = 0
             w.stepsAside = false
-            w.held = 0
-            w.squeeze = 0
+            w.calm = 0
+            w.veer = 0
+            w.spin = 0
             w.stuck = 0
+            halt(w)
             w.isTreading = false
         }
         settleMasons()
@@ -290,16 +305,24 @@ public final class Crew {
             events.append(.laid(a.body, slot: nil, at: a.at))
             stones.remove(a.body)
         }
-        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n)
+        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
         for _ in 0..<n {
             time += part
             alert = max(0, alert - part)
             for w in workers {
+                let was = w.at
                 step(w, part, mood)
+                // between one errand and the next nobody freezes in mid-step
+                if w.at == was, mood != .strike { w.at += w.velocity * part }
                 guard w.at.z < -4 else { continue }
                 if let y = site.height(at: w.at) { w.at.y = y }
             }
             keepApart(part)
+        }
+        for (w, was) in zip(workers, before) where !w.isTreading && dt > 0 {
+            let way = Vec3(w.at.x - was.x, 0, w.at.z - was.z), real = length(way) / (dt * rush)
+            w.speed += (real - w.speed) * (1 - exp(-14 * dt * rush))
+            w.isMoving = w.speed > (w.isMoving ? 0.06 : 0.12)
         }
         if mood == .strike {
             if rescue == nil { rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge) }
@@ -351,14 +374,15 @@ public final class Crew {
         guard let best else { return false }
         w.load = best.body
         w.grabbedAt = best.body.position
-        w.patience = 9
-        go(w, .fetch, aroundTheHeap(from: w.at, to: best.spot))
+        w.patience = 6 + best.cost * 1.1
+        go(w, .fetch, aroundTheHeap(w, to: best.spot))
         return true
     }
     private func isTaken(_ spot: Vec3, by w: Worker) -> Bool {
         switch w.task {
         case .fetch: return w.path.last.map { length($0 - spot) < 0.62 } ?? false
         case .lift: return length(w.at - spot) < 0.62
+        case .rest: return length(w.at - spot) < 0.46
         default: return false
         }
     }
@@ -368,12 +392,13 @@ public final class Crew {
         for b in stones.bodies where b.role != .shard && !b.isHeld && b.position.y - ground < 0.8 && abs(b.position.x) < 6 { z = max(z, b.position.z + 0.5) }
         return min(z, 4.6)
     }
-    private func aroundTheHeap(from a: Vec3, to b: Vec3) -> [Vec3] {
+    private func aroundTheHeap(_ w: Worker, to b: Vec3) -> [Vec3] {
+        let a = w.at
         guard abs(a.x - b.x) > 1.2, min(a.z, b.z) < lane - 0.2 else { return [b] }
         let z = lane, way: Float = b.x > a.x ? 1 : -1
         var out: [Vec3] = []
-        if a.z < z - 0.2 && abs(a.x) < 5.2 { out.append(Vec3(a.x + way * 0.5, ground, z)) }
-        if b.z < z - 0.2 && abs(b.x) < 5.2 { out.append(Vec3(b.x - way * 0.4, ground, z + 0.05)) }
+        if a.z < z - 0.2 && abs(a.x) < 5.2 { out.append(clearOfHomes(Vec3(a.x + way * 0.5, ground, z), w)) }
+        if b.z < z - 0.2 && abs(b.x) < 5.2 { out.append(clearOfHomes(Vec3(b.x - way * 0.4, ground, z + 0.05), w)) }
         return out + [b]
     }
 
@@ -388,7 +413,8 @@ public final class Crew {
         }
         guard abs(d) > 1.8 else { return [b] }
         let z = min(max(lane, 3.7) + w.own * 1.2, 5.0), way: Float = d > 0 ? 1 : -1
-        return [Vec3(a.x + way * min(1.4, abs(d) * 0.4), ground, z), Vec3(b.x - way * 0.35, ground, z), b]
+        let out = Vec3(a.x + way * min(1.4, abs(d) * 0.4), ground, z), there = Vec3(b.x - way * 0.35, ground, z)
+        return [clearOfHomes(out, w), clearOfHomes(there, w), b]
     }
 
     private func go(_ w: Worker, _ task: Task, _ path: [Vec3]) {
@@ -401,14 +427,16 @@ public final class Crew {
         // the more stones lie about, the more people run for them, some sooner than others
         w.isJogging = task != .haul && (isGathered || isLate || Float(waiting) > 5 + w.own * 9)
     }
+    /// Metres to the right of the middle, for someone going up.
+    private static let upFiles: (Float, Float) = (-0.66, -0.16), downFile: Float = 0.46
     /// From the board to the head of the way: there on the left in two files, and back again on the right.
     private func wayUp(_ w: Worker) -> [Vec3] {
-        let file: Float = w.index % 2 == 0 ? -0.56 : -0.13, before = -1.1 / max(site.wayLength, 1)
+        let file = w.index % 2 == 0 ? Self.upFiles.0 : Self.upFiles.1, before = -1.1 / max(site.wayLength, 1)
         let out = corner + Vec3(-0.05 + file * 0.8, 0, -0.18)
-        return aroundTheHeap(from: w.at, to: out) + [site.onTheWay(before, file), site.onTheWay(0, file), site.onTheWay(1, file)]
+        return aroundTheHeap(w, to: out) + [site.onTheWay(before, file), site.onTheWay(0, file), site.onTheWay(1, file)]
     }
     private func wayDown(_ w: Worker) -> [Vec3] {
-        let file: Float = 0.42, before = -1.1 / max(site.wayLength, 1)
+        let file = Self.downFile, before = -1.1 / max(site.wayLength, 1)
         return [site.onTheWay(1, file), site.onTheWay(0, file), site.onTheWay(before, file), corner + Vec3(0.42, 0, 0.20)]
     }
     /// Whoever gets to the top first takes the first place that is still empty, so that the rows close from the back
@@ -428,110 +456,17 @@ public final class Crew {
     }
     private func send(_ w: Worker, to slot: Int) {
         w.slot = slot
-        w.path.replaceSubrange(w.entry..., with: site.wayTo(slot))
+        w.path.replaceSubrange(w.entry..., with: keepLeft(site.wayTo(slot), from: site.head))
         w.nearest = .infinity
     }
 
     // MARK: Doing it
 
-    /// One stretch of the way. Turns are rounded, and the last metre is walked straight and slowly. Returns true on arrival.
-    private func walk(_ w: Worker, _ top: Float, _ dt: Float) -> Bool {
-        guard w.step < w.path.count else { return true }
-        let goal = w.path[w.step], isLast = w.step == w.path.count - 1
-        let d = Vec3(goal.x - w.at.x, 0, goal.z - w.at.z), l = length(d)
-        w.isMoving = true
-        // nobody turns on their heel at full speed: the sharper the turn, the slower
-        let heading = Vec3(sin(w.turn), 0, cos(w.turn)), bend = l > 0.4 ? clamp((dot(heading, d / l) + 0.35) / 1.15) : 1
-        let limit = (isLast ? min(top, max(0.45, (4.4 * l).squareRoot())) : top) * mix(0.30, 1, bend)
-        let free = l > 0.05 ? room(w, d / l, dt) : 1, pace = limit * free
-        w.speed = w.speed < pace ? min(pace, w.speed + 2.8 * dt) : max(pace, w.speed - 4.5 * dt)
-        if free < 0.1, w.speed < 0.15 {
-            w.isMoving = false
-            return false
-        }
-        let stride = w.speed * dt
-        // corners are cut, and coming back the last point is only a place to look round from: nobody queues for it
-        let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : w.at.z > -4 ? 0.55 : 0.32
-        if l <= max(stride, near) {
-            if isLast, near == 0 { w.at = goal }
-            w.step += 1
-            w.nearest = .infinity
-            w.stuck = 0
-            return w.step >= w.path.count
-        }
-        // whoever gets no closer for a while stops being polite
-        if l < w.nearest - 0.05 { w.nearest = l; w.stuck = max(0, w.stuck - 0.3) } else { w.stuck += dt }
-        if w.stuck > 2.2 { w.stuck = 0 }
-        var way = d / l
-        if l > 0.5 { way = unit(way + dodge(w, way, l)) }
-        // the body turns first and the feet follow
-        let direct = clamp(1 - (l - 0.35) / 0.6)
-        let move = dot(heading, way) < -0.2 ? mix(heading, way, 0.5) * 0.6 : unit(heading * (1 - direct) + way * (direct + 0.55))
-        w.facing = atan2(way.x, way.z)
-        let rise = goal.y - w.at.y
-        ease(&w.slope, to: l > 0.3 ? rise / l : w.slope * 0.9, 9, dt)
-        w.at += move * stride
-        w.at.y += rise / l * min(stride, l)
-        return false
-    }
-    /// Nobody walks into the back of the one in front, but whoever has waited too long squeezes past. 1 is a free way.
-    private func room(_ w: Worker, _ way: Vec3, _ dt: Float) -> Float {
-        guard w.mason == nil, w.task == .haul || w.task == .back else { return 1 }
-        w.squeeze = max(0, w.squeeze - dt)
-        let need: Float = w.task == .haul ? 1.35 : 0.9
-        var free: Float = 1
-        for o in workers where o !== w && o.task == w.task && abs(o.at.y - w.at.y) < 0.8 {
-            let d = o.at - w.at, ahead = d.x * way.x + d.z * way.z
-            // side by side in the same spot, one of the two lets the other go first
-            guard ahead > (w.index > o.index ? -0.12 : 0.05), ahead < need, abs(d.x * way.z - d.z * way.x) < 0.30, cos(o.turn - w.turn) > 0.3 else { continue }
-            free = min(free, clamp((ahead - need * 0.62) / (need * 0.38)))
-        }
-        if free < 0.8 { w.isJogging = false }  // nobody overtakes at a run
-        w.held = free < 0.3 ? w.held + dt : max(0, w.held - dt)
-        if w.held > 5 { w.held = 0; w.squeeze = 1.6 }
-        return w.squeeze > 0 ? max(free, 0.7) : free
-    }
-    /// Too long without getting any closer: straight on, whoever is in the way.
-    private func isPushing(_ w: Worker) -> Bool { w.stuck > 1.2 }
-    /// Steps around stones and people in the way: past all of them on the side that needs the smaller step.
-    private func dodge(_ w: Worker, _ way: Vec3, _ left: Float) -> Vec3 {
-        guard w.at.z > -4, w.at.y < ground + 0.1, !isPushing(w) else { return .zero }
-        let side = Vec3(way.z, 0, -way.x)
-        var plus: Float = 0, minus: Float = 0
-        func avoid(_ p: Vec3, _ r: Float) {
-            let d = p - w.at, ahead = d.x * way.x + d.z * way.z, off = d.x * side.x + d.z * side.z
-            guard ahead > -0.1, ahead < min(1.4, left), abs(off) < r else { return }
-            let near = 1 - max(ahead, 0) / 1.6
-            plus = max(plus, (r + off) * near)
-            minus = max(minus, (r - off) * near)
-        }
-        for b in stones.bodies where b.role != .shard && !b.isHeld && b !== w.load && b.position.y - ground < 0.9 { avoid(b.position, 0.48) }
-        for o in workers where o !== w && o.mason == nil && o.at.z > -4 { avoid(o.at, 0.48) }
-        guard plus > 0 || minus > 0 else { return .zero }
-        // once a side is chosen it takes a good reason to change it
-        if w.passes > 0 ? plus > minus + 0.2 : minus > plus + 0.2 { w.passes = -w.passes }
-        return side * (w.passes > 0 ? min(plus * 2.6, 1.4) : -min(minus * 2.6, 1.4))
-    }
-    private func keepApart(_ dt: Float) {
-        for i in workers.indices {
-            let a = workers[i]
-            guard a.mason == nil, a.at.y < ground + 0.1, !isPushing(a) else { continue }
-            for j in i + 1..<workers.count {
-                let b = workers[j]
-                guard b.mason == nil, b.at.y < ground + 0.1, !isPushing(b) else { continue }
-                let d = Vec3(a.at.x - b.at.x, 0, a.at.z - b.at.z), l = length(d)
-                guard l < 0.44, l > 1e-4 else { continue }
-                let push = d / l * ((0.44 - l) * min(1, dt * 6))
-                if a.isMoving { a.at += push }
-                if b.isMoving { b.at -= push }
-            }
-        }
-    }
-
     private func step(_ w: Worker, _ dt: Float, _ mood: Mood) {
-        w.isMoving = false
+        (w.isWalking, w.isClose) = (false, false)
         if mood == .strike {
-            w.speed = 0
+            if w === rescue?.patient { halt(w) } else { comeToRest(w, dt) }
+            if w.isTreading { (w.speed, w.isMoving) = (0, false) }
             if w.task == .haul { w.setDown = min(1, w.setDown + dt / 0.6) }
             guard let rescue, w !== rescue.patient, w.mason == nil, w.at.y < ground + 0.02 else { return }
             let away = rescue.clears(w.at, w.stepsAside ? 0.98 : 0.80) ?? elbowRoom(w)
@@ -539,11 +474,10 @@ public final class Crew {
             if let away {
                 w.at += away * (1.1 * dt)
                 w.facing = atan2(away.x, away.z)
-                w.speed = 1.1
-                w.isMoving = true
             }
             return
         }
+        if w.setDown > 0 || !isUnderWay(w) { comeToRest(w, dt) }
         if w.setDown > 0 {  // turn back to the way first, then pick the block up again
             if w.setDown >= 1, cos(w.turn - w.facing) < 0.96 { return }
             w.setDown = max(0, w.setDown - dt / 0.7)
@@ -561,7 +495,7 @@ public final class Crew {
                     w.pause = dice.range(0.15, 0.5)
                 }
             }
-            if w.task == .home, walk(w, isGathered ? 2.8 : 1.1, dt) { w.task = .rest; w.speed = 0 }
+            if w.task == .home, walk(w, isGathered ? 2.8 : 1.1, dt) { w.task = .rest }
 
         case .fetch:
             guard let b = w.load else { w.task = .rest; return }
@@ -576,7 +510,6 @@ public final class Crew {
             if walk(w, jogs ? 2.4 : 1.28 * hurry, dt) {
                 w.task = .lift
                 w.clock = 0
-                w.speed = 0
                 w.facing = atan2(b.position.x - w.at.x, b.position.z - w.at.z)
                 w.reach = length(Vec3(b.position.x - w.at.x, 0, b.position.z - w.at.z)) / w.scale
             }
@@ -601,7 +534,7 @@ public final class Crew {
                 } else if let s = site.claim(keystone: b.role == .keystone ? b.tag : nil) {
                     w.slot = s
                     w.entry = w.path.count
-                    w.path += site.wayTo(s)
+                    w.path += keepLeft(site.wayTo(s), from: site.head)
                 } else {
                     letGo(w, slot: nil)
                     return go(w, .back, wayDown(w))
@@ -609,12 +542,16 @@ public final class Crew {
             }
             if w.slot != nil, w.step == w.entry {
                 takeFirstPlace(w)
-                if let s = w.slot, !site.isReady(s) { w.speed = 0; return }
+                if let s = w.slot, !site.isReady(s) {
+                    // the head of the queue
+                    comeToRest(w, dt)
+                    (w.isWalking, w.isQueuing, w.stuck) = (true, true, 0)
+                    return
+                }
             }
             if walk(w, (onRamp ? 1.20 : 1.28) * hurry, dt) {
                 w.task = .lay
                 w.clock = 0
-                w.speed = 0
             }
 
         case .lay:
@@ -631,9 +568,9 @@ public final class Crew {
                 }
             }
             if w.clock >= 1 {
-                let up = w.slot.map { Array(site.wayTo($0).dropLast().reversed()) } ?? []
+                let up = w.slot.map { Array(site.wayTo($0).dropLast().reversed()) } ?? [], down = wayDown(w)
                 w.slot = nil
-                go(w, .back, up + wayDown(w))
+                go(w, .back, keepLeft(up + down.prefix(1), from: w.at) + down.dropFirst())
             }
 
         case .back:
@@ -690,7 +627,7 @@ public final class Crew {
             w.isTreading = true
             return
         }
-        if w.isTreading { (w.isTreading, w.speed) = (false, 0); go(w, .home, [w.home]) }
+        if w.isTreading { w.isTreading = false; halt(w); go(w, .home, [w.home]) }
         func next() -> Bool {
             guard !isGathered, let i = site.nextToDress(mason: w.mason ?? 0) else { return false }
             w.slot = i
@@ -700,13 +637,13 @@ public final class Crew {
         case .rest:
             w.pause -= dt
             if w.pause < 0, next(), let s = w.slot {
-                go(w, .toStone, (site.isRampUp ? [site.foot, site.head] : []) + site.masonWay(s))
+                let file = Self.upFiles.1, up: [Vec3] = site.isRampUp ? [site.onTheWay(0, file), site.onTheWay(1, file)] : []
+                go(w, .toStone, up + site.masonWay(s))
             }
         case .toStone:
             if walk(w, 1.28, dt) {
                 w.task = .dress
                 w.clock = 0
-                w.speed = 0
                 w.facing = site.turn
                 w.dressing = dice.range(3, 5.5)
             }
@@ -718,10 +655,13 @@ public final class Crew {
                 go(w, .toStone, [before] + site.masonWay(s))
             } else if w.clock > w.dressing + 2.5 || isGathered, let before {
                 w.slot = nil
-                go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] + site.wayAround(from: site.foot, to: w.home) : []) + [w.home])
+                let file = Self.downFile
+                var way = [before]
+                if site.isRampUp { way += [site.onTheWay(1, file), site.onTheWay(0, file)] + site.wayAround(from: site.foot, to: w.home) }
+                go(w, .home, way + [w.home])
             }
         case .home:
-            if walk(w, isGathered ? 2.8 : 1.2, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
+            if walk(w, isGathered ? 2.8 : 1.2, dt) { w.task = .rest; w.pause = 0.5; w.facing = w.homeTurn }
         default: w.task = .rest
         }
     }
@@ -801,9 +741,9 @@ public final class Crew {
         if !w.isMoving, resting, !isInRescue { w.facing = stance(w, mood) }
         if mood == .strike, !isInRescue, !w.isMoving, w.setDown == 0 || w.setDown >= 1 {
             let f = clamp(-w.at.x * 0.05, -0.45, 0.45)
-            turn(w, to: f, 5, dt)
+            turn(w, to: f, dt)
         } else {
-            turn(w, to: w.facing, w.isMoving ? 8 : 5, dt)
+            turn(w, to: w.facing, dt)
         }
         if rescue?.tilt ?? 0 < 1.5 || w !== rescue?.patient { w.blink -= dt }
         if w.blink < -0.13 { w.blink = dice.range(1.5, 5.5) }
@@ -818,14 +758,18 @@ public final class Crew {
         w.phase -= w.phase.rounded(.down)
         return Acting.walk(phase: w.phase, speed: speed, load: load, run: w.run, style: w.style)
     }
-    /// Turns the body as fast as a person can. Whoever stands takes small steps while turning.
-    private func turn(_ w: Worker, to goal: Float, _ rate: Float, _ dt: Float) {
-        let most = (w.isMoving ? 3.6 : 3.0) * dt, by = clamp(wrapped(goal - w.turn) * (1 - exp(-rate * dt)), -most, most)
-        w.turn = wrapped(w.turn + by)
-        let isTurning = !w.isMoving && dt > 0 && abs(by) > 0.45 * dt && w.setDown == 0 && w.task != .lift && w.task != .lay
+    /// Turns the body as fast as a person can: the faster they walk the wider the bend, and whoever stands takes small steps
+    /// while turning.
+    private func turn(_ w: Worker, to goal: Float, _ dt: Float) {
+        let most: Float = w.isMoving ? min(3.4, 3.4 / max(0.5, length(w.velocity))) : 2.4
+        let want = clamp(wrapped(goal - w.turn) * (w.isMoving ? 7 : 5), -most, most)
+        w.spin += clamp(want - w.spin, -18 * dt, 18 * dt)
+        w.turn = wrapped(w.turn + w.spin * dt)
+        let isTurning = !w.isMoving && dt > 0 && abs(w.spin) > 0.4 && w.setDown == 0 && w.task != .lift && w.task != .lay
         w.shuffle = clamp(w.shuffle + (isTurning ? dt : -dt) / 0.2)
         guard w.shuffle > 0, !w.isMoving else { return }
-        w.phase += dt * 1.35
+        // about fifty degrees with each step
+        w.phase += dt * (0.75 + 0.3 * abs(w.spin))
         w.phase -= w.phase.rounded(.down)
         Acting.shuffle(&w.shown, phase: w.phase, smooth(w.shuffle))
     }
@@ -935,5 +879,3 @@ public final class Crew {
         b.lastTurn = turn
     }
 }
-
-@inline(__always) private func ease(_ v: inout Float, to goal: Float, _ rate: Float, _ dt: Float) { v += (goal - v) * (1 - exp(-rate * dt)) }

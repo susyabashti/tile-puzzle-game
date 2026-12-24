@@ -1,13 +1,13 @@
 // The seated Zeus: gold, ivory and cedar, in a hall that stays open to the front and to the sky so that he can be seen.
 import { PI } from '../math.mjs'; import { Plan } from '../plan.mjs'; import { HOLD } from '../statues.mjs';
-import { band, column, cornice, course, CREAM, GREY, LAPIS, MARBLE, paving, RED } from './greek.mjs';
+import { band, column, cornice, course, CREAM, GREY, LAPIS, MARBLE, paving, POMPEII, RED, ROSE } from './greek.mjs';
 export function olympia() {
   const k = new Plan('olympia', { top: 8.9, half: 4.7, front: 5.4 }), y = .54, S = 4.4, lift = y - .20 - .30, back = -3.5, H = 5.7, W = 8.2;
   const zeus = q => [q[0] * S, q[1] * S + lift - .28 + .02, q[2] * S - .25], at = zeus([0, 0, 0]), limestone = { stuff: 'marble', tint: MARBLE, jitter: .08 };
-  k.level(0); for (let i = 0; i < 3; i++) course(k, W + .4 + (2 - i) * .40, 8.6 + (2 - i) * .40, i * .18, .18, { z: .3, len: 1.05, deep: .6, phase: i % 2, fill: true, tint: i ? MARBLE : CREAM });
-  paving(k, W, 8.2, y + .012, { z: .3, size: .82, tints: [MARBLE, [.30, .31, .34]] });
+  k.level(0); for (let i = 0; i < 3; i++) course(k, W + .4 + (2 - i) * .40, 8.6 + (2 - i) * .40, i * .18, .18, { z: .3, len: 1.05, deep: .6, phase: i % 2, fill: true, tint: [ROSE, CREAM, MARBLE][i] });
+  paving(k, W, 8.2, y + .012, { z: .3, size: .82, tints: [MARBLE, [.16, .27, .40]] });
   k.put('slab', [0, y + .02, 3.35], [3.9, .05, 1.5], { stuff: 'glaze', tint: [.012, .012, .016] }); for (const s of [-1, 1]) { k.put('block', [0, y + .06, 3.35 + s * .82], [4.3, .13, .16], limestone); k.put('block', [s * 2.06, y + .06, 3.35], [.16, .13, 1.52], limestone); }
-  for (let i = 0; i < 4; i++) course(k, W, 5.4, y + i * .42, .42, { z: back + 2.7, len: .95, deep: .32, phase: i % 2, tint: CREAM, gap: [0, 3.78], back: false }); for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) k.put('block', [(j + .5) * W / 8 - W / 2, y + (i + .5) * .42, back + .16], [W / 8 - .008, .412, .32], { ...limestone, tint: CREAM });
+  for (let i = 0; i < 4; i++) course(k, W, 5.4, y + i * .42, .42, { z: back + 2.7, len: .95, deep: .32, phase: i % 2, tint: i ? POMPEII : MARBLE, gap: [0, 3.78], back: false }); for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) k.put('block', [(j + .5) * W / 8 - W / 2, y + (i + .5) * .42, back + .16], [W / 8 - .008, .412, .32], { ...limestone, tint: i ? POMPEII : MARBLE });
   const walls = (a, b, tint) => { for (let i = a; i < b; i++) for (let j = 0; j < 8; j++) k.put('block', [(j + .5) * W / 8 - W / 2, y + (i + .5) * .42, back + .16], [W / 8 - .008, .412, .32], { ...limestone, tint }); };
   const rows = [-2.55, -1.05, .45, 1.95], sideX = W / 2 - .36;
   k.level(1); for (const x of [-1.6, 1.6]) for (const z of [-1.15, .75]) k.put('throneLeg', [x, y, z - .2]); for (const [z, a] of [[.78, 0], [-1.15, PI]]) k.put('throneBar', [0, y + 1.1, z - .2], 1, { turn: a }); for (const s of [-1, 1]) k.put('throneBar', [s * 1.6, y + 1.1, -.4], [.56, 1, 1], { turn: s * PI / 2 });

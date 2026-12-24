@@ -2,7 +2,8 @@ import Metal
 
 /// Makes the pipelines that every part of the renderer needs.
 struct PipelineKit {
-    enum Blend { case none, over }
+    /// `hidden` leaves nothing but depth.
+    enum Blend { case none, over, hidden }
 
     let device: MTLDevice
     let library: MTLLibrary
@@ -29,6 +30,7 @@ struct PipelineKit {
             a.destinationRGBBlendFactor = .oneMinusSourceAlpha
             a.destinationAlphaBlendFactor = .oneMinusSourceAlpha
         }
+        if blend == .hidden { a.writeMask = [] }
         if depth { d.depthAttachmentPixelFormat = .depth32Float }
         return try device.makeRenderPipelineState(descriptor: d)
     }

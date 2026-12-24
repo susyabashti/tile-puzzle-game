@@ -19,6 +19,8 @@ struct WonderScene {
     }
     var standing: [Run] = []
     var yard: [Run] = []
+    /// What the next level will bring, shown before it starts. The first two values of a tint are the heights between which it can be seen.
+    var next: [Run] = []
 }
 
 /// Turns the pieces that are up, the crane and its ropes into things to draw.
@@ -56,7 +58,7 @@ final class WonderModel {
         }
     }
 
-    func update(_ site: Craneyard) {
+    func update(_ site: Craneyard, showsNext: Bool = false) {
         let place = SIMD4(site.centre, site.turn), base = simd_float4x4.translation(site.centre) * .yawed(site.turn)
         if place != shownPlace || site.changes != shown || isSettling || site.casing != shownCasing {
             (shownPlace, shown, shownCasing) = (place, site.changes, site.casing)
@@ -64,6 +66,26 @@ final class WonderModel {
             scene.standing = standing(site, base)
         }
         scene.yard = yard(site, base)
+        scene.next = showsNext ? next(site, base) : []
+    }
+
+    private func next(_ site: Craneyard, _ base: simd_float4x4) -> [WonderScene.Run] {
+        var out: [WonderScene.Run] = []
+        for g in groups {
+            let shape = book.shapes[g.shape]
+            var list: [InstanceData] = []
+            for i in g.pieces where plan.pieces[i].stage == site.layer && site.ages[i] < 0 {
+                let p = plan.pieces[i], l = p.part.map { mix(shape.low.y, shape.high.y, $0.from) } ?? -1e6, h = p.part.map { mix(shape.low.y, shape.high.y, $0.to) } ?? 1e6
+                if g.isRising, !list.isEmpty {  // one statue, whole
+                    list[0].tint.x = min(list[0].tint.x, l)
+                    list[0].tint.y = max(list[0].tint.y, h)
+                    continue
+                }
+                list.append(InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size), tint: [l, h, 0]))
+            }
+            if !list.isEmpty { out.append(WonderScene.Run(shape: g.shape, stuff: g.stuff, isRising: g.isRising, instances: list)) }
+        }
+        return out
     }
 
     // MARK: The wonder

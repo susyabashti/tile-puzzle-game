@@ -90,9 +90,11 @@ final class WonderDrawing {
             var count: Int
         }
         fileprivate var runs: [Run] = []
+        fileprivate var ghosts: [Run] = []
     }
 
     private let stone, painted, risingStone, risingPainted: MTLRenderPipelineState
+    private let ghostStone, ghostPainted, ghostStoneDepth, ghostPaintedDepth: MTLRenderPipelineState
     private let stoneShadow, paintedShadow, risingStoneShadow, risingPaintedShadow: MTLRenderPipelineState
     private let shapes: WonderShapes
 
@@ -102,6 +104,10 @@ final class WonderDrawing {
         painted = try kit.scene("paintedVertex", "paintedFragment")
         risingStone = try kit.scene("risingStoneVertex", "stoneFragment", blend: .over)
         risingPainted = try kit.scene("risingPaintedVertex", "paintedFragment")
+        ghostStone = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .over)
+        ghostPainted = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .over)
+        ghostStoneDepth = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .hidden)
+        ghostPaintedDepth = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .hidden)
         stoneShadow = try kit.shadow("stoneShadow")
         paintedShadow = try kit.shadow("paintedShadow")
         risingStoneShadow = try kit.shadow("risingStoneShadow")
@@ -111,7 +117,23 @@ final class WonderDrawing {
     // MARK: Drawing
 
     func load(_ s: WonderScene, _ arena: Arena) -> Load {
-        Load(runs: (s.standing + s.yard).map { Load.Run(shape: $0.shape, stuff: $0.stuff, isRising: $0.isRising, offset: arena.push($0.instances), count: $0.instances.count) })
+        func runs(_ list: [WonderScene.Run]) -> [Load.Run] {
+            list.map { Load.Run(shape: $0.shape, stuff: $0.stuff, isRising: $0.isRising, offset: arena.push($0.instances), count: $0.instances.count) }
+        }
+        return Load(runs: runs(s.standing + s.yard), ghosts: runs(s.next))
+    }
+
+    /// The next level's work in golden light. Only what lies in front shines, so its depth comes first.
+    func drawGhosts(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, solid: MTLDepthStencilState, readOnly: MTLDepthStencilState) {
+        guard !load.ghosts.isEmpty else { return }
+        let meshes = shapes.meshes
+        for (depth, stone, painted) in [(solid, ghostStoneDepth, ghostPaintedDepth), (readOnly, ghostStone, ghostPainted)] {
+            e.setDepthStencilState(depth)
+            for isStone in [true, false] {
+                e.setRenderPipelineState(isStone ? stone : painted)
+                for r in load.ghosts where (r.stuff != nil) == isStone { e.draw(meshes[r.shape], memory, at: r.offset, count: r.count) }
+            }
+        }
     }
 
     func draw(_ load: Load, by country: Country?, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {

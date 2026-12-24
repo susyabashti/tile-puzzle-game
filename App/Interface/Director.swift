@@ -112,7 +112,7 @@ final class Director {
         game.runsItself = true
         game.autoplay = true
         game.heldHour = 0.07
-        game.begin(5)
+        game.begin(Journey.wonder(of: min(progress.next, Journey.count - 1)).rawValue * Wonder.levels + 5)  // where the journey has got to
         game.look(at: .wonder(aside: 0.22))
         game.skip(18)
     }
@@ -132,6 +132,7 @@ final class Director {
         } else {
             game.begin(first + built, lap: progress.lap)
             game.rest(hour: 0.30)
+            game.showsNext = true
         }
         game.look(at: .wonder(aside: 0.205))
         sound?.isAway = true

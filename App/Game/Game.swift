@@ -86,6 +86,8 @@ final class Game {
     private var joy: Float = 0
     /// How long ago Ra was called.
     private(set) var sinceWrath: Float = 100
+    /// Shows in golden light what this level is going to bring.
+    var showsNext = false
     /// 0 open, 1 closed: the short dark between two days.
     private var curtain: Float = 0
     private var aspect: Float = 0
@@ -283,6 +285,7 @@ final class Game {
         level = Journey.level(next, lap: lap)
         level.seed = UInt64.random(in: 0...UInt64.max)
         isWaiting = false
+        showsNext = false
         hold = nil
         board.deal(level)
         board.isLocked = false
@@ -832,7 +835,7 @@ final class Game {
             m.update(pyramid)
             s.site = m.scene
         case .wonder(let yard, let m):
-            m.update(yard)
+            m.update(yard, showsNext: showsNext)
             s.wonder = m.scene
         }
         s.place = Journey.wonder(of: number)

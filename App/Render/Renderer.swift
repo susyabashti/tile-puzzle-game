@@ -542,6 +542,7 @@ final class Renderer {
         e.setRenderPipelineState(groundPipeline)
         e.setFragmentTexture(drifts, index: 7)
         if !leftOut.contains(.ground) { drawGround(e, memory, arena, in: country) }
+        wonders.drawGhosts(list.wonder, e, memory, solid: solid, readOnly: readOnly)
 
         e.setDepthStencilState(readOnly)
         if !scene.groundContacts.isEmpty {

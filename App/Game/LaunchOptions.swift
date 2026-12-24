@@ -13,6 +13,8 @@ import Foundation
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
+///   --rehearse          play every level (or the one of `--level`) to its end without a picture, say what went wrong, and quit
+///   --lap 1             the second journey, for `--rehearse`
 ///   --window            stay in a window instead of filling the screen
 struct LaunchOptions {
     var framesFolder: URL?
@@ -28,6 +30,8 @@ struct LaunchOptions {
     var measure: Double?
     var bench = false
     var staysInWindow = false
+    var rehearses = false
+    var lap = 0
 
     init(_ arguments: [String]) {
         var rest = arguments.dropFirst()
@@ -49,6 +53,8 @@ struct LaunchOptions {
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true
             case "--bench": bench = true
+            case "--rehearse": rehearses = true
+            case "--lap": lap = max(rest.popFirst().flatMap { Int($0) } ?? 0, 0)
             case "--window": staysInWindow = true
             default: break
             }

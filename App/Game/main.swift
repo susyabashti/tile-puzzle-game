@@ -11,6 +11,10 @@ if options.bench {
     Bench(options).run()
     exit(0)
 }
+if options.rehearses {
+    Rehearsal(options).run()
+    exit(0)
+}
 let delegate = AppDelegate(options)
 app.setActivationPolicy(.regular)
 app.delegate = delegate

@@ -214,6 +214,8 @@ public final class Crew {
 
     /// Stones that nobody has picked up yet.
     public var waiting: Int { stones.bodies.reduce(0) { $0 + ($1.role != .shard && !$1.isHeld ? 1 : 0) } }
+    /// Where everybody is.
+    public var places: [Vec3] { workers.map(\.at) }
     public var isBusy: Bool { site.isBusy || waiting > 0 || workers.contains { $0.load != nil } }
 
     /// When the last stone is up the crew gathers in front of the wonder; in the morning it goes back to the board.

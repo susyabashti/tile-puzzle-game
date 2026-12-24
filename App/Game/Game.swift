@@ -342,6 +342,18 @@ final class Game {
         }
         autoplay = false
     }
+    /// The crew goes back to work and has all its patience again.
+    func persuade() {
+        guard case .strike = stage else { return }
+        patience = 1
+        board.isLocked = false
+        stage = .playing
+    }
+    /// Stones and people that are where nobody can be: under the ground, or far away.
+    var strays: Int {
+        func isLost(_ p: SIMD3<Float>) -> Bool { !(abs(p.x) < 60 && abs(p.z) < 60 && p.y > Place.ground - 0.6 && p.y < 30) }
+        return blocks.filter { isLost($0.body.position) }.count + crew.places.filter(isLost).count
+    }
     /// The time is up.
     func loseHeart() { patience = 0 }
 

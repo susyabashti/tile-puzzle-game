@@ -24,6 +24,11 @@ final class Rescue {
     private var speed: Float = 0
     private var hasLanded = false
     var isOver: Bool { stage == .over }
+    /// The patient on the ground, from the feet to the head, once down and until carried off.
+    var lying: (feet: Vec3, head: Vec3)? {
+        guard tilt > 1.2, stage.rawValue < Stage.moving.rawValue || (stage == .moving && u < 0.45) else { return nil }
+        return (feet, feet + Vec3(head * Self.tall, 0, 0))
+    }
 
     private static let arm: Float = 1.15, tall: Float = 1.42
     private static let high: Float = 0.64, low: Float = 0.17
@@ -176,9 +181,20 @@ final class Rescue {
 
     // MARK: Room
 
+    /// Stones that lie where the stretcher has to pass are pushed out of its way. Returns how fast a stone at `p` has to go, or nothing.
+    func pushes(_ p: Vec3) -> Float? {
+        guard stage != .over, clock > Self.comeAt, p.y < ground + 0.6 else { return nil }
+        let reach = Self.arm + 0.72, wide: Float = 0.62, off = p.z - spot.z
+        let from = stretcher.x - reach - (stage == .coming ? 1.6 : 0), to = stretcher.x + reach + (stage == .leaving ? 1.6 : 0)
+        guard p.x > from, p.x < to, abs(off) < wide else { return nil }
+        // towards the board only where nobody lies
+        let isBehind = off < 0 && abs(p.x - spot.x) > Self.tall / 2 + 0.3
+        return (isBehind ? -1 : 1) * (0.5 + 2.2 * (1 - abs(off) / wide))
+    }
+
     /// Where somebody at `p` should go to be out of the way, or nothing.
     func clears(_ p: Vec3, _ need: Float) -> Vec3? {
-        let lying = Vec3(clamp(p.x, spot.x - 0.8, spot.x + 0.8), 0, feet.z)
+        let lying = Vec3(clamp(p.x, spot.x - 0.9, spot.x + 0.9), 0, feet.z - 0.15)
         var from = stretcher.x - Self.arm, to = stretcher.x + Self.arm
         switch stage {
         case .coming: from = max(from - 3.2, spot.x - Self.arm)

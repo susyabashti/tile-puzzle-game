@@ -277,8 +277,8 @@ enum Acting {
     /// Flat on the back, stiff as a plank. The body still thinks it stands: whoever draws it tips it over.
     static func lie(_ t: Float, swing: Float, isCarried: Bool) -> Pose {
         var p = Pose()
-        p.leftFoot = Pose.Foot(at: Vec3(0.13, ankle + 0.10, 0.15), pitch: 0.25, yaw: 0.35)
-        p.rightFoot = Pose.Foot(at: Vec3(-0.10, ankle, 0.01), pitch: 0.35, yaw: -0.35)
+        p.leftFoot = Pose.Foot(at: Vec3(0.13, ankle + 0.015, 0.03), pitch: 0.25, yaw: 0.35)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.10, ankle, 0), pitch: 0.35, yaw: -0.35)
         p.chest = Vec3(-0.03 - 0.02 * sin(t * 2.6), 0, 0)
         p.head = Vec3(-0.06, isCarried ? -0.25 + 0.08 * swing : 0.12, 0)
         p.leftHand = swoon(1)

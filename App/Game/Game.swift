@@ -810,6 +810,12 @@ final class Game {
             s.people.append((at.z > -8, p))
             if at.y < Place.ground + 0.05 { s.groundContacts.append(SIMD4(at.x, at.z, 0.27, 0.95)) }
         }
+        if let l = crew.lying {
+            for i in 1..<7 {
+                let p = mix(l.feet, l.head, Float(i) / 6.6)
+                s.groundContacts.append(SIMD4(p.x, p.z, i > 2 && i < 6 ? 0.24 : 0.17, 0.8))
+            }
+        }
         for p in crew.props {
             s.tools[p.tool, default: []].append(InstanceData(.translation(p.at) * .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))) * .scale(SIMD3(repeating: 0.8))))
         }

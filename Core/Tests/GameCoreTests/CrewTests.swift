@@ -160,11 +160,14 @@ import Testing
         crew.fit(halfWidth: 10)
         for i in 0..<14 { stones.add(.block, at: Vec3(Float(i % 7) - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
         run(stones, crew, 7)
-        var fell = 0, met = 0, story = "", seconds = 0
+        var fell = 0, met = 0, inTheWay = 0, story = "", seconds = 0
         for _ in 0..<16 {
             run(stones, crew, 1, .strike) {
                 for e in crew.takeEvents() { if case .fainted = e { fell += 1 } }
                 guard crew.count == crew.workers.count + 2 else { return }
+                if let s = crew.props.first(where: { $0.tool == .stretcher })?.at, s.y < -5.3 {
+                    inTheWay += stones.bodies.filter { $0.role != .shard && abs($0.position.x - s.x) < 1.55 && abs($0.position.z - s.z) < 0.40 && $0.position.y < -5.0 }.count
+                }
                 for i in crew.workers.count..<crew.count {
                     for w in crew.workers where w.mason == nil && w.at.y < -5.5 && length(w.at - crew.place(i)) < 0.30 { met += 1; story += " \(w.index)" }
                 }
@@ -172,10 +175,11 @@ import Testing
             seconds += 1
             if let p = crew.props.first(where: { $0.tool == .stretcher }) { story += " \(seconds)s:\(p.at.x)" }
         }
-        print("crew: the stretcher" + story + ", bearers ran into \(met)")
+        print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay)")
         #expect(fell == 1)
         #expect(!crew.props.contains { $0.tool == .stretcher })
         #expect(met < 12)
+        #expect(inTheWay < 40)
         let gone = crew.workers.filter { $0.at.x > 11 && $0.at.z > 0 }.count
         #expect(gone == 1)
         crew.reset()

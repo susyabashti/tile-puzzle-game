@@ -107,7 +107,7 @@ final class Renderer {
         march = try kit.compute("marchClouds")
         smoothClouds = try kit.compute("smoothClouds")
         mixHours = try kit.compute("mixHours")
-        let words = WordShapes(Part.headings, scale: 2)
+        let words = WordShapes(SevenWonders.Part.headings, scale: 2)
         crowd = try Crowd(kit)
         wonder = try SiteDrawing(kit)
         landscape = try Landscape(kit)

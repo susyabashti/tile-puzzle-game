@@ -208,6 +208,9 @@ public final class Crew {
     /// Something broke on the board: everyone looks up.
     public func lookUp() { alert = 1.6 }
 
+    /// Whoever has fainted, from the feet to the head, while they lie on the ground.
+    public var lying: (feet: Vec3, head: Vec3)? { rescue?.lying }
+
     /// Stones that nobody has picked up yet.
     public var waiting: Int { stones.bodies.reduce(0) { $0 + ($1.role != .shard && !$1.isHeld ? 1 : 0) } }
     public var isBusy: Bool { waiting > 0 || workers.contains { $0.load != nil } }
@@ -284,6 +287,11 @@ public final class Crew {
         if mood == .strike {
             if rescue == nil { rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge) }
             if let at = rescue?.update(dt) { events.append(.fainted(at)) }
+            for b in stones.bodies where b.role != .shard && !b.isHeld {
+                guard let speed = rescue?.pushes(b.position) else { continue }
+                b.wake()
+                b.velocity.z += (speed - b.velocity.z) * min(1, 12 * dt)
+            }
         } else {
             rescue = nil
         }
@@ -497,7 +505,7 @@ public final class Crew {
             w.speed = 0
             if w.task == .haul { w.setDown = min(1, w.setDown + dt / 0.6) }
             guard let rescue, w !== rescue.patient, w.mason == nil, w.at.y < ground + 0.02 else { return }
-            let away = rescue.clears(w.at, w.stepsAside ? 0.80 : 0.62)
+            let away = rescue.clears(w.at, w.stepsAside ? 0.98 : 0.80) ?? elbowRoom(w)
             w.stepsAside = away != nil
             if let away {
                 w.at += away * (1.1 * dt)
@@ -601,6 +609,18 @@ public final class Crew {
             }
         case .toStone, .dress: break
         }
+    }
+    /// On strike nobody stands in front of somebody else: the later one of two steps aside, unless a stone lies there.
+    private func elbowRoom(_ w: Worker) -> Vec3? {
+        let need: Float = w.stepsAside ? 0.74 : 0.60
+        for o in workers where o.index < w.index && o.mason == nil && o.at.y < ground + 0.1 && o !== rescue?.patient {
+            let dx = w.at.x - o.at.x, dz = w.at.z - o.at.z
+            guard abs(dx) < need, abs(dz) < 0.9 else { continue }
+            let way: Float = dx == 0 ? 1 : dx.sign == .minus ? -1 : 1, next = w.at + Vec3(way * 0.25, 0, 0)
+            guard abs(next.x) < edge - 0.4, !stones.bodies.contains(where: { $0.role != .shard && !$0.isHeld && length($0.position - next) < 0.55 }) else { continue }
+            return Vec3(way, 0, 0)
+        }
+        return nil
     }
     private func isReady(_ slot: Int) -> Bool {
         let c = site.slots[slot].course

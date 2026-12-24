@@ -51,6 +51,8 @@ final class Country {
     var meadow: SIMD4<Float> { SIMD4(mix(region.darkGrass, region.lightGrass, 0.45), region.meadow) }
     var ripples: Float { region.ripples }
     static let gizaDust = SIMD3<Float>(0.62, 0.44, 0.27)
+    /// The sand round Giza: gold rather than brown.
+    static let gizaSand = SIMD3<Float>(0.71, 0.54, 0.31)
 
     /// Where the water lies and what colour it has.
     func fill(_ u: inout FarUniforms) {

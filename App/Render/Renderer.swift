@@ -284,7 +284,7 @@ final class Renderer {
         u.sunDirection = h.moon > 0.6 ? moon : sun
         u.dust = h.dust
         u.groundHeight = Place.ground
-        u.dustColour = country?.dust ?? Country.gizaDust
+        u.dustColour = country?.dust ?? Country.gizaSand
         u.ripples = country?.ripples ?? 1
         u.meadow = country?.meadow ?? .zero
         u.viewport = SIMD2(Float(size.x), Float(size.y))
@@ -683,11 +683,12 @@ final class Renderer {
             let look = tiles[i]
             let m = i == 7
                 ? Self.material(look, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1, glow: 3)
-                : Self.material(look, coat: 1, environment: 1.55, fine: gemFine, polish: 0.20, patina: 0.42, depth: 0.10, glow: i == 6 ? 2 : 1)
+                : Self.material(look, coat: 1, environment: 1.35, fine: gemFine, polish: 0.20, patina: 0.42, depth: 0.10, glow: i == 6 ? 2 : 1)
             out.carved.append(Item(mesh: i == 7 ? keystonePlate : plate, look: look, material: arena.push(m), instances: arena.push(scene.runes[i]), count: scene.runes[i].count,
                 shadowMesh: i == 7 ? keystoneShadow : plateShadow))
         }
-        let slabMaterials = slabs.map { arena.push(Self.material($0, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1, glow: 4)) }
+        let glazeFine = SIMD4<Float>(1, 0.8, 0.12, 0.22)
+        let slabMaterials = slabs.map { arena.push(Self.material($0, coat: 1, environment: 1.1, fine: glazeFine, polish: 0.28, patina: 0.5, glow: 4)) }
         for s in scene.shards {
             out.carved.append(Item(mesh: shardMeshes[s.pattern][s.piece], look: slabs[s.slab], material: slabMaterials[s.slab], instances: arena.push(s.instance), count: 1))
         }

@@ -82,7 +82,7 @@ fragment float4 landFragment(LandOut in [[stage_in]], constant FrameUniforms& fr
     float3 c = frame.dustColour * (.52 + .62 * fbm(w.xz * .30)) * (.94 + .12 * fbm(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
     // fields along the river, dark mud at its edge
     float green = sstep(23., 15., bank + 7. * fbm(w.xz * .13)) * step(12., bank + 3.);
-    c = mix(c, mix(float3(.055, .13, .022), float3(.16, .24, .05), fbm(w.xz * float2(.5, 1.4))) * (.6 + .7 * vn(w.xz * float2(2.2, 5.))), green * .95);
+    c = mix(c, mix(float3(.040, .16, .022), float3(.17, .34, .045), fbm(w.xz * float2(.5, 1.4))) * (.6 + .7 * vn(w.xz * float2(2.2, 5.))), green * .95);
     c = mix(c, float3(.12, .075, .04), sstep(14., 11.5, bank) * .8);
     float3 n = normalize(in.normal);
     float phase = (w.z * 1.5 + w.x * .5) * 2.6 + 9. * fbm(w.xz * .22), ripple = sin(phase) * sstep(3., .8, fwidth(phase));
@@ -245,5 +245,5 @@ vertex LampOut lampVertex(uint vid [[vertex_id]], uint iid [[instance_id]], cons
     return o;
 }
 fragment float4 lampFragment(LampOut in [[stage_in]], constant FarUniforms& u [[buffer(4)]]) {
-    return float4(float3(5., 2.1, .5) * in.strength * u.lamp, u.lamp);
+    return float4(float3(4.6, 1.75, .36) * in.strength * u.lamp, u.lamp);
 }

@@ -63,15 +63,15 @@ struct Hour {
     static let all: [Hour] = [
         // sunrise
         Hour(
-            time: 0, direction: [-0.86, 0.46, 0.6], key: [1, 0.76, 0.52], keyStrength: 3.7, sky: [0.42, 0.56, 1], ground: [0.6, 0.36, 0.22],
-            hemisphere: 0.44, rim: [1, 0.6, 0.34], rimStrength: 1, rimDirection: [-8, 2.5, -4], ambient: 0.34, sunElevation: 0.075, skyExposure: 13,
-            night: 0, moon: 0, disc: [6.5, 4, 1.7], discRadius: 0.015, sunGlow: [1.15, 0.6, 0.27], warmth: [1.08, 0.91, 0.98],
+            time: 0, direction: [-0.86, 0.46, 0.6], key: [1, 0.84, 0.64], keyStrength: 3.7, sky: [0.42, 0.58, 1.1], ground: [0.6, 0.42, 0.36],
+            hemisphere: 0.52, rim: [1, 0.6, 0.34], rimStrength: 1, rimDirection: [-8, 2.5, -4], ambient: 0.34, sunElevation: 0.075, skyExposure: 13,
+            night: 0, moon: 0, disc: [6.5, 4, 1.7], discRadius: 0.015, sunGlow: [1.05, 0.6, 0.36], warmth: [1.08, 0.91, 0.98],
             cloudSun: [1.9, 0.92, 0.44], cloudAmbient: [0.3, 0.36, 0.66], cloudLow: [0.34, 0.25, 0.36], cloudCover: 0.47, belt: [0.26, 0.06, 0.2],
-            zenith: [0.04, 0.13, 0.48], fog: [0.72, 0.55, 0.68], fogSun: [1.45, 0.88, 0.46], fogDensity: 0.0046, farSun: [1, 0.68, 0.4],
-            farSunStrength: 2.1, farSky: [0.58, 0.66, 0.92], farGround: [0.55, 0.36, 0.24], farHemisphere: 0.62, skyReflection: [0.22, 0.2, 0.26],
+            zenith: [0.04, 0.13, 0.48], fog: [0.56, 0.54, 0.9], fogSun: [1.35, 0.86, 0.64], fogDensity: 0.0038, farSun: [1, 0.8, 0.58],
+            farSunStrength: 2.1, farSky: [0.5, 0.62, 1.1], farGround: [0.5, 0.4, 0.38], farHemisphere: 0.62, skyReflection: [0.2, 0.22, 0.34],
             fire: 0.75, skin: [0.56, 0.38, 0.25], water: [0.36, 0.44, 0.6], dust: 1, motes: [1.5, 1, 0.55], lamp: 0.25,
             grade: Grade(bloom: 0.16, threshold: 1.25, vignette: 0.2, exposure: 0.98, saturation: 1.32, contrast: 1.14, lift: [0.005, 0.004, 0.007],
-                         gain: [1.01, 1, 1], rays: 0.42, rayColour: [1, 0.62, 0.34])),
+                         gain: [1.01, 1, 1], rays: 0.42, rayColour: [1, 0.72, 0.5])),
         // morning
         Hour(
             time: 0.22, direction: [-0.6, 0.84, 0.62], key: [1, 0.92, 0.79], keyStrength: 3.75, sky: [0.44, 0.68, 1.1], ground: [0.78, 0.6, 0.4], hemisphere: 0.5,
@@ -96,15 +96,15 @@ struct Hour {
                          gain: [1.015, 1, 0.99], rays: 0.14, rayColour: [1, 0.85, 0.6])),
         // golden hour
         Hour(
-            time: 0.68, direction: [0.64, 0.66, 0.7], key: [1, 0.75, 0.46], keyStrength: 4.2, sky: [0.42, 0.42, 1], ground: [0.66, 0.36, 0.18], hemisphere: 0.34,
+            time: 0.68, direction: [0.64, 0.66, 0.7], key: [1, 0.82, 0.56], keyStrength: 4.2, sky: [0.42, 0.46, 1.1], ground: [0.62, 0.4, 0.3], hemisphere: 0.42,
             rim: [1, 0.5, 0.2], rimStrength: 1.5, rimDirection: [8, 2.6, -5], ambient: 0.28, sunElevation: 0.062, skyExposure: 14, night: 0, moon: 0,
-            disc: [6.2, 2.7, 0.62], discRadius: 0.0165, sunGlow: [1.45, 0.66, 0.2], warmth: [1.14, 0.9, 0.9], cloudSun: [2.3, 0.86, 0.26],
+            disc: [6.2, 2.7, 0.62], discRadius: 0.0165, sunGlow: [1.3, 0.6, 0.24], warmth: [1.14, 0.9, 0.9], cloudSun: [2.3, 0.86, 0.26],
             cloudAmbient: [0.26, 0.26, 0.52], cloudLow: [0.34, 0.17, 0.24], cloudCover: 0.52, belt: [0.34, 0.05, 0.2], zenith: [0.08, 0.09, 0.5],
-            fog: [0.6, 0.36, 0.44], fogSun: [1.45, 0.7, 0.28], fogDensity: 0.0044, farSun: [1, 0.56, 0.24], farSunStrength: 2.7,
-            farSky: [0.52, 0.48, 0.72], farGround: [0.55, 0.3, 0.16], farHemisphere: 0.62, skyReflection: [0.26, 0.19, 0.18], fire: 1.1,
+            fog: [0.5, 0.38, 0.72], fogSun: [1.15, 0.56, 0.36], fogDensity: 0.0031, farSun: [1, 0.68, 0.4], farSunStrength: 2.7,
+            farSky: [0.48, 0.5, 0.95], farGround: [0.5, 0.34, 0.28], farHemisphere: 0.62, skyReflection: [0.24, 0.2, 0.28], fire: 1.1,
             skin: [0.62, 0.4, 0.24], water: [0.52, 0.26, 0.16], dust: 0.95, motes: [1.6, 1, 0.5], lamp: 0.45,
             grade: Grade(bloom: 0.16, threshold: 1.2, vignette: 0.26, exposure: 0.97, saturation: 1.3, contrast: 1.15, lift: [0.005, 0.003, 0.006],
-                         gain: [1.02, 1, 0.985], rays: 0.56, rayColour: [1, 0.52, 0.2])),
+                         gain: [1.02, 1, 0.985], rays: 0.56, rayColour: [1, 0.58, 0.3])),
         // dusk
         Hour(
             time: 0.8, direction: [0.56, 0.8, 0.7], key: [0.52, 0.68, 0.96], keyStrength: 1.55, sky: [0.3, 0.44, 1], ground: [0.2, 0.19, 0.24],

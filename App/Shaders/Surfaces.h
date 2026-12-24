@@ -53,16 +53,12 @@ struct Carver {
         float3 c;
         c = mix(float3(.30, .200, .120), float3(.56, .425, .285), n);
         c = mix(c, float3(.68, .55, .39), sstep(.5, .8, b) * .5);
-        c = mix(c, float3(.44, .21, .085), sstep(.56, .76, fbm(p * 1.6 + 3. + seed)) * .45);
-        c *= .66 + .50 * f;
+        c = mix(c, float3(.44, .21, .085), sstep(.56, .76, fbm(p * 1.6 + 3. + seed)) * .20);
+        c *= .76 + .36 * f;
         rough = .80 + .14 * f;
         return c;
     }
 
-    float3 slabRock(float2 p, thread float& r) {  // pale limestone, the stone that the blocks are made of
-        float3 c = rock(p, r);
-        return mix(c * 1.25, float3(.92, .79, .58) * (.70 + .50 * fbm(p * 5. + seed)), .72);
-    }
 
     float3 gem(float2 p, int k, thread float& metal, thread float& rough) {
         float2 w = p + .10 * float2(fbm(p * 4. + seed), fbm(p * 4. + seed + 9.));
@@ -216,11 +212,14 @@ struct Carver {
         s.rough = .9;
         s.sss = 0.;
         if (!m) return s;
-        float r;
-        s.alb = slabRock(p * 1.2 + seed, r) * mix(1., .30, ck) * mix(1., .55, fine) * mix(1., .75, hair) * (.90 + .2 * v.z) *
-                mix(1.18, 1., sstep(.0, .03, e));
-        s.rough = r;
-        s.sss = max(ck, .6 * fine);  // where the fire shows through
+        // faience: a thick turquoise glaze, deeper where it has run together, worn down to the pale body along the rim
+        float n = fbm(p * 3.4 + seed), q = fbm(p * 19. + seed), run = fbm(float2(p.x * 9., p.y * 2.2) + seed);
+        float3 glaze = mix(float3(.002, .215, .260), float3(.010, .560, .540), sstep(.22, .78, n * .65 + run * .35));
+        glaze = mix(glaze, float3(.16, .86, .76), sstep(.62, .86, q) * .35) * (.86 + .28 * v.z);
+        float bare = sstep(.020, .004, e) * sstep(.40, .58, fbm(p * 8. + seed + 2.));
+        s.alb = mix(glaze, float3(.88, .78, .58), bare) * mix(1., .16, ck) * mix(1., .45, fine) * mix(1., .72, hair);
+        s.rough = mix(.13 + .07 * q, .80, max(bare, ck));
+        s.sss = max(ck, .6 * fine);  // where the light shows through
         return s;
     }
 
@@ -250,7 +249,7 @@ struct Carver {
         s.sss = 0.;
         if (!m) return s;
         float n = fbm(p * 7.), q = fbm(p * 23.);
-        s.alb = mix(float3(.004, .045, .26), float3(.010, .150, .66), n) * (.75 + .5 * q);
+        s.alb = mix(float3(.002, .012, .085), float3(.004, .036, .235), n) * (.75 + .5 * q);
         float me = max(max(ge, sstep(.004, -.004, st)), bw);
         s.alb = mix(s.alb, kGold * (.75 + .3 * n), me);
         s.metal = me;
@@ -342,8 +341,8 @@ struct Carver {
         s.sss = 0.;
         if (!m) return s;
         float r;
-        s.alb = rock(p * .55, r) * float3(1.52, 1.28, .98) * (.80 + .34 * bid);
-        s.alb *= mix(1., .55, pit * .7) * mix(1., .30, jo) * mix(1., 1.22, sstep(.05, .0, min(o, e)) + chip * .5);
+        s.alb = rock(p * .55, r) * float3(1.40, 1.27, 1.06) * (.84 + .26 * bid);
+        s.alb *= mix(1., .74, pit * .7) * mix(1., .30, jo) * mix(1., 1.22, sstep(.05, .0, min(o, e)) + chip * .5);
         s.rough = r;
         float f6 = fbm(p * 6. + 2.), f2 = fbm(p * 2.3 + 7.);
         float keep = sstep(.34, .56, f6 * .62 + f2 * .45), leaf = sstep(.24, .38, f6 * .6 + f2 * .45);
@@ -408,7 +407,7 @@ struct Carver {
         if (!m) return s;
         float3 c = mix(float3(.60, .585, .56), float3(.93, .91, .87), clamp(n * .45 + f * .62, 0., 1.));
         c = mix(c, float3(.90, .74, .52), sstep(.48, .74, b) * .55);
-        c = mix(c, float3(.70, .47, .27), sstep(.60, .80, fbm(p * 1.7 + 31.)) * .38);
+        c = mix(c, float3(.70, .47, .27), sstep(.60, .80, fbm(p * 1.7 + 31.)) * .14);
         c *= (.84 + .32 * g) * (1. - .26 * pit) * (1. - .22 * shell) * (1. - .45 * ck) * (1. + .035 * ch);
         s.alb = c;
         s.rough = .80 + .18 * f;

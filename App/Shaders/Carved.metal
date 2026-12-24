@@ -72,14 +72,16 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     colour *= colour * m.tint;
     float deep = 0., embers = 0.;
     if (m.glow == 4) {  // what shines through the cracks of a tile, not a gem
-        embers = finish.z;
+        embers = onWall ? 0. : finish.z;
         finish.z = 0.;
-        if (in.effect.y > 1.5) {  // still whole: bound in red enamel, which breaks away first
+        if (onWall) {  // the glaze is only skin deep
+            colour = float3(.86, .72, .50);
+            finish.x = .85;
+        } else if (in.effect.y > 1.5) {  // takes two hits: the first breaks a cover of red enamel, held by a line of gold
             float2 q = abs(in.local);
-            float ring = max(q.x, q.y), band = sstep(.385, .392, ring) * sstep(.478, .471, ring);
-            float line = max(sstep(.010, .004, abs(ring - .388)), sstep(.010, .004, abs(ring - .474)));
-            colour = mix(mix(colour, float3(.78, .012, .020), band), kGold, line);
-            finish.x = mix(mix(finish.x, .16, band), .24, line);
+            float ring = max(q.x, q.y), line = sstep(.011, .005, abs(ring - .470));
+            colour = mix(float3(.80, .010, .018) * (.55 + 1.1 * colour.g), kGold, line);
+            finish.x = mix(.13, .24, line);
             finish.y = line;
             embers = 0.;
         }
@@ -166,17 +168,16 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         wave *= wave;
         float2 q = abs(in.local);
         float rim = sstep(.36, .42, max(q.x, q.y));
-        emission += float3(1., .75, .4) * glow;
-        emission += float3(1.9, .62, .10) * embers * (.75 + 1.5 * wave + 2. * glow);
-        float3 warm = in.effect.y > 1.5 ? float3(.30 + .35 * wave) : float3(1., .86, .62) * (.20 + .30 * wave);
-        emission += colour * warm * rim;
+        emission += float3(1., .62, .25) * max(glow - .45, 0.) * 1.6 + colour * min(glow, .45) * 3.;  // the call of the last ones, and the heat before it breaks
+        emission += float3(2.0, 1.45, .55) * embers * (.55 + 1.3 * wave + 2. * glow);
+        emission += colour * rim * (onWall ? 0. : .42 + .55 * wave);
     }
 
     Finish f;
     f.albedo = colour;
     f.roughness = rough;
     f.metallic = finish.y;
-    f.coat = m.coat * (1. - finish.y);
+    f.coat = m.coat * (1. - finish.y) * sstep(.75, .40, finish.x);
     f.coatRoughness = m.coatRoughness;
     f.environment = m.environment;
     f.occlusion = ao;

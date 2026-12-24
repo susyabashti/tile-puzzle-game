@@ -81,7 +81,7 @@ fragment float4 paintedFragment(PaintedOut in [[stage_in]], constant FrameUnifor
     f.albedo = in.colour * mix(.82 + .36 * vn(in.local.xy * 23. + in.local.z * 17.), 1., in.finish.y);
     f.roughness = in.finish.x;
     f.metallic = in.finish.y;
-    f.coat = 0.;
+    f.coat = (1. - in.finish.y) * sstep(.42, .20, in.finish.x) * .6;  // glaze and enamel shine, cloth and leaves do not
     f.coatRoughness = .1;
     f.environment = 1.;
     f.occlusion = 1.;

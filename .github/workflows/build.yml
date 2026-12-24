@@ -21,18 +21,20 @@ jobs:
       - run: swift --version
       - run: swift test --package-path Core 2>&1
 
-  shaders:
-    name: Shaders
+  app:
+    name: App
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Compile every shader
+      - name: Build
         run: |
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-          status=0
-          for f in App/Shaders/*.metal; do
-            echo "== $f"
-            xcrun -sdk macosx metal -std=metal3.2 -mmacosx-version-min=15.0 -I App/Shaders -Wall -c "$f" -o "/tmp/$(basename "$f").air" || status=1
-          done
-          exit $status
+          xcodebuild -project SevenWonders.xcodeproj -scheme SevenWonders -configuration Release -derivedDataPath build -quiet build
+      - name: Draw a few frames
+        run: build/Build/Products/Release/SevenWonders.app/Contents/MacOS/SevenWonders --frames frames --size 1728x1117 --at 0.6,2,4,7 --play
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames
+          path: frames

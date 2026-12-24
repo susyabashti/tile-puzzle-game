@@ -1,6 +1,13 @@
 // Runes, tiles, floor and frame: flat outlines lifted to their carved height, lit as real gold, stone and gems.
 #include "Lighting.h"
 
+constant bool kGround [[function_constant(0)]];  // the forecourt, with sand blown over its paving
+
+struct CarvedVertex {
+    packed_float3 position;
+    packed_float3 normal;
+    float wall;  // 1 on the side walls
+};
 struct CarvedOut {
     float4 position [[position]];
     float3 world;
@@ -57,11 +64,11 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
                                texture2d<float> metalGrain [[texture(4)]], texturecube_array<float> environment [[texture(5)]],
                                depth2d<float> shadowMap [[texture(6)]]) {
     bool onWall = in.wall > .5;
-    float4 q = relief.sample(kSharp, in.uv);
-    float ao = mix(q.w, .75, in.wall);
-    float3 n = float3(q.xy, sqrt(max(0., 1. - dot(q.xy, q.xy))));
-    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : colourMap.sample(kSharp, in.uv).rgb;
-    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : finishMap.sample(kSharp, in.uv);  // rough, metal, glass
+    float4 carving = kGround ? relief.sample(kRepeat, in.uv) : relief.sample(kSharp, in.uv);
+    float ao = mix(carving.w, .75, in.wall);
+    float3 n = float3(carving.xy, sqrt(max(0., 1. - dot(carving.xy, carving.xy))));
+    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
+    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
     colour *= colour * m.tint;
     float deep = 0.;
 
@@ -87,6 +94,23 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
             deep = gem * (c1 * .62 + c2 * .38);
             colour *= mix(1., .52 + .95 * c1 * .7 + .55 * c2, gem);
         }
+    }
+
+    float cover = 1.;
+    if (kGround) {
+        float2 q = in.local;
+        float drift = fbm(q * .42) * 5. + fbm(q * 2.1) * 1.2;
+        float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, fbm(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * fbm(q * 3.)));
+        float phase = q.y * 14. + q.x * 3.4 + 15. * fbm(q * .42), ripple = pow(.5 + .5 * sin(phase), 2.2);
+        float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, fbm(q * .23 + 9.)));
+        float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
+        float3 dune = frame.dustColour * (.70 + .46 * fbm(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples) * (1. + near_ * .30 * (vn(q * 34.) - .5));
+        dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)));
+        colour = mix(colour, dune, sand);
+        n = normalize(mix(n, float3(-.10 * cos(phase) * ripples, -.40 * cos(phase) * ripples, 1.), sand));
+        finish.x = mix(finish.x, .96, sand);
+        ao = mix(ao, 1., sand);
+        cover = sstep(34., 20., q.y + 1.5 * sin(q.x * .5));
     }
 
     float3 normal = onWall ? normalize(in.wallNormal) : normalize(frameOf * n);
@@ -129,7 +153,9 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     f.glass = step(.02, finish.z);
     f.emission = emission;
     LightContext c = {frame, environment, shadowMap};
-    return float4(shade(c, f, in.world, normal, view, in.position.xy), 1.) * in.opacity;
+    float3 lit = shade(c, f, in.world, normal, view, in.position.xy);
+    if (kGround) lit = throughAir(frame, lit, in.world);
+    return float4(lit, 1.) * in.opacity * cover;
 }
 
 // ---- soft contact shadow under each rune ----

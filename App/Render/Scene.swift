@@ -1,0 +1,47 @@
+import simd
+
+/// Everything the renderer needs to know to draw one frame. The game fills it in; the renderer only reads it.
+struct Scene {
+    struct Shard {
+        var slab: Int
+        var pattern: Int
+        var piece: Int
+        var instance: InstanceData
+    }
+
+    var camera: Camera
+    /// The same camera without the sway that follows the pointer, so sun and moon stay put.
+    var steadyCamera: Camera
+    var hour: Float = 0
+    var time: Float = 0
+    var runes: [[InstanceData]] = Array(repeating: [], count: 8)
+    var slabs: [[InstanceData]] = Array(repeating: [], count: 3)
+    var shards: [Shard] = []
+    var blocks: [InstanceData] = []
+    var chips: [InstanceData] = []
+    /// x, y, z and size of the soft shadow under each rune.
+    var contacts: [SIMD4<Float>] = []
+    var particles: [ParticleData] = []
+    var patience: Float = 1
+    var alarm: Float = 0
+    var gems: SIMD4<Float> = .zero
+    var fade: Float = 0
+}
+
+extension InstanceData {
+    init(_ model: simd_float4x4, glow: Float = 0, line: Bool = false, vary: Float = 0, opacity: Float = 1, tint: SIMD3<Float> = .one) {
+        self.init(model: model, effect: SIMD4(glow, line ? 1 : 0, vary, opacity), tint: SIMD4(tint, 1))
+    }
+}
+
+/// Where things stand. One unit is one cell of the board.
+enum Place {
+    static let half: Float = 3.5
+    static let floor: Float = -0.1
+    static let ground: Float = -5.55
+    static let tube = SIMD3<Float>(0, 4.77, 0.38)
+    static let tubeLength: Float = 6.76
+    static let tubeRadius: Float = 0.15
+    static let sockets: [SIMD3<Float>] = [-1.38, -0.46, 0.46, 1.38].map { SIMD3($0, -4.86, 0.33) }
+    static let gemRadius: Float = 0.225
+}

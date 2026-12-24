@@ -1,0 +1,448 @@
+import Foundation
+import GameCore
+import simd
+
+/// The living world: the board, the stones that fall out of it, the light of the day and everything that sparkles.
+final class Game {
+    let board: Board
+    private(set) var stones = RigidWorld(ground: Place.ground)
+    private(set) var particles = Particles()
+    private var chips: [Chip] = []
+    private var time: Float = 0
+
+    /// 0 sunrise, 1 deep night. It follows the work, unless it is set by hand.
+    var hour: Float = 0
+    var heldHour: Float?
+
+    private struct Fragment {
+        let body: Body
+        let slab: Int
+        let pattern: Int
+        let piece: Int
+        let life: Float
+    }
+    private var fragments: [Fragment] = []
+    private struct Stone {
+        let body: Body
+        let vary: Float
+        let tint: SIMD3<Float>
+        var fade: Float = 1
+    }
+    private var blocks: [Stone] = []
+    private struct Leaving {
+        var at: SIMD3<Float>
+        let seed: Float
+        var age: Float = 0
+        var body: Body?
+    }
+    private var keystones: [Leaving] = []
+
+    private var shake: Float = 0
+    private var pointer = SIMD2<Float>.zero
+    private var sway = SIMD2<Float>.zero
+    private var gems = SIMD4<Float>.zero
+    private var patience: Float = 1
+    private var shownPatience: Float = 1
+    private var dealtAgainIn: Float?
+
+    var autoplay = false
+    private var nextMove: Float = 1.2
+    private let fractures: [Fracture]
+    var sound: Sound?
+
+    static let colours: [SIMD3<Float>] = [
+        [1, 0.42, 0.05], [0.06, 0.25, 1], [0.05, 0.8, 0.32], [1, 0.06, 0.08], [0.55, 0.15, 1], [0.85, 0.92, 1], [1, 0.75, 0.3], [0.9, 0.7, 0.45],
+    ]
+    private static let spark = SIMD3<Float>(3.2, 2, 0.8)
+    private static let gold = SIMD3<Float>(1, 0.70, 0.28)
+    private static let dust = SIMD3<Float>(0.78, 0.56, 0.34)
+    private static let limestone = SIMD3<Float>(0.95, 0.74, 0.51)
+
+    init(level: Level = .preview, fractures: [Fracture]) {
+        board = Board(level: level)
+        self.fractures = fractures
+        stones.fixed = [Fixed(centre: [0, -4.95, -0.2], half: [5.3, 0.6, 0.62])]  // the sill of the temple
+    }
+
+    // MARK: Time
+
+    func update(_ frame: Float) {
+        let dt = min(frame, 1 / 20)
+        guard dt > 0 else { return }
+        time += dt
+        if autoplay { playByItself(dt) }
+        applyDrag()
+
+        // the board moves in fine steps, always ending exactly at the moment the frame is shown
+        let steps = max(1, Int((dt * 240 - 0.01).rounded(.up)))
+        for _ in 0..<steps { board.step(dt / Float(steps)) }
+        for e in board.takeEvents() { answer(e) }
+
+        let stoneSteps = max(1, Int((dt * 120 - 0.01).rounded(.up)))
+        for _ in 0..<stoneSteps { stones.step(dt / Float(stoneSteps)) }
+        for i in stones.takeImpacts() { landed(i) }
+
+        particles.update(dt)
+        chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
+        updateLoose(dt)
+        ambience(dt)
+
+        shake *= exp(-7 * dt)
+        ease(&sway.x, to: pointer.x, rate: 3.6, dt)
+        ease(&sway.y, to: pointer.y, rate: 3.6, dt)
+        for i in 0..<4 { ease(&gems[i], to: i < board.charge ? 1 : 0, rate: 6, dt) }
+        if !board.isCleared { patience = max(0.02, patience - dt / 150) }
+        ease(&shownPatience, to: patience, rate: 5, dt)
+
+        let built = 1 - Float(board.tilesLeft) / Float(max(board.tilesTotal, 1))
+        let goal = board.isCleared ? 1 : 0.02 + 0.84 * built
+        hour += min(max(goal - hour, -dt), dt * (board.isCleared ? 0.05 : 0.02))
+        if let left = dealtAgainIn {
+            dealtAgainIn = left - dt
+            if left < 0 { restart() }
+        }
+    }
+
+    func restart() {
+        var level = Level.preview
+        level.seed = UInt64.random(in: 0...UInt64.max)
+        board.deal(level)
+        dealtAgainIn = nil
+        patience = 1
+        hour = 0
+    }
+
+    private func updateLoose(_ dt: Float) {
+        fragments.removeAll { f in
+            guard f.body.age > f.life else { return false }
+            stones.remove(f.body)
+            return true
+        }
+        for i in keystones.indices where keystones[i].body == nil {
+            keystones[i].age += dt
+            let u = clamp(keystones[i].age / 0.30), k = u * u * (3 - 2 * u)
+            keystones[i].at.z = mix(0.02, 1.15, k)
+            if u >= 1 {
+                keystones[i].body = stones.add(.keystone, at: keystones[i].at, half: [0.44, 0.44, 0.16], velocity: [0, 0, 0.5], spin: [-0.8, 0, 0], bounce: 0.1)
+            }
+        }
+        // without the crew the heap would grow for ever: the oldest stones wear away
+        var spare = blocks.count - 70
+        for i in blocks.indices where spare > 0 && blocks[i].body.isAsleep {
+            blocks[i].fade -= dt * 1.5
+            spare -= 1
+        }
+        blocks.removeAll { b in
+            guard b.fade <= 0 else { return false }
+            stones.remove(b.body)
+            return true
+        }
+    }
+
+    // MARK: Hands
+
+    private struct Hold {
+        let rune: Rune
+        let from: SIMD2<Float>
+        var now: SIMD2<Float>
+        var direction: SIMD2<Int>?
+        var isSpent = false
+        let began: Float
+    }
+    private var hold: Hold?
+
+    func point(at screen: SIMD2<Float>?, _ camera: Camera) {
+        pointer = screen ?? .zero
+        board.hovered = screen.flatMap { rune(under: $0, camera) }
+    }
+    private func spot(_ screen: SIMD2<Float>, _ camera: Camera) -> SIMD2<Float> {
+        let r = camera.ray(screen), t = (0.2 - camera.position.z) / r.z, p = camera.position + r * t
+        return SIMD2(p.x + Place.half, p.y + Place.half)
+    }
+    private func rune(under screen: SIMD2<Float>, _ camera: Camera) -> Rune? {
+        let p = spot(screen, camera)
+        return board.rune(at: Int(p.x.rounded()), Int(p.y.rounded()))
+    }
+    func press(_ screen: SIMD2<Float>, _ camera: Camera) {
+        guard let r = rune(under: screen, camera), r.kind != .keystone else { return }
+        if let s = board.selected, s !== r, abs(s.column - r.column) + abs(s.row - r.row) == 1 {
+            board.swap(s, r)
+            board.selected = nil
+            return
+        }
+        let p = spot(screen, camera)
+        hold = Hold(rune: r, from: p, now: p, began: time)
+        board.selected = r
+    }
+    func move(_ screen: SIMD2<Float>, _ camera: Camera) {
+        pointer = screen
+        hold?.now = spot(screen, camera)
+    }
+    func release() {
+        guard let h = hold else { return }
+        hold = nil
+        if h.isSpent { return }
+        guard let d = h.direction else { return }  // a tap leaves the rune selected
+        let along = amount(h, d), quick = time - h.began < 0.25
+        board.endDrag(commit: along > (quick ? 0.16 : 0.34))
+        board.selected = nil
+    }
+    private func amount(_ h: Hold, _ d: SIMD2<Int>) -> Float { simd_dot(h.now - h.from, SIMD2(Float(d.x), Float(d.y))) }
+
+    /// The runes follow the hand; past the halfway point they are swapped.
+    private func applyDrag() {
+        guard var h = hold, !h.isSpent else { return }
+        let d = h.now - h.from
+        if max(abs(d.x), abs(d.y)) > 0.10 {
+            let flat = abs(d.x) > abs(d.y) * (h.direction.map { $0.x != 0 ? 0.7 : 1.4 } ?? 1)
+            h.direction = flat ? SIMD2(d.x > 0 ? 1 : -1, 0) : SIMD2(0, d.y > 0 ? 1 : -1)
+        }
+        if let way = h.direction {
+            let along = amount(h, way)
+            board.drag(h.rune, towards: way, amount: along)
+            if along > 0.46 {
+                board.endDrag(commit: true)
+                board.selected = nil
+                h.isSpent = true
+            }
+        }
+        hold = h
+    }
+
+    private func playByItself(_ dt: Float) {
+        nextMove -= dt
+        guard nextMove <= 0, !board.isCleared, let m = board.possibleMove() else { return }
+        nextMove = 0.62
+        board.swap(m.0, m.1)
+    }
+
+    // MARK: What the board does to the world
+
+    private func world(_ p: SIMD2<Float>, _ z: Float = 0.5) -> SIMD3<Float> { SIMD3(p.x - Place.half, p.y - Place.half, z) }
+    private func any(_ a: Float, _ b: Float) -> Float { Float.random(in: a...b) }
+    private func around(_ a: Float) -> SIMD2<Float> { SIMD2(cos(a), sin(a)) }
+
+    private func answer(_ event: BoardEvent) {
+        switch event {
+        case .swapped: sound?.play(.swap)
+        case .refused: sound?.play(.refuse)
+        case .matched(let combo): sound?.play(.match(combo - 1))
+        case .popped(let kind, let at, let combo): burst(kind, world(at), combo > 1 ? 1.15 : 1)
+        case .tileBroken(let c, let r, let finished, _):
+            patience = min(1, patience + 0.012)
+            if finished { breakTile(c, r) }
+        case .bareMatch: break
+        case .born(_, let at):
+            particles.add(Particle(at: world(at, 0.7), size: 0.5, endSize: 3, colour: Self.spark, opacity: 0.9, life: 0.6))
+            particles.add(Particle(kind: .ring, at: world(at, 0.7), size: 0.3, endSize: 1.7, colour: Self.spark * 0.6, opacity: 0.7, life: 0.4, fadeIn: 0.02))
+        case .landed(let kind, let at, let speed):
+            sound?.play(.land, volume: clamp(speed / 16))
+            if kind == .keystone, speed > 4 {
+                shake = max(shake, 0.35)
+                sound?.play(.thud)
+                puff(world(at + SIMD2(0, -0.4)), 5, 0.4)
+            }
+        case .beam(let kind, let at): beam(kind, world(at, 0.62))
+        case .arc(let kind, let from, let to): arc(kind, world(from), world(to))
+        case .wrath:
+            shake = max(shake, 0.4)
+            sound?.play(.blast)
+        case .struck(let at):
+            let p = world(at)
+            particles.add(Particle(kind: .beam, at: p + [0, 3, 0.3], size: 7, endSize: 7.5, angle: .pi / 2, aspect: 0.12, colour: Self.spark, opacity: 1, life: 0.35, fadeIn: 0.02))
+            particles.add(Particle(at: p, size: 2.2, endSize: 3, colour: [2.6, 1.7, 0.8], opacity: 0.8, life: 0.4, fadeIn: 0.02))
+            shake = max(shake, 0.25)
+            sound?.play(.tink)
+        case .keystoneOut(let seed, let at, _):
+            keystones.append(Leaving(at: world(at, 0.02), seed: seed))
+            patience = min(1, patience + 0.18)
+        case .redrawn: sound?.play(.swap)
+        case .cleared:
+            sound?.play(.win)
+            dealtAgainIn = 18
+        }
+    }
+
+    /// A rune is spent: light, sparks, and pieces of the stone and gold it was made of.
+    private func burst(_ kind: RuneKind, _ p: SIMD3<Float>, _ big: Float) {
+        let c = Self.colours[kind.rawValue]
+        particles.add(Particle(at: p, size: 1.1 * big, endSize: 1.9 * big, colour: c * 1.6 + 0.25, opacity: 0.85, life: 0.38, fadeIn: 0.02))
+        particles.add(Particle(kind: .ring, at: p, size: 0.5, endSize: 1.7 * big, colour: c + 0.5, opacity: 0.6, life: 0.35, fadeIn: 0.02))
+        for _ in 0..<10 {
+            let a = around(any(0, 6.28)), v = any(1.5, 6)
+            particles.add(Particle(
+                kind: .spark, at: p + SIMD3(a * 0.2, -0.05), velocity: SIMD3(a.x * v, a.y * v + 1.5, any(0, 2.4)), gravity: 9, drag: 1.6, size: any(0.22, 0.38), endSize: 0.05,
+                aspect: 0.22, colour: c * 1.8 + 0.5, life: any(0.35, 0.75), fadeIn: 0.01, alongPath: true))
+        }
+        for i in 0..<11 {
+            let a = around(any(0, 6.28)), v = any(0.8, 3.4), isGold = i % 3 == 0, s = any(0.035, 0.085) * (isGold ? 0.8 : 1)
+            chips.append(Chip(
+                at: p + SIMD3(a * any(0.05, 0.3), any(-0.35, 0)), velocity: SIMD3(a.x * v, a.y * v + 1.6, any(1.6, 5.2)),
+                size: SIMD3(s * any(0.8, 1.7), s, s * any(0.5, 1)), colour: isGold ? Self.gold : c * 0.8 + 0.02, metal: isGold ? 1 : 0, roughness: isGold ? 0.26 : 0.12,
+                glow: isGold ? 0 : 0.9, life: any(0.9, 1.7)))
+        }
+    }
+
+    private func puff(_ p: SIMD3<Float>, _ n: Int, _ spread: Float = 0.3, tint: Float = 1) {
+        for _ in 0..<n {
+            let a = around(any(0, 6.28)), v = any(0.4, 1.8)
+            particles.add(Particle(
+                kind: .dust, at: p + SIMD3(a * 0.3 * spread, 0), velocity: SIMD3(a.x * v * spread, a.y * v * spread * 0.8 + 0.5, any(0, 0.9)), gravity: -0.12, drag: 2.2,
+                size: any(0.35, 0.7), endSize: any(1.0, 1.9), angle: any(0, 6.28), turning: any(-0.6, 0.6), colour: light(on: Self.dust) * tint, opacity: any(0.28, 0.5), life: any(0.7, 1.5), fadeIn: 0.05))
+        }
+    }
+    /// Dust has no surface to light, so it borrows its brightness from the hour.
+    private func light(on c: SIMD3<Float>) -> SIMD3<Float> {
+        let h = Hour.at(heldHour ?? hour).hour
+        return c * h.dust * mix(.one, h.key, 0.55)
+    }
+
+    private func turnOf(_ c: Int, _ r: Int) -> (slab: Int, quarter: Int) { ((c * 5 + r * 3) % 3, (c * 7 + r * 11) % 4) }
+
+    /// The slab under a rune cracks into its own pieces, and the blocks the crew will use come out of it.
+    private func breakTile(_ c: Int, _ r: Int) {
+        let look = turnOf(c, r), centre = world(SIMD2(Float(c), Float(r)), Place.floor)
+        let q = simd_quatf(angle: Float(look.quarter) * .pi / 2, axis: [0, 0, 1])
+        let pattern = Int.random(in: 0..<fractures.count)
+        for (i, piece) in fractures[pattern].pieces.enumerated() {
+            let from = q.act(SIMD3(piece.centre, 0.05)), out = simd_length(SIMD2(from.x, from.y)) > 0.01 ? simd_normalize(SIMD2(from.x, from.y)) : .zero
+            let small = 1 - min(1, piece.area / 0.16), v = SIMD3(out * any(0.6, 2.6), 0) + [any(-0.5, 0.5), any(0.8, 3.0), any(3.2, 5.6) + small * 1.6]
+            let body = stones.add(
+                .shard, at: centre + from, half: [piece.half.x, piece.half.y, 0.05], turn: Turn(v: q.imag, w: q.real), velocity: v,
+                spin: [any(-6, 6), any(-6, 6), any(-3, 3)], bounce: 0.22)
+            fragments.append(Fragment(body: body, slab: look.slab, pattern: pattern, piece: i, life: any(1.7, 3.0)))
+        }
+        for _ in 0..<7 {
+            let s = any(0.025, 0.06)
+            chips.append(Chip(
+                at: centre + [any(-0.4, 0.4), any(-0.4, 0.4), 0.15], velocity: [any(-2.4, 2.4), any(0.6, 4), any(2, 5)], size: [s * any(1, 1.6), s, s],
+                colour: Self.limestone * any(0.5, 0.75), life: any(1.0, 1.8)))
+        }
+        for i in 0..<2 {
+            let side: Float = i == 0 ? -1 : 1, half = SIMD3<Float>(0.2425 * any(0.95, 1.03), 0.20, 0.22 * any(0.95, 1.03))
+            let body = stones.add(
+                .block, at: centre + [side * 0.24, side * 0.16, 0.42], half: half, turn: Turn(axis: [any(-1, 1), any(-1, 1), any(-1, 1)], angle: any(-0.25, 0.25)),
+                velocity: [side * any(0.1, 1.3), any(0.9, 2.6), any(3.0, 4.6)], spin: [any(-4, 4), any(-3, 3), any(-4, 4)], bounce: 0.16)
+            blocks.append(Stone(body: body, vary: any(0, 1), tint: Self.limestone * any(0.93, 1.05)))
+        }
+        puff(centre + [0, 0, 0.35], 6)
+        particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.6, endSize: 0.8, colour: [1.5, 1.0, 0.5], opacity: 0.35, life: 0.25, fadeIn: 0.01))
+        shake = max(shake, 0.10)
+        sound?.play(.crumble)
+    }
+
+    private func landed(_ i: Impact) {
+        switch i.role {
+        case .block where i.speed > 2.2:
+            sound?.play(.drop, volume: clamp(i.speed / 11))
+            if i.onGround, i.speed > 3.5 { puff(i.at, 3, 0.9, tint: 0.9) }
+        case .keystone where i.speed > 2.5:
+            sound?.play(.thud, volume: clamp(i.speed / 9))
+            shake = max(shake, clamp(i.speed / 11))
+            puff(i.at, 14, 1.8, tint: 0.95)
+        case .shard where i.speed > 4 && Int.random(in: 0..<3) == 0: sound?.play(.tink, volume: 0.5)
+        default: break
+        }
+    }
+
+    private func beam(_ kind: RuneKind, _ p: SIMD3<Float>) {
+        sound?.play(.blast)
+        shake = max(shake, 0.45)
+        let c = Self.colours[kind.rawValue]
+        for upright in [false, true] {
+            for wide in [Float(1.15), 0.5] {
+                particles.add(Particle(
+                    kind: .beam, at: upright ? [p.x, 0, p.z] : [0, p.y, p.z], size: 9, endSize: 10, angle: upright ? .pi / 2 : 0, aspect: wide / 9,
+                    colour: wide < 1 ? Self.spark : c * 2 + 0.3, opacity: 1, life: 0.42, fadeIn: 0.02))
+            }
+        }
+    }
+    private func arc(_ kind: RuneKind, _ a: SIMD3<Float>, _ b: SIMD3<Float>) {
+        let d = b - a, l = max(simd_length(d), 0.1), c = Self.colours[kind.rawValue]
+        particles.add(Particle(kind: .beam, at: (a + b) / 2 + [0, 0, 0.2], size: l, endSize: l, angle: atan2(d.y, d.x), aspect: 0.34 / l, colour: c * 2 + 0.6, life: 0.36, fadeIn: 0.02))
+        particles.add(Particle(at: b, size: 1.3, endSize: 0.4, colour: c * 1.5 + 0.4, opacity: 0.8, life: 0.4, fadeIn: 0.03))
+        shake = max(shake, 0.3)
+    }
+
+    private func ambience(_ dt: Float) {
+        board.forEachRune { r in
+            guard r.y < 7.6, r.state != .popping else { return }
+            let p = world(r.place)
+            if r.kind == .star, any(0, 1) < dt * 9 {
+                let a = around(any(0, 6.28)) * 0.4
+                particles.add(Particle(at: p + SIMD3(a, 0), velocity: [0, 0.4, 0], size: 0.14, endSize: 0.02, colour: Self.spark, life: 0.7))
+            }
+            guard r.isLine else { return }
+            let c = Self.colours[r.kind.rawValue]
+            if any(0, 1) < dt * 11 { particles.add(Particle(at: [p.x, p.y, 0.08], size: 2.1, colour: c * 1.5 + 0.25, opacity: 0.22, life: 0.5, fadeIn: 0.2)) }
+            if any(0, 1) < dt * 14 {
+                let v: Float = Bool.random() ? 1.6 : -1.6, upright = Bool.random()
+                particles.add(Particle(
+                    kind: .spark, at: p, velocity: upright ? [0, v, 0] : [v, 0, 0], size: 0.28, endSize: 0.05, aspect: 0.22, colour: c * 1.8 + 0.5, life: 0.36, alongPath: true))
+            }
+        }
+        if any(0, 1) < dt * 8 {  // motes in the light
+            let h = Hour.at(heldHour ?? hour).hour
+            particles.add(Particle(
+                at: [any(-10, 10), any(-5, 6), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.05, 0.11), colour: h.motes, opacity: 0.4, life: 4, fadeIn: 1.2))
+        }
+    }
+
+    // MARK: The picture
+
+    static func camera(aspect: Float, sway: SIMD2<Float> = .zero, shake: Float = 0, time: Float = 0) -> Camera {
+        let height: Float = 13.1, distance = height / 2 / tan(12 * .pi / 180), cy: Float = -0.62, j = shake * 0.13
+        return Camera(
+            position: [sway.x * 1.5 + sin(time * 71) * j, cy + 0.5 + sway.y * 0.8 + cos(time * 83) * j, distance],
+            target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - 15, aspect: aspect)
+    }
+
+    func scene(aspect: Float) -> Scene {
+        var s = Scene(camera: Self.camera(aspect: aspect, sway: sway, shake: shake, time: time), steadyCamera: Self.camera(aspect: aspect))
+        s.hour = heldHour ?? hour
+        s.time = time
+        s.patience = shownPatience
+        s.alarm = smooth(0.24, 0.16, patience)
+        s.gems = gems
+
+        board.forEachRune { r in
+            guard r.y < 8.05 else { return }  // still behind the lintel
+            let p = r.place, at = SIMD3(p.x - Place.half, p.y - Place.half, 0.02 + r.lift)
+            var size: Float = 1
+            if r.state == .popping, board.time > r.popAt { size = 1 + 0.16 * clamp((board.time - r.popAt) / 0.12) }
+            let age = board.time - r.bornAt
+            if age < 0.28 { let u = clamp(age / 0.28) - 1; size *= 1 + 2.2 * u * u * u + 1.2 * u * u }
+            let shape = SIMD3(size * (1 - r.squash * 0.7), size * (1 + r.squash), size)
+            s.runes[r.kind.rawValue].append(InstanceData(.translation(at) * .tilt(r.tilt) * .scale(shape), glow: r.glow, line: r.isLine, vary: r.seed * 10))
+            let k = 0.97 / (1 + r.lift * 1.5)
+            s.contacts.append(SIMD4(at.x + r.lift * 0.25, at.y - 0.05 - r.lift * 0.4, 0.035, k))
+        }
+        for k in keystones {
+            if let b = k.body {
+                s.runes[7].append(InstanceData(pose(b) * .translation([0, 0, -0.12]), vary: k.seed * 10))
+            } else {
+                s.runes[7].append(InstanceData(.translation(k.at), vary: k.seed * 10))
+            }
+        }
+        for c in 0..<8 {
+            for r in 0..<8 where board.layers[c][r] > 0 {
+                let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
+                s.slabs[look.slab].append(InstanceData(m, vary: Float((c * 13 + r * 7) % 11)))
+            }
+        }
+        for f in fragments {
+            let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35)
+            s.shards.append(Scene.Shard(
+                slab: f.slab, pattern: f.pattern, piece: f.piece,
+                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), vary: 1)))
+        }
+        for b in blocks {
+            let grow = clamp(0.55 + b.body.age * 4) * max(b.fade, 0.01)
+            s.blocks.append(InstanceData(pose(b.body) * .scale(b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
+        }
+        s.chips = chips.map(\.instance)
+        s.particles = particles.instances()
+        return s
+    }
+    private func pose(_ b: Body) -> simd_float4x4 { .translation(b.position) * .rotation(simd_quatf(vector: SIMD4(b.turn.v, b.turn.w))) }
+}

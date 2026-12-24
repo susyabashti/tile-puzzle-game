@@ -1,0 +1,40 @@
+import Foundation
+
+/// What can be asked for on the command line, for tests and pictures:
+///   --frames <folder>   write PNG pictures and quit
+///   --at 1.5,3,6        when to take them, in seconds of play
+///   --size 1728x1117    how big they are
+///   --hour 0.7          hold the light at one time of day (0 sunrise, 1 night)
+///   --play              the game plays by itself
+///   --measure 20        play for this many seconds, print frame times and quit
+///   --window            stay in a window instead of filling the screen
+struct LaunchOptions {
+    var framesFolder: URL?
+    var times: [Float] = [2]
+    var width = 1728
+    var height = 1117
+    var hour: Float?
+    var plays = false
+    var measure: Double?
+    var staysInWindow = false
+
+    init(_ arguments: [String]) {
+        var rest = arguments.dropFirst()
+        while let a = rest.popFirst() {
+            switch a {
+            case "--frames": framesFolder = rest.popFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }
+            case "--at": times = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? times
+            case "--size":
+                let s = rest.popFirst()?.split(separator: "x").compactMap { Int($0) } ?? []
+                if s.count == 2 { (width, height) = (s[0], s[1]) }
+            case "--hour": hour = rest.popFirst().flatMap { Float($0) }
+            case "--play": plays = true
+            case "--measure":
+                measure = rest.popFirst().flatMap { Double($0) } ?? 20
+                plays = true
+            case "--window": staysInWindow = true
+            default: break
+            }
+        }
+    }
+}

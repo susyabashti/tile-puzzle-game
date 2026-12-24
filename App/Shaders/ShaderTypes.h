@@ -1,12 +1,9 @@
 // Data layouts shared by Swift and Metal.
 #pragma once
-#include <simd/simd.h>
-
 #ifdef __METAL_VERSION__
-#define SHADER_CONST constant
-#else
-#define SHADER_CONST static const
+#include <metal_stdlib>
 #endif
+#include <simd/simd.h>
 
 struct BakeUniforms {
     int32_t kind;
@@ -84,12 +81,6 @@ struct CarvedMaterial {
     int32_t displaced;
 };
 
-struct CarvedVertex {
-    packed_vector_float3 position;
-    packed_vector_float3 normal;
-    float wall;             // 1 on the side walls
-};
-
 struct ParticleData {
     vector_float4 positionSize;
     vector_float4 colour;
@@ -114,4 +105,43 @@ struct GradeUniforms {
     float headroom;         // how far past white the display can go right now
     float pad0;
     float pad1;
+};
+
+struct SkyUniforms {
+    vector_float3 sun;       // directions in the world
+    float sunElevation;      // the one the light is scattered for
+    vector_float3 moon;
+    float moonStrength;
+    vector_float3 disc;
+    float discRadius;
+    vector_float3 glow;
+    float exposure;
+    vector_float3 warmth;
+    float night;
+    vector_float3 belt;
+    float cover;
+    vector_float3 zenith;
+    float time;
+    vector_float3 horizon;
+    float halfWidth;         // the window of sky the camera can see, in radians
+    vector_float3 horizonSun;
+    float bottom;
+    vector_float3 cloudSun;
+    float top;
+    vector_float3 cloudAmbient;
+    float squeeze;
+    vector_float3 cloudLow;
+    uint32_t firstRow;
+};
+
+// Limestone on any shape: one baked quarry face, projected from three sides.
+struct StoneMaterial {
+    float scale;
+    float bump;
+    float roughness;
+    float environment;
+    float dust;
+    float tone;
+    float pits;
+    int32_t worn;            // 1 for unit blocks with worn edges
 };

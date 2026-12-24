@@ -205,19 +205,33 @@ public final class Crew {
     public var isBusy: Bool { waiting > 0 || workers.contains { $0.load != nil } }
 
     /// When the last stone is up the crew gathers in front of the wonder; in the morning it goes back to the board.
-    public func celebrate(_ on: Bool) {
+    /// `atOnce` puts everybody in their place without walking there.
+    public func celebrate(_ on: Bool, atOnce: Bool = false) {
         guard on != isGathered else { return }
         isGathered = on
         for w in workers where w.mason == nil {
             if on {
-                let i = Float(w.index)
-                w.home = site.world(Vec3(-7.0 + i * 0.94, 0, Worksite.half(0) + 1.75 + Float(w.index % 3) * 0.75))
+                w.home = gathering(w.index)
             } else {
                 let h = Self.homes[w.index % Self.homes.count]
                 w.home = Vec3(h.0 * spread, ground, h.1)
             }
-            if w.task == .rest { go(w, .home, [w.home]) }
+            if atOnce {
+                w.at = w.home
+                w.task = .rest
+                w.turn = stance(w, .work)
+            } else if w.task == .rest {
+                go(w, .home, [w.home])
+            }
         }
+    }
+    /// In a loose line in front of the wonder, on both sides of the ramp.
+    private func gathering(_ i: Int) -> Vec3 {
+        let all = Float(workers.filter { $0.mason == nil }.count - 1), z = Worksite.half(0) + 1.75 + Float(i % 3) * 0.75
+        let left: Float = -7.0, right: Float = 8.4, gap: Float = site.isRampUp ? 3.6 : 0, middle = site.rampMiddle(z)
+        var x = left + (right - left - gap) * Float(i) / all
+        if gap > 0, x > middle - gap / 2 { x += gap }
+        return site.world(Vec3(x, 0, z))
     }
     /// A new level: everyone back to their places, hands empty.
     public func reset() {
@@ -252,7 +266,8 @@ public final class Crew {
             alert = max(0, alert - part)
             for w in workers {
                 step(w, part, mood)
-                if w.at.z < -4, let y = site.rampHeight(at: w.at) { w.at.y = y }
+                guard w.at.z < -4 else { continue }
+                if let y = site.rampHeight(at: w.at) { w.at.y = y } else if let y = site.fillHeight(at: w.at) { w.at.y = max(w.at.y, y) }
             }
             keepApart(part)
         }
@@ -561,7 +576,7 @@ public final class Crew {
     }
     private func isReady(_ slot: Int) -> Bool {
         let c = site.slots[slot].course
-        return !site.plan.contains { site.slots[$0].course == c - 1 && !site.slots[$0].isLaid }
+        return site.rampLevel > Float(c) - 0.06 && !site.plan.contains { site.slots[$0].course < c && !site.slots[$0].isLaid }
     }
     private func seat(_ w: Worker) -> Vec3 {
         if let s = w.slot { return site.world(site.slots[s].at) }
@@ -596,9 +611,7 @@ public final class Crew {
     /// A mason follows the courses and squares up each new stone.
     private func dress(_ w: Worker, _ dt: Float) {
         func next() -> Bool {
-            guard !site.fresh.isEmpty, !isGathered else { return false }
-            // spread out over what is new, newest first
-            let i = site.fresh.remove(at: max(0, site.fresh.count - 1 - (w.mason ?? 0) * 3))
+            guard !isGathered, let i = site.nextToDress(skipping: (w.mason ?? 0) * 3) else { return false }
             w.slot = i
             return true
         }

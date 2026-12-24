@@ -50,8 +50,8 @@ import Testing
     @Test func progressIsKept() throws {
         var p = Progress()
         #expect(p.isFresh && p.isOpen(0) && !p.isOpen(1))
-        #expect(p.finish(0, score: 100))
-        #expect(!p.finish(0, score: 90))
+        let first = p.finish(0, score: 100), second = p.finish(0, score: 90)
+        #expect(first && !second)
         #expect(p.built == 1 && p.best(0) == 100)
         for i in 1..<Journey.count { p.finish(i, score: 10) }
         #expect(p.isComplete && p.points == 100 + 48 * 10 && p.points(for: .giza) == 160)

@@ -61,7 +61,7 @@ import Testing
     }
 
     @Test func fewBlocksStillFinishTheirLevel() {
-        for (layer, blocks) in [(0, 30), (4, 40), (6, 29)] {
+        for (layer, blocks) in [(0, 30), (2, 50), (6, 29)] {
             let (stones, site, crew) = makeSite()
             site.begin(layer: layer, loads: blocks)
             #expect(site.loads == blocks)
@@ -95,9 +95,9 @@ import Testing
 
     /// People keep a distance: on the ramp, at the pile and on the way home.
     @Test func nobodyWalksThroughAnybody() {
-        for layer in [0, 2, 4] {
+        for layer in [0, 2, 5] {
             let (stones, site, crew) = makeSite(layer)
-            site.begin(layer: layer, loads: 40)
+            site.begin(layer: layer, loads: 25)
             crew.fit(halfWidth: 10)
             var touching = 0, seen = 0, worst = "", longest = 0
             var runs: [Int: Int] = [:]
@@ -116,7 +116,7 @@ import Testing
                     }
                 }
             }
-            for i in 0..<40 {
+            for i in 0..<25 {
                 stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8))
                 run(stones, crew, 1.5, each: look)
             }

@@ -22,8 +22,11 @@ public struct WonderBook: Sendable {
     public let stuffs: [Stuff]
     public let shapes: [Shape]
     private let plans: [String: WonderPlan]
+    private let regions: [String: WonderRegion]
 
     public subscript(_ w: Wonder) -> WonderPlan? { plans[w.place.lowercased()] }
+    /// The land the wonder stands in.
+    public func region(_ w: Wonder) -> WonderRegion? { regions[w.place.lowercased()] }
 
     public init?(_ data: Data) {
         var r = Reader(data: data)
@@ -49,13 +52,19 @@ public struct WonderBook: Sendable {
             }
             plans[name] = WonderPlan(top: top, half: half, front: front, fires: fires, pieces: pieces)
         }
+        var regions: [String: WonderRegion] = [:]
+        for _ in 0..<r.whole() {
+            let name = r.text()
+            regions[name] = WonderRegion(&r)
+        }
         guard r.isGood else { return nil }
+        self.regions = regions
         self.data = data
         self.shapes = shapes
         self.plans = plans
     }
 
-    private struct Reader {
+    struct Reader {
         let data: Data
         var at = 0
         var isGood = true
@@ -73,6 +82,85 @@ public struct WonderBook: Sendable {
             if at + n > data.count { isGood = false }
             return at
         }
+    }
+}
+
+/// The land around a wonder: the shape of the ground and what covers it, water, and everything that stands or sails there.
+/// The board stands at the middle, x runs to the right, z towards the eye, and 0 is the height of the building site.
+public struct WonderRegion: Sendable {
+    public struct Piece: Sendable {
+        public let shape: Int
+        /// Which stone it is made of; nothing when the shape has its own colours.
+        public let stuff: Int?
+        public let at, size, turn, tint: Vec3
+        public let vary: Float
+    }
+    public struct Ship: Sendable {
+        public let shape: Int
+        public let at: Vec3
+        public let size, turn, speed: Float
+        /// It turns around before it gets any farther to the left or to the right.
+        public let from, to: Float
+    }
+    public struct Lamp: Sendable {
+        public let at: Vec3
+        public let strength: Float
+    }
+    /// Colours of the ground.
+    public let soil, darkGrass, lightGrass, rock, sand: Vec3
+    /// The colour of the water, where it lies (left, right, back, front), how high, and how much it breaks on the shore.
+    public let water: Vec3
+    public let sea: (left: Float, right: Float, back: Float, front: Float)
+    public let level, surf: Float
+    /// How green the ground behind the board is, and how much the wind has combed its sand.
+    public let meadow, ripples: Float
+    /// The ground is a net of points between these edges. Heights are shares of the way from `low` to `high`, two bytes each; covers are
+    /// grass, rock and fields, one byte each. Both stay in the file, row after row from the front to the back.
+    public let left, right, front, back, low, high: Float
+    public let across, down: Int
+    public let heights, covers: Int
+    /// By the board, out on the land, and on the water.
+    public let close, away: [Piece]
+    public let ships: [Ship]
+    public let lamps: [Lamp]
+
+    init(_ r: inout WonderBook.Reader) {
+        (soil, darkGrass, lightGrass, rock, sand) = (r.point(), r.point(), r.point(), r.point(), r.point())
+        water = r.point()
+        sea = (r.real(), r.real(), r.real(), r.real())
+        (level, surf, meadow, ripples) = (r.real(), r.real(), r.real(), r.real())
+        (left, right, front, back) = (r.real(), r.real(), r.real(), r.real())
+        (low, high) = (r.real(), r.real())
+        (across, down) = (r.whole(), r.whole())
+        let counts = (r.whole(), r.whole(), r.whole(), r.whole()), points = (across + 1) * (down + 1)
+        heights = r.skip(points * 2)
+        covers = r.skip(points * 3)
+        func piece(_ r: inout WonderBook.Reader) -> Piece {
+            let head = r.whole(), stuff = head >> 16 & 255, at = r.point(), size = r.point(), turn = r.point(), tint = r.point(), vary = r.real()
+            _ = (r.real(), r.real())
+            return Piece(shape: head >> 8 & 255, stuff: stuff == 255 ? nil : stuff, at: at, size: size, turn: turn, tint: tint, vary: vary)
+        }
+        var close: [Piece] = [], away: [Piece] = [], ships: [Ship] = [], lamps: [Lamp] = []
+        for _ in 0..<counts.0 where r.isGood { close.append(piece(&r)) }
+        for _ in 0..<counts.1 where r.isGood { away.append(piece(&r)) }
+        for _ in 0..<counts.2 where r.isGood { ships.append(Ship(shape: r.whole(), at: r.point(), size: r.real(), turn: r.real(), speed: r.real(), from: r.real(), to: r.real())) }
+        for _ in 0..<counts.3 where r.isGood { lamps.append(Lamp(at: r.point(), strength: r.real())) }
+        (self.close, self.away, self.ships, self.lamps) = (close, away, ships, lamps)
+    }
+}
+
+extension WonderRegion.Ship {
+    /// Where it is after some time, and which way it looks: it sails to and fro between its two ends and turns around slowly.
+    public func place(after time: Float) -> (x: Float, turn: Float) {
+        let length = to - from, wide: Float = 2.4, isBack = speed < 0
+        var way = (isBack ? length + (to - at.x) : at.x - from) + abs(speed) * time
+        way -= (way / (2 * length)).rounded(.down) * 2 * length
+        // how far it still is from the nearer end, before it (negative) or behind it
+        let past = way > length / 2 && way <= 1.5 * length ? way - length : (way <= length / 2 ? way : way - 2 * length)
+        let isRight = way > length / 2 && way <= 1.5 * length, off = abs(past) < wide ? (past * past + wide * wide) / (2 * wide) : abs(past)
+        let k = min(max((past + wide) / (2 * wide), 0), 1), around = Float.pi * k * k * (3 - 2 * k)
+        let tilt = turn - (isBack ? Float.pi : 0)
+        return isRight ? (to - off, tilt + around) : (from + off, tilt + Float.pi + around)
     }
 }
 

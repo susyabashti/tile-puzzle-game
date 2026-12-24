@@ -52,16 +52,21 @@ final class Landscape {
 
     private let landPipeline, waterPipeline, paintedPipeline, stonePipeline, lampPipeline: MTLRenderPipelineState
     private let landShadow, solidShadow, paintedShadow: MTLRenderPipelineState
+    private let countryPipeline: MTLRenderPipelineState
+    private let shapes: WonderShapes
     private let shadowMap: MTLTexture
     private var lightFor = SIMD3<Float>.zero
+    private weak var shadowsOf: Country?
 
     private static let shadowSize = 2048
     private static let boats: [(x: Float, z: Float, size: Float, turn: Float, speed: Float)] = [
         (-21, 5, 1.05, 0.2, 0.10), (-33, -4, 0.9, -0.1, -0.07), (13, 1, 0.85, 0.1, 0.12), (29, 6, 1, -0.2, 0.08),
     ]
 
-    init(_ kit: PipelineKit) throws {
+    init(_ kit: PipelineKit, _ shapes: WonderShapes) throws {
         let device = kit.device
+        self.shapes = shapes
+        countryPipeline = try kit.scene("countryVertex", "countryFragment")
         landPipeline = try kit.scene("landVertex", "landFragment")
         waterPipeline = try kit.scene("waterVertex", "waterFragment")
         paintedPipeline = try kit.scene("farPaintedVertex", "farPaintedFragment")
@@ -159,7 +164,7 @@ final class Landscape {
     // MARK: Light
 
     /// The numbers for one hour. `towards` is where the sun or the moon stands.
-    static func uniforms(_ h: Hour, towards d: SIMD3<Float>) -> FarUniforms {
+    static func uniforms(_ h: Hour, towards d: SIMD3<Float>, in country: Country?) -> FarUniforms {
         var u = FarUniforms()
         let e = max(0.16, h.night > 0.5 ? 0.5 : h.sunElevation), a = atan2(d.x, -d.z)
         let l = simd_normalize(SIMD3(sin(a) * cos(e) * 1.25 - 0.5 * e, sin(e), mix(0.02, 0.45, clamp(e))))
@@ -172,11 +177,16 @@ final class Landscape {
         u.lamp = h.lamp
         u.water = h.water
         u.river = Float(Hills.river)
+        u.sea = SIMD4(-170, 170, Float(Hills.river) - 13.5, Float(Hills.river) + 13.5)
+        u.waterTint = .one
+        u.waterLevel = Place.ground - 0.62
+        country?.fill(&u)
         u.shadowTexel = 1 / Float(shadowSize)
         // the whole plain, seen from the light
-        let z = l, x = simd_normalize(simd_cross([0, 1, 0], z)), y = simd_cross(z, x), centre = SIMD3<Float>(0, -5, -58)
+        let z = l, x = simd_normalize(simd_cross([0, 1, 0], z)), y = simd_cross(z, x), centre: SIMD3<Float> = country == nil ? [0, -5, -58] : [0, 0, -78]
+        let wide: Float = country == nil ? 62 : 80, tall: Float = country == nil ? 46 : 58, deep: Float = country == nil ? 130 : 150
         func row(_ axis: SIMD3<Float>, _ half: Float, _ sign: Float) -> SIMD4<Float> { SIMD4(axis * (sign / (2 * half)), 0.5 - sign * simd_dot(axis, centre) / (2 * half)) }
-        u.shadow = simd_float4x4(rows: [row(x, 62, 1), row(y, 46, -1), row(z, 130, -1), SIMD4(0, 0, 0, 1)])
+        u.shadow = simd_float4x4(rows: [row(x, wide, 1), row(y, tall, -1), row(z, deep, -1), SIMD4(0, 0, 0, 1)])
         return u
     }
 
@@ -193,9 +203,10 @@ final class Landscape {
     }
 
     /// The shadows out there move so slowly that they are drawn only when the light has turned a little.
-    func shadows(_ c: MTLCommandBuffer, _ u: FarUniforms, _ arena: Arena, depth: MTLDepthStencilState) {
-        guard simd_distance(u.light, lightFor) > 0.012 else { return }
+    func shadows(_ c: MTLCommandBuffer, _ u: FarUniforms, _ arena: Arena, depth: MTLDepthStencilState, in country: Country?) {
+        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country else { return }
         lightFor = u.light
+        shadowsOf = country
         let p = MTLRenderPassDescriptor()
         p.depthAttachment.texture = shadowMap
         p.depthAttachment.loadAction = .clear
@@ -207,6 +218,18 @@ final class Landscape {
         e.setDepthClipMode(.clamp)
         e.setDepthBias(2, slopeScale: 1.6, clamp: 0.01)
         e.setVertexBuffer(arena.buffer, offset: arena.push(u), index: 4)
+        if let country {
+            let meshes = shapes.meshes
+            e.setRenderPipelineState(landShadow)
+            e.setVertexBuffer(country.land.vertices, offset: 0, index: 0)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: country.land.count, indexType: .uint32, indexBuffer: country.land.indices, indexBufferOffset: 0)
+            for isStone in [true, false] {
+                e.setRenderPipelineState(isStone ? solidShadow : paintedShadow)
+                for r in country.away where (r.stuff != nil) == isStone { e.draw(meshes[r.shape], r.memory, count: r.count) }
+            }
+            e.endEncoding()
+            return
+        }
         e.setRenderPipelineState(landShadow)
         e.setVertexBuffer(land.vertices, offset: 0, index: 0)
         e.drawIndexedPrimitives(type: .triangle, indexCount: land.count, indexType: .uint32, indexBuffer: land.indices, indexBufferOffset: 0)
@@ -219,11 +242,15 @@ final class Landscape {
     }
 
     /// Into a pass that already has the frame at 2, the sky's numbers at 0 and the reflections at 5.
-    func draw(_ e: MTLRenderCommandEncoder, _ u: FarUniforms, time: Float, tipGlow: Float, quarry: Carving, air: MTLTexture, haze: MTLTexture, _ arena: Arena) {
+    func draw(_ e: MTLRenderCommandEncoder, _ u: FarUniforms, time: Float, tipGlow: Float, quarry: Carving, air: MTLTexture, haze: MTLTexture, _ arena: Arena, in country: Country?) {
         let memory = arena.buffer, numbers = arena.push(u)
         e.setVertexBuffer(memory, offset: numbers, index: 4)
         e.setFragmentBuffer(memory, offset: numbers, index: 4)
         e.setFragmentTexture(shadowMap, index: 6)
+        if let country {
+            draw(country, e, time: time, quarry: quarry, arena)
+            return drawWater(e, air, haze)
+        }
 
         e.setRenderPipelineState(paintedPipeline)
         for p in painted { e.draw(p.mesh, p.memory, count: p.count) }
@@ -248,16 +275,40 @@ final class Landscape {
         e.setVertexBuffer(land.vertices, offset: 0, index: 0)
         e.drawIndexedPrimitives(type: .triangle, indexCount: land.count, indexType: .uint32, indexBuffer: land.indices, indexBufferOffset: 0)
 
+        drawWater(e, air, haze)
+    }
+    private func drawWater(_ e: MTLRenderCommandEncoder, _ air: MTLTexture, _ haze: MTLTexture) {
         e.setRenderPipelineState(waterPipeline)
         e.setFragmentTexture(air, index: 0)
         e.setFragmentTexture(haze, index: 1)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
+    /// Front to back as far as possible: trees and houses hide much of the ground.
+    private func draw(_ country: Country, _ e: MTLRenderCommandEncoder, time: Float, quarry: Carving, _ arena: Arena) {
+        let meshes = shapes.meshes
+        e.setRenderPipelineState(paintedPipeline)
+        for r in country.away where r.stuff == nil { e.draw(meshes[r.shape], r.memory, count: r.count) }
+        for s in country.fleet(time) { e.draw(meshes[s.shape], arena.buffer, at: arena.push(s.instances), count: s.instances.count) }
+        e.setRenderPipelineState(stonePipeline)
+        e.set(quarry)
+        for r in country.away {
+            guard let stuff = r.stuff else { continue }
+            var m = shapes.materials[stuff]
+            e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
+            e.draw(meshes[r.shape], r.memory, count: r.count)
+        }
+        e.setRenderPipelineState(countryPipeline)
+        var look = country.look
+        e.setFragmentBytes(&look, length: MemoryLayout<CountryUniforms>.stride, index: 3)
+        e.setVertexBuffer(country.land.vertices, offset: 0, index: 0)
+        e.setVertexBuffer(country.covers, offset: 0, index: 1)
+        e.drawIndexedPrimitives(type: .triangle, indexCount: country.land.count, indexType: .uint32, indexBuffer: country.land.indices, indexBufferOffset: 0)
+    }
     /// After the sky, because the light of the lamps lies over everything.
-    func drawLamps(_ e: MTLRenderCommandEncoder, _ u: FarUniforms) {
+    func drawLamps(_ e: MTLRenderCommandEncoder, _ u: FarUniforms, in country: Country?) {
         guard u.lamp > 0.01 else { return }
         e.setRenderPipelineState(lampPipeline)
-        e.setVertexBuffer(lamps, offset: 0, index: 1)
-        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: lampCount)
+        e.setVertexBuffer(country?.lamps ?? lamps, offset: 0, index: 1)
+        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: country?.lampCount ?? lampCount)
     }
 }

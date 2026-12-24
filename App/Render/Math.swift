@@ -44,7 +44,7 @@ struct Camera {
     var target: SIMD3<Float>
     var fov: Float = 24 * .pi / 180
     var near: Float = 5
-    var far: Float = 400
+    var far: Float = 520
     var aspect: Float
 
     var view: simd_float4x4 { .look(from: position, at: target) }

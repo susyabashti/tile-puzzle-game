@@ -309,18 +309,21 @@ extension Director {
     }
 
     private func wonderDone() {
-        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, 44, 1300, 170), words = Part.heading(wonder.title)
+        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, 44, 1300, 170), words = Part.wonders[wonder.rawValue]
+        // the pyramid leaves room above it; the others reach up to their names
+        let y = wonder == .giza ? 278 : w.y + w.h - 106
         canvas.shade(Box(w.x, w.y, w.w, 460), Ink(0x030618, 0.45), Ink(0x030618, 0))
+        if wonder != .giza { canvas.shade(Box(w.x, w.y + w.h - 200, w.w, 200), Ink(0x030618, 0), Ink(0x030618, 0.6)) }
         canvas.halo(words, b, blur: 18, Ink(0x000210, 0.8), drop: 8)
         canvas.picture(canvas.kit.texture(words), b)
         canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
         let goes = progress.isComplete ? "See the whole journey" : wonder.next.map { "Travel to \($0.place)" } ?? "Journey map"
-        if canvas.button("go", goes, 492, 278, .gold, isDefault: true) { turn(dark: true) { self.showMap() } }
-        if canvas.button("again", "Build it again", 876, 287, isCancel: true) { turn(dark: true) { self.showStages(wonder, stage: 0) } }
+        if canvas.button("go", goes, 492, y, .gold, isDefault: true) { turn(dark: true) { self.showMap() } }
+        if canvas.button("again", "Build it again", 876, y + 9, isCancel: true) { turn(dark: true) { self.showStages(wonder, stage: 0) } }
     }
 
     private func journeyDone() {
-        let words = Part.heading("All seven wonders"), b = Box(560, 62, 900, 118)
+        let words = Part.allSeven, b = Box(560, 62, 900, 118)
         canvas.halo(words, b, blur: 14, Ink(0x000210, 0.95), drop: 6)
         canvas.picture(canvas.kit.texture(words), b)
         canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))

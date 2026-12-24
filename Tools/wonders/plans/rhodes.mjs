@@ -10,7 +10,7 @@ export function rhodes() {
   for (let i = 0; i < 14; i++) { const a = (i + .5) / 14 * TAU; k.put('meander', [at[0] + sin(a) * 1.87, 1.30, at[2] + cos(a) * 1.87], [2 * 1.87 * Math.tan(PI / 14), 2.2, 1], { turn: a }); }
   flight(k, 0, 1.7, .5, 1.08, 4.0, 2.2, { tint: CREAM }, .12);
   k.level(1); const flow = (shape, n, a = 0, b = 1) => k.flow(shape, at, S, n, { a, b });
-  flow('armature', 60); for (const s of [-1, 1]) for (const [x, z, h] of [[3.75, 3.1, 1], [3.75, -2.6, 1]]) { k.put('statue', [s * x, .5, z], [.86, .60, .86]); if (z > 0) { k.put('base', [s * x, 1.04, z], [.66, .24, .66], s0); k.put('flutes', [s * x, 1.28, z], [.46, .72, .46], s0); k.put('flutes', [s * x, 2.0, z], [.44, .72, .44], s0); } else for (let i = 0; i < h; i++) k.put('tripod', [s * x, 1.04, z], .9); }
+  flow('armature', 60); for (const s of [-1, 1]) for (const [x, z, h] of [[3.75, 3.1, 1], [3.75, -2.6, 1]]) { k.put('statue', [s * x, .5, z], [.86, .60, .86], s0); if (z > 0) { k.put('base', [s * x, 1.04, z], [.66, .24, .66], s0); k.put('flutes', [s * x, 1.28, z], [.46, .72, .46], s0); k.put('flutes', [s * x, 2.0, z], [.44, .72, .44], s0); } else for (let i = 0; i < h; i++) k.put('tripod', [s * x, 1.04, z], .9); }
   k.level(2); flow('helios', 50, 0, .56); for (const s of [-1, 1]) { k.put('doric', [s * 3.75, 2.72, 3.1], [.64, .52, .64], s0); for (const z of [1.4, -.6]) k.put('bollard', [s * 4.3, .5, z], .95); for (const x of [2.0]) k.put('bollard', [s * x, .5, 3.75], .95); }
   k.level(3); flow('helios', 50, .56, 1); for (const s of [-1, 1]) k.put('stag', [s * 3.75, 2.98, 3.1], 1.05, { turn: -s * .7 });
   k.level(4); flow('heliosArms', 40); const g = HOLD.helios.right.grip; k.put('torch', here(g), S * .92, { turn: [.10, 0, .08] });

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import GameCore
 import Metal
 import simd
 
@@ -36,12 +37,19 @@ struct Part: Hashable {
     }
 
     static let title = Part.words(["SEVEN", "WONDERS"], size: 140, 840, 300), wrath = Part.words(["WRATH OF RA"], size: 118, 900, 190)
-    static func heading(_ s: String) -> Part { .words([s.uppercased()], size: 108, 1300, 170) }
+    /// As large as it can be without running into the sides.
+    static func heading(_ s: String) -> Part {
+        let words = s.uppercased(), wide = Float(Fonts.line(words, Fonts.title(size: 108), tracking: 6).width)
+        return .words([words], size: min(108, (108 * 1230 / wide).rounded(.down)), 1300, 170)
+    }
+    /// The name of every wonder, for the day it is finished.
+    static let wonders: [Part] = Wonder.allCases.map { .heading($0.title) }
+    static let allSeven = Part.heading("All seven wonders")
     static let hudPanel = Part.panel(320, 446, seed: 2), mapPanel = Part.panel(460, 312, seed: 7), stagePanel = Part.panel(500, 512, seed: 8), menuPanel = Part.panel(500, 664, seed: 4)
     static let lowPanel = Part.panel(700, 480, seed: 6), donePanel = Part.panel(620, 644, seed: 3), secondPanel = Part.panel(500, 346, seed: 9), widePanel = Part.panel(1320, 900, seed: 5)
     static let plate = Part.cartouche(318, 56, seed: 5), chosenPlate = Part.pill(318, 56, .gold, seed: 5), label = Part.cartouche(230, 58, seed: 2)
     /// Every heading there will ever be.
-    static let headings: [Part] = [.title, .wrath, .heading("All seven wonders"), .heading("The Great Pyramid")]
+    static let headings: [Part] = [.title, .wrath, .allSeven] + wonders
     /// Everything that is needed sooner or later.
     static let all: [Part] = headings + (0..<7).map(Part.rune) + [
         .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,

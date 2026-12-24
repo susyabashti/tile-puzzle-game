@@ -32,6 +32,8 @@ struct Scene {
     /// The pyramid and its ramp, or one of the other wonders and its crane.
     var site = SiteScene()
     var wonder: WonderScene?
+    /// Where in the world this is.
+    var place = Wonder.giza
     /// The outermost points of the wonder, so that the shadows take in all of it.
     var reach: [SIMD3<Float>] = []
     /// Bowls of fire: where they stand, how big they are, and how brightly each burns just now (0...1).

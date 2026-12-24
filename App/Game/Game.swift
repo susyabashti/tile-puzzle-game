@@ -665,7 +665,8 @@ final class Game {
     /// The fires that light things around them. A great one takes the place of the bowls at the wonder.
     private func lights() -> [SIMD4<Float>] {
         var out = bowls.map { SIMD4($0.at + SIMD3<Float>(0, 3.0, 0.9) * $0.size, $0.size * $0.burning) }
-        if let great = torches.max(by: { $0.size < $1.size }), great.size > 0.8 { out[3] = SIMD4(great.at + SIMD3<Float>(0, great.size * 0.6, 0.5), great.burning * 2.4) }
+        if case .wonder = model { for i in 2..<out.count { out[i].w *= 0.6 } }  // marble and gold throw back more of it than limestone
+        if let great = torches.max(by: { $0.size < $1.size }), great.size > 0.8 { out[3] = SIMD4(great.at + SIMD3<Float>(0, great.size * 0.6, 0.5), great.burning * 1.1) }
         return out
     }
 
@@ -791,7 +792,14 @@ final class Game {
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
             return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k, 0), near: max(8, far - 19), aspect: aspect)
         case .finished:
-            let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k, a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            let a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            guard case .pyramid = model else {
+                // its tip right under the name, its foot high enough to leave room for the buttons
+                let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
+                return Camera(
+                    position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: max(10, far - 19), aspect: aspect)
+            }
+            let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k
             return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: max(10, far - 19), aspect: aspect)
         }
     }
@@ -827,6 +835,7 @@ final class Game {
             m.update(yard)
             s.wonder = m.scene
         }
+        s.place = Journey.wonder(of: number)
         for x in [Float(-5), 5] { for z in [Float(-5), 5] { s.reach.append(site.world([x, site.tall, z])) } }
         s.bowls = bowls
         s.lights = lights()

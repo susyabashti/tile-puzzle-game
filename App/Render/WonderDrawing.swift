@@ -3,56 +3,45 @@ import GameCore
 import Metal
 import simd
 
-/// The six wonders after the pyramid: every shape of the book as a mesh, drawn as often as the wonder needs it.
-final class WonderDrawing {
-    struct Load {
-        fileprivate struct Run {
-            var shape: Int
-            var stuff: Int?
-            var isRising: Bool
-            var offset: Int
-            var count: Int
-        }
-        fileprivate var runs: [Run] = []
+/// Every shape of the book as a mesh, and the countries put together from them. They are made on several cores while the rest of
+/// the app gets going.
+final class WonderShapes: @unchecked Sendable {
+    let materials: [StoneMaterial]
+    private let done = DispatchGroup()
+    private var list: [Mesh] = []
+    private var lands: [Wonder: Country] = [:]
+    var meshes: [Mesh] {
+        done.wait()
+        return list
+    }
+    /// The land around a wonder; nothing for Giza, which has its own.
+    func country(_ w: Wonder) -> Country? {
+        guard w != .giza else { return nil }
+        done.wait()
+        return lands[w]
     }
 
-    private let stone, painted, risingStone, risingPainted: MTLRenderPipelineState
-    private let stoneShadow, paintedShadow, risingStoneShadow, risingPaintedShadow: MTLRenderPipelineState
-    private let maker: Maker
-    private let materials: [StoneMaterial]
-
-    /// Makes the meshes on several cores while the rest of the app gets going.
-    private final class Maker: @unchecked Sendable {
-        private let done = DispatchGroup()
-        private var list: [Mesh] = []
-        var meshes: [Mesh] {
-            done.wait()
-            return list
-        }
-        init(_ device: MTLDevice) {
-            DispatchQueue.global(qos: .userInitiated).async(group: done) { [self] in
-                guard let book = Wonders.book else { return }
-                var out = [Mesh?](repeating: nil, count: book.shapes.count)
-                out.withUnsafeMutableBufferPointer { p in
-                    let place = UncheckedPointer(p.baseAddress!)
-                    DispatchQueue.concurrentPerform(iterations: book.shapes.count) { place.p[$0] = WonderDrawing.mesh(book.shapes[$0], in: book.data, device) }
-                }
-                list = out.compactMap { $0 }
-            }
-        }
-    }
-
-    init(_ kit: PipelineKit) throws {
-        stone = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
-        painted = try kit.scene("paintedVertex", "paintedFragment")
-        risingStone = try kit.scene("risingStoneVertex", "stoneFragment", blend: .over)
-        risingPainted = try kit.scene("risingPaintedVertex", "paintedFragment")
-        stoneShadow = try kit.shadow("stoneShadow")
-        paintedShadow = try kit.shadow("paintedShadow")
-        risingStoneShadow = try kit.shadow("risingStoneShadow")
-        risingPaintedShadow = try kit.shadow("risingPaintedShadow")
-        maker = Maker(kit.device)
+    init(_ device: MTLDevice) {
         materials = (Wonders.book?.stuffs ?? []).map { StoneMaterial.cut(scale: $0.scale, bump: $0.bump, dust: $0.dust, rough: $0.roughness, tone: $0.tone, pits: $0.pits) }
+        DispatchQueue.global(qos: .userInitiated).async(group: done) { [self] in
+            guard let book = Wonders.book else { return }
+            let wonders = Wonder.allCases, n = book.shapes.count
+            var out = [Mesh?](repeating: nil, count: n), places = [Country?](repeating: nil, count: wonders.count)
+            out.withUnsafeMutableBufferPointer { p in
+                places.withUnsafeMutableBufferPointer { q in
+                    let shape = UncheckedPointer(p.baseAddress!), land = UncheckedPointer(q.baseAddress!)
+                    DispatchQueue.concurrentPerform(iterations: n + wonders.count) { i in
+                        if i < wonders.count {
+                            land.p[i] = book.region(wonders[i]).map { Country($0, in: book, device) }
+                        } else {
+                            shape.p[i - wonders.count] = Self.mesh(book.shapes[i - wonders.count], in: book.data, device)
+                        }
+                    }
+                }
+            }
+            list = out.compactMap { $0 }
+            for (w, land) in zip(wonders, places) { lands[w] = land }
+        }
     }
 
     /// Places come as shares of the shape's own box, colours as square roots, everything in a byte or two.
@@ -88,6 +77,36 @@ final class WonderDrawing {
             return Mesh(vertices: device.buffer(vertices), indices: device.buffer(indices), count: s.corners)
         }
     }
+}
+
+/// The six wonders after the pyramid, and what stands by the board there.
+final class WonderDrawing {
+    struct Load {
+        fileprivate struct Run {
+            var shape: Int
+            var stuff: Int?
+            var isRising: Bool
+            var offset: Int
+            var count: Int
+        }
+        fileprivate var runs: [Run] = []
+    }
+
+    private let stone, painted, risingStone, risingPainted: MTLRenderPipelineState
+    private let stoneShadow, paintedShadow, risingStoneShadow, risingPaintedShadow: MTLRenderPipelineState
+    private let shapes: WonderShapes
+
+    init(_ kit: PipelineKit, _ shapes: WonderShapes) throws {
+        self.shapes = shapes
+        stone = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
+        painted = try kit.scene("paintedVertex", "paintedFragment")
+        risingStone = try kit.scene("risingStoneVertex", "stoneFragment", blend: .over)
+        risingPainted = try kit.scene("risingPaintedVertex", "paintedFragment")
+        stoneShadow = try kit.shadow("stoneShadow")
+        paintedShadow = try kit.shadow("paintedShadow")
+        risingStoneShadow = try kit.shadow("risingStoneShadow")
+        risingPaintedShadow = try kit.shadow("risingPaintedShadow")
+    }
 
     // MARK: Drawing
 
@@ -95,10 +114,21 @@ final class WonderDrawing {
         Load(runs: (s.standing + s.yard).map { Load.Run(shape: $0.shape, stuff: $0.stuff, isRising: $0.isRising, offset: arena.push($0.instances), count: $0.instances.count) })
     }
 
-    func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {
+    func draw(_ load: Load, by country: Country?, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {
         guard !load.runs.isEmpty else { return }
-        let meshes = maker.meshes
+        let meshes = shapes.meshes, materials = shapes.materials
         e.set(quarry)
+        if let country {
+            e.setRenderPipelineState(stone)
+            for r in country.close {
+                guard let stuff = r.stuff else { continue }
+                var m = materials[stuff]
+                e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
+                e.draw(meshes[r.shape], r.memory, count: r.count)
+            }
+            e.setRenderPipelineState(painted)
+            for r in country.close where r.stuff == nil { e.draw(meshes[r.shape], r.memory, count: r.count) }
+        }
         for isRising in [false, true] {
             e.setRenderPipelineState(isRising ? risingStone : stone)
             for r in load.runs where r.isRising == isRising {
@@ -112,9 +142,15 @@ final class WonderDrawing {
         }
     }
 
-    func shadow(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer) {
+    func shadow(_ load: Load, by country: Country?, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer) {
         guard !load.runs.isEmpty else { return }
-        let meshes = maker.meshes
+        let meshes = shapes.meshes
+        if let country {
+            for isStone in [true, false] {
+                e.setRenderPipelineState(isStone ? stoneShadow : paintedShadow)
+                for r in country.close where (r.stuff != nil) == isStone { e.draw(meshes[r.shape], r.memory, count: r.count) }
+            }
+        }
         for (pipeline, isStone, isRising) in [(stoneShadow, true, false), (paintedShadow, false, false), (risingStoneShadow, true, true), (risingPaintedShadow, false, true)] {
             e.setRenderPipelineState(pipeline)
             for r in load.runs where r.isRising == isRising && (r.stuff != nil) == isStone { e.draw(meshes[r.shape], memory, at: r.offset, count: r.count) }

@@ -60,7 +60,7 @@ struct FrameUniforms {
     vector_float3 groundColour;
     float shadowTexel;
     vector_float3 rimDirection;
-    float pad0;
+    float ripples;                // how much the wind has combed the sand of the forecourt
     vector_float3 rimColour;      // already scaled
     float pad1;
     vector_float2 shadowSoftness;
@@ -81,6 +81,7 @@ struct FrameUniforms {
     float pad3;
     vector_float3 skinLight;      // the light that glows through skin
     float pad4;
+    vector_float4 meadow;         // the grass on the far side of the forecourt, and how much of it there is
 };
 
 // The land beyond the forecourt has its own, simpler light.
@@ -96,6 +97,23 @@ struct FarUniforms {
     float shadowTexel;
     vector_float3 water;
     float river;                  // where the middle of the Nile runs, along z
+    vector_float4 sea;            // where the water lies: left, right, back, front
+    vector_float3 waterTint;
+    float waterLevel;
+};
+
+// What the ground is made of around the wonders after the pyramid.
+struct CountryUniforms {
+    vector_float3 soil;
+    float level;                  // of the water
+    vector_float3 darkGrass;
+    float surf;                   // how much the water breaks on the shore
+    vector_float3 lightGrass;
+    float pad0;
+    vector_float3 rock;
+    float pad1;
+    vector_float3 sand;
+    float pad2;
 };
 
 struct InstanceData {

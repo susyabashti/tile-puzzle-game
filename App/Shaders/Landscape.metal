@@ -91,15 +91,65 @@ fragment float4 landFragment(LandOut in [[stage_in]], constant FrameUniforms& fr
     return float4(farShade(frame, u, f, w, n, shadowMap, environment), 1.);
 }
 
-// ---- the Nile mirrors the sky it lies under ----
+// ---- the other six countries ----
+struct CountryOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float3 cover;  // grass, rock, fields
+};
+vertex CountryOut countryVertex(uint vid [[vertex_id]], const device LandVertex* v [[buffer(0)]], const device uchar4* covers [[buffer(1)]],
+                                constant FrameUniforms& frame [[buffer(2)]]) {
+    CountryOut o;
+    o.world = float3(v[vid].position);
+    o.normal = float3(v[vid].normal);
+    o.cover = float3(covers[vid].xyz) / 255.;
+    o.position = frame.viewProjection * float4(o.world, 1.);
+    return o;
+}
+fragment float4 countryFragment(CountryOut in [[stage_in]], constant SkyUniforms& sky [[buffer(0)]], constant FrameUniforms& frame [[buffer(2)]],
+                                constant CountryUniforms& m [[buffer(3)]], constant FarUniforms& u [[buffer(4)]], texturecube<float> environment [[texture(5)]],
+                                depth2d<float> shadowMap [[texture(6)]]) {
+    float3 w = in.world;
+    float2 q = w.xz;
+    float above = w.y - m.level, broad = fbm(q * .30), fine = vn(q * float2(2.2, 4.)), steep = 1. - normalize(in.normal).y;
+    float3 c = m.soil * (.52 + .62 * broad) * (.94 + .12 * fbm(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
+    // sand by the water, wet where the waves have been
+    float grass = in.cover.x;
+    c = mix(c, m.sand * (.74 + .5 * fbm(q * .4)), sstep(1.15, .35, above) * (1. - grass));
+    // grass: broad patches, tufts, and worn places where the soil shows
+    float3 green = mix(m.darkGrass, m.lightGrass, saturate(.62 * fbm(q * .21 + 3.) + .5 * vn(q * float2(1.3, 2.4)) - .06)) * (.55 + .75 * fine);
+    c = mix(c, green, grass * sstep(.18, .42, broad * .7 + .35 * fine + .35 * grass));
+    // fields in strips, some of them ripe
+    float strip = h21(floor(float2(w.x * .22 + w.z * .05, w.z * .35)));
+    c = mix(c, mix(m.darkGrass * 1.2, float3(.40, .33, .10), strip) * (.6 + .7 * vn(q * float2(2.2, 5.))) * (.8 + .4 * sstep(.0, .2, abs(fract(w.z * 1.1) - .5))), in.cover.z);
+    // bare rock on the heights and wherever it is steep
+    float layers = fbm(float2(w.x * .10 + w.z * .06, w.y * .9)), bare = sstep(.30, .72, in.cover.y * .75 + broad * .55 + steep * .9 - .30) * step(.01, in.cover.y);
+    c = mix(c, m.rock * (.50 + .55 * layers + .35 * vn(q * 1.7)), bare);
+    c = mix(c, mix(m.darkGrass, m.lightGrass, .35) * .8, bare * .7 * sstep(.52, .66, fbm(q * .55 + 7.)) * sstep(.55, .25, steep));  // scrub in the clefts
+    // the edge of the water
+    float wet = sstep(.30, .02, above), swell = .035 + .035 * sin(sky.time * .55 + 5. * vn(q * .22)) + .05 * vn(q * .9 + sky.time * .06);
+    c *= 1. - .48 * wet;
+    float foam = m.surf * sstep(swell + .035, swell, above) * sstep(.25, .6, vn(q * 3.1 + sky.time * .12) + .25);
+    c = mix(c, float3(.86, .90, .92), foam * .85);
+    float3 n = normalize(in.normal);
+    float2 e = float2(.35, 0.);
+    float near_ = exp(-length(w - frame.camera) * .012);
+    float3 bumps = float3(vn(q * 1.3) - vn((q + e.xy) * 1.3), 0., vn(q * 1.3) - vn((q + e.yx) * 1.3));
+    n = normalize(n + bumps * (.45 + .8 * bare) * near_);
+    Finish f = {c, mix(1., .35, wet * .6), 0., 0., .1, 1., 1., 0., float3(0.)};
+    return float4(farShade(frame, u, f, w, n, shadowMap, environment), 1.);
+}
+
+// ---- the Nile, and any other water, mirrors the sky it lies under ----
 struct WaterOut {
     float4 position [[position]];
     float3 world;
 };
 vertex WaterOut waterVertex(uint vid [[vertex_id]], constant FrameUniforms& frame [[buffer(2)]], constant FarUniforms& u [[buffer(4)]]) {
-    float2 q = float2(vid & 1, vid >> 1) - .5;
+    float2 q = float2(vid & 1, vid >> 1);
     WaterOut o;
-    o.world = float3(q.x * 340., frame.groundHeight - .62, u.river + q.y * 27.);
+    o.world = float3(mix(u.sea.x, u.sea.y, q.x), u.waterLevel, mix(u.sea.z, u.sea.w, q.y));
     o.position = frame.viewProjection * float4(o.world, 1.);
     return o;
 }
@@ -114,13 +164,14 @@ fragment float4 waterFragment(WaterOut in [[stage_in]], constant SkyUniforms& sk
     float2 q = in.world.xz;
     const float e = .3;
     float h = waves(q, t);
-    float3 n = normalize(float3(h - waves(q + float2(e, 0.), t), e * 9., h - waves(q + float2(0., e), t))), r = reflect(V, n);
+    float calm = e * (9. + .22 * max(0., far_ - 105.));  // far out, single waves are too small to see
+    float3 n = normalize(float3(h - waves(q + float2(e, 0.), t), calm, h - waves(q + float2(0., e), t))), r = reflect(V, n);
     r.y = abs(r.y) + .004;
     float ev = asin(min(1., r.y)), az = atan2(r.x, -r.z), sa = atan2(sky.sun.x, -sky.sun.z), da = min(abs(az - sa) * 1.7, 3.1);
     float3 s = atmosphere(air, haze, sky.exposure, max(ev * 1.6, .01), da, cos(da)) * sky.warmth + sky.zenith * .3 +
                sky.night * mix(float3(.05, .09, .18), float3(.012, .026, .07), sstep(0., .3, ev));
     float fresnel = .10 + .90 * pow(1. - saturate(dot(-V, n)), 4.);
-    float3 c = mix(u.water * .55, s, fresnel);
+    float3 c = mix(u.water * .55 * u.waterTint, s, fresnel);
     // the path of the sun, and of the moon
     float ds = length(float2((az - sa) * 1.4, ev - abs(asin(clamp(sky.sun.y, -1., 1.))) - .02));
     c += min(sky.disc, 6.) * .34 * exp(-ds * ds * 140.) * sstep(.45, .85, vn(q * float2(.9, 2.2) + t * .5));

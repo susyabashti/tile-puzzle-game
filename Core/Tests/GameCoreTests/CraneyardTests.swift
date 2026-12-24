@@ -23,6 +23,31 @@ import Testing
         }
     }
 
+    @Test func everyWonderHasALandOfItsOwn() throws {
+        let book = try #require(Self.book)
+        #expect(book.region(.giza) == nil)
+        for w in Self.wonders {
+            let land = try #require(book.region(w))
+            #expect(land.away.count > 100 && land.close.count > 10 && !land.lamps.isEmpty)
+            #expect(land.low < land.level && land.high > 0 && land.across > 100 && land.down > 100)
+            #expect(land.covers + (land.across + 1) * (land.down + 1) * 3 <= book.data.count)
+            for p in land.close + land.away { #expect(p.stuff != nil || book.shapes[p.shape].isPainted) }
+            for s in land.ships {
+                // it sails on without a jump and never leaves its water
+                var last = s.place(after: 0)
+                #expect(abs(last.x - s.at.x) < 1.5)
+                for i in 1..<40_000 {
+                    let now = s.place(after: Float(i) * 0.1)
+                    #expect(now.x > s.from - 0.01 && now.x < s.to + 0.01)
+                    #expect(abs(now.x - last.x) < abs(s.speed) * 0.1 + 0.002)
+                    let turned = abs(now.turn - last.turn).truncatingRemainder(dividingBy: 2 * Float.pi)
+                    #expect(min(turned, 2 * Float.pi - turned) < 0.05)
+                    last = now
+                }
+            }
+        }
+    }
+
     /// Every block that falls ends up in the wonder, by way of the trays, and the crane never jumps.
     @Test(arguments: wonders) func everyBlockGoesUp(_ w: Wonder) throws {
         let plan = try #require(Self.book?[w])

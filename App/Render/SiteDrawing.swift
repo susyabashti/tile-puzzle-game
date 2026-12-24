@@ -12,6 +12,8 @@ final class SiteDrawing {
         var offset = 0
         var count = 1
         var isPainted = false
+        /// Belongs to the temple at Giza; the other wonders have columns of their own.
+        var isEgyptian = false
     }
     fileprivate struct Thing {
         var mesh: Mesh
@@ -26,6 +28,7 @@ final class SiteDrawing {
         fileprivate var ramp = 0, rampCount = 0, rampPlace = 0
         fileprivate var painted: [Thing] = []
         fileprivate var casing: Run?
+        fileprivate var fixed: [Run] = []
     }
 
     private let device: MTLDevice
@@ -64,7 +67,9 @@ final class SiteDrawing {
     /// What never moves: steps, jars, timber, the colonnade.
     private func furnish() {
         let y = Place.ground
-        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData], painted: Bool = false) { fixed.append(Run(mesh: mesh, material: m, memory: device.buffer(list), count: list.count, isPainted: painted)) }
+        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData], painted: Bool = false, egyptian: Bool = false) {
+            fixed.append(Run(mesh: mesh, material: m, memory: device.buffer(list), count: list.count, isPainted: painted, isEgyptian: egyptian))
+        }
 
         let step = Solid.block(worn: 0.03).mesh(device), pale = SIMD3<Float>(0.80, 0.62, 0.41)
         var steps: [InstanceData] = []
@@ -78,9 +83,9 @@ final class SiteDrawing {
         })
 
         let columns = [SIMD2<Float>(-12.4, -6.5), SIMD2(-14.6, -12.5), SIMD2(-16.8, -18.5)].map { InstanceData(.place([$0.x, y, $0.y], turn: [0, 0.3, 0]), vary: 0.37) }
-        run(Props.column().mesh(device), StoneMaterial.cut(scale: 1.2, bump: 1, dust: 0.1), columns, painted: true)
+        run(Props.column().mesh(device), StoneMaterial.cut(scale: 1.2, bump: 1, dust: 0.1), columns, painted: true, egyptian: true)
         run(step, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.35),
-            [InstanceData(.place([-14.6, y + 9.75, -12.5], turn: [0, atan2(2.2, 6), 0], size: [1.7, 1.1, 15.6]), vary: 0.37, tint: [0.66, 0.49, 0.32])])
+            [InstanceData(.place([-14.6, y + 9.75, -12.5], turn: [0, atan2(2.2, 6), 0], size: [1.7, 1.1, 15.6]), vary: 0.37, tint: [0.66, 0.49, 0.32])], egyptian: true)
 
         fixedPainted.append(Thing(mesh: Props.logs().mesh(device), memory: device.buffer([InstanceData(.translation([-9.6, y, -1.3]))])))
     }
@@ -97,6 +102,7 @@ final class SiteDrawing {
 
         paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
         paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
+        out.fixed = s.isThere ? fixed : fixed.filter { !$0.isEgyptian }
         guard s.isThere else { return out }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
@@ -127,7 +133,7 @@ final class SiteDrawing {
             e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
         }
         e.setRenderPipelineState(stone)
-        for r in load.stones + fixed where !r.isPainted {
+        for r in load.stones + load.fixed where !r.isPainted {
             set(r.material)
             e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
         }
@@ -136,7 +142,7 @@ final class SiteDrawing {
             drawRamp(load, e, memory)
         }
         e.setRenderPipelineState(paintedStone)
-        for r in fixed where r.isPainted {
+        for r in load.fixed where r.isPainted {
             set(r.material)
             e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
         }
@@ -152,10 +158,10 @@ final class SiteDrawing {
     /// Casts shadows into the map around the board (only what stands there) or into the one for the whole site.
     func shadow(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, nearOnly: Bool) {
         e.setRenderPipelineState(stoneShadow)
-        for r in (nearOnly ? fixed : load.stones + fixed) where !r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) }
+        for r in (nearOnly ? load.fixed : load.stones + load.fixed) where !r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) }
         if load.rampCount > 0, !nearOnly { drawRamp(load, e, memory) }
         e.setRenderPipelineState(paintedShadow)
-        if !nearOnly { for r in fixed where r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) } }
+        if !nearOnly { for r in load.fixed where r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) } }
         for p in load.painted + fixedPainted where p.isNear || !nearOnly { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
     }
 

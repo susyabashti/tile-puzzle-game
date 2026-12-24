@@ -18,7 +18,7 @@ export function ephesus() {
   k.put('door', [0, e + .10, gz], [.62, .86, .7]); for (const s of [-1, 1]) { k.put('door', [s * 1.62, e + .08, gz], [.42, .52, .7]); k.put('amazon', [s * .78, e + .06, gz + .10], .92, { turn: s * .3 }); k.put('fighter', [s * 2.32, e + .06, gz + .10], .60, { turn: -s * .4 }); k.put('lion', [s * 3.0, e + .06, gz + .12], .42, { turn: -s * 1.45 }); } k.put('shieldRound', [0, e + 1.14, gz], .32);
   for (const s of [-1, 1]) { k.put('block', [s * (W / 2 + .16), e + .28, g.front + .02], [.34, .22, .34], { stuff: 'marble', tint: MARBLE }); k.put('antefix', [s * (W / 2 + .16), e + .39, g.front + .02], 1.15); }
   k.level(6); k.put('block', [0, g.apex + .10, g.front - .12], [1.95, .34, .86], { stuff: 'marble', tint: MARBLE }); k.put('block', [0, g.apex + .34, g.front - .12], [1.80, .16, .74], { stuff: 'marble', tint: LAPIS });
-  for (const s of [-1, 1]) k.put('stag', [s * 1.86, .12, 6.35], 1.25, { turn: s * .35 }), k.put('statue', [s * 1.86, 0, 6.25], [.7, .16, 1.1]);
+  for (const s of [-1, 1]) k.put('stag', [s * 1.86, .12, 6.35], 1.25, { turn: s * .35 }), k.put('statue', [s * 1.86, 0, 6.25], [.7, .16, 1.1], { stuff: 'marble', tint: MARBLE });
   k.flow('artemis', [0, g.apex + .42, g.front - .12], 1.75, 36, { last: true }); void LAPIS; void PI; void d;
   return k;
 }

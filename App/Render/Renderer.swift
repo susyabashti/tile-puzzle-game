@@ -39,6 +39,7 @@ final class Renderer {
     private let crowd: Crowd
     private let yard: SiteDrawing
     private let wonders: WonderDrawing
+    private let shapes: WonderShapes
     private let landscape: Landscape
     /// The interface is written on this.
     let canvas: Canvas
@@ -111,8 +112,9 @@ final class Renderer {
         let words = WordShapes(SevenWonders.Part.headings, scale: 2)
         crowd = try Crowd(kit)
         yard = try SiteDrawing(kit)
-        wonders = try WonderDrawing(kit)
-        landscape = try Landscape(kit)
+        shapes = WonderShapes(device)
+        wonders = try WonderDrawing(kit, shapes)
+        landscape = try Landscape(kit, shapes)
         func state(_ compare: MTLCompareFunction, write: Bool) -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
             d.depthCompareFunction = compare
@@ -258,7 +260,7 @@ final class Renderer {
         return (m, (high.z - low.z) * 0.055 / texel)
     }
 
-    private func uniforms(_ scene: Scene, _ hour: (hour: Hour, from: Int, to: Int, mix: Float), sun: SIMD3<Float>, moon: SIMD3<Float>) -> FrameUniforms {
+    private func uniforms(_ scene: Scene, _ hour: (hour: Hour, from: Int, to: Int, mix: Float), sun: SIMD3<Float>, moon: SIMD3<Float>, in country: Country?) -> FrameUniforms {
         let h = hour.hour, cam = scene.camera
         var u = FrameUniforms()
         u.view = cam.view
@@ -282,7 +284,9 @@ final class Renderer {
         u.sunDirection = h.moon > 0.6 ? moon : sun
         u.dust = h.dust
         u.groundHeight = Place.ground
-        u.dustColour = [0.62, 0.44, 0.27]
+        u.dustColour = country?.dust ?? Country.gizaDust
+        u.ripples = country?.ripples ?? 1
+        u.meadow = country?.meadow ?? .zero
         u.viewport = SIMD2(Float(size.x), Float(size.y))
         u.near = cam.near
         u.far = cam.far
@@ -449,15 +453,16 @@ final class Renderer {
         if !leftOut.isEmpty { strip(&scene) }
         let hour = Hour.at(scene.hour), h = hour.hour, places = heavens(scene.hour)
         let sun = scene.steadyCamera.ray(places.sun), moon = scene.steadyCamera.ray(places.moon)
-        let frameUniforms = uniforms(scene, hour, sun: sun, moon: moon), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
+        let country = shapes.country(scene.place)
+        let frameUniforms = uniforms(scene, hour, sun: sun, moon: moon, in: country), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
         let frameAt = arena.push(frameUniforms)
 
         updateReflections(c, hour)
         updateSky(c, skyLook)
-        let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun)
-        landscape.shadows(c, farUniforms, arena, depth: solid)
+        let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun, in: country)
+        landscape.shadows(c, farUniforms, arena, depth: solid, in: country)
         let list = drawList(scene, h, arena)
-        for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) { shadows(c, list, memory, frameAt, which) }
+        for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) { shadows(c, list, memory, frameAt, which, in: country) }
 
         var g = GradeUniforms()
         let lamp = h.moon > 0.6 ? moon : sun, at = scene.camera.project(scene.camera.position + lamp * 330)
@@ -477,7 +482,7 @@ final class Renderer {
         g.fade = scene.fade
         g.headroom = headroom
         g.soften = scene.soften
-        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt) }
+        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt, in: country) }
 
         // ---- the main picture ----
         let pass = MTLRenderPassDescriptor()
@@ -521,7 +526,7 @@ final class Renderer {
         }
         if !leftOut.contains(.site) {
             yard.draw(list.yard, e, memory, quarry: quarry)
-            wonders.draw(list.wonder, e, memory, quarry: quarry)
+            wonders.draw(list.wonder, by: country, e, memory, quarry: quarry)
         }
         e.setRenderPipelineState(chipPipeline)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
@@ -536,7 +541,7 @@ final class Renderer {
         e.setDepthStencilState(solid)
         e.setRenderPipelineState(groundPipeline)
         e.setFragmentTexture(drifts, index: 7)
-        if !leftOut.contains(.ground) { drawGround(e, memory, arena) }
+        if !leftOut.contains(.ground) { drawGround(e, memory, arena, in: country) }
 
         e.setDepthStencilState(readOnly)
         if !scene.groundContacts.isEmpty {
@@ -704,9 +709,10 @@ final class Renderer {
         e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
         e.set(quarry)
     }
-    private func drawGround(_ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, _ arena: Arena) {
+    private func drawGround(_ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, _ arena: Arena, in country: Country?) {
         var m = Self.material(paving, environment: 1, fine: SIMD4(1.1, 1, 1.2, 0.9), polish: 0.3, patina: 1)
         m.displaced = 0
+        if let country { m.tint = country.paving }
         // lying flat, with a little of the sand's own height hidden under the temple
         let lie = simd_float4x4.translation([0, Place.ground - 1, 1]) * .rotation(simd_quatf(angle: -.pi / 2, axis: [1, 0, 0]))
         draw(Item(mesh: groundMesh, look: paving, material: arena.push(m), instances: arena.push(InstanceData(lie)), count: 1), e, memory, shading: true)
@@ -765,7 +771,7 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func shadows(_ c: MTLCommandBuffer, _ list: DrawList, _ memory: MTLBuffer, _ frameAt: Int, _ which: Int) {
+    private func shadows(_ c: MTLCommandBuffer, _ list: DrawList, _ memory: MTLBuffer, _ frameAt: Int, _ which: Int, in country: Country?) {
         var which = UInt32(which)
         let p = MTLRenderPassDescriptor()
         p.depthAttachment.texture = shadowMap
@@ -795,12 +801,12 @@ final class Renderer {
         if !leftOut.contains(.peopleShadows) { crowd.draw(list.crowd, e, memory, shadow: true) }
         if !leftOut.contains(.site) {
             yard.shadow(list.yard, e, memory, nearOnly: which == 0)
-            if which == 1 { wonders.shadow(list.wonder, e, memory) }
+            if which == 1 { wonders.shadow(list.wonder, by: country, e, memory) }
         }
         e.endEncoding()
     }
 
-    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int) {
+    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int, in country: Country?) {
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = skyMS
         p.colorAttachments[0].resolveTexture = sky
@@ -822,14 +828,14 @@ final class Renderer {
         e.setRenderPipelineState(boardPipeline)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
-        if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena) }
+        if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena, in: country) }
         e.setDepthStencilState(readOnly)
         e.setRenderPipelineState(domePipeline)
         e.setFragmentTexture(air, index: 0)
         e.setFragmentTexture(haze, index: 1)
         e.setFragmentTexture(cloudsSmooth, index: 2)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        landscape.drawLamps(e, far)
+        landscape.drawLamps(e, far, in: country)
         e.endEncoding()
 
         func pass(_ target: MTLTexture, _ label: String, _ body: (MTLRenderCommandEncoder) -> Void) {

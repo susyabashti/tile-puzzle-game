@@ -82,6 +82,11 @@ struct FrameUniforms {
     vector_float3 skinLight;      // the light that glows through skin
     float pad4;
     vector_float4 meadow;         // the grass on the far side of the forecourt, and how much of it there is
+    // lights that burn for a moment, where a rune bursts or a beam runs along the board
+    vector_float4 flareCount;     // x: how many there are
+    vector_float4 flarePlaces[8]; // their middle, and how far they reach
+    vector_float4 flareBars[8];   // half the length of a bar of light, and one over its square; nothing for a point
+    vector_float4 flareColours[8]; // already scaled
 };
 
 // The land beyond the forecourt has its own, simpler light.
@@ -145,7 +150,7 @@ struct CarvedMaterial {
 struct ParticleData {
     vector_float4 positionSize;
     vector_float4 colour;
-    vector_float4 shape;    // kind, rotation, aspect, seed
+    vector_float4 shape;    // kind and, as its fraction, how much of its life is over; rotation, aspect, seed
 };
 
 struct GradeUniforms {

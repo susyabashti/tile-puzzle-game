@@ -99,6 +99,16 @@ final class Game {
     private var halfWidth: Float = 10
     private var emberClock: Float = 0
 
+    /// The lights of whatever happens on the board.
+    private var flares = Flares()
+    /// How much each tile glows from within: it heats up under a rune that is about to burst, and what is left of it cools down again.
+    private var heat = Array(repeating: Array(repeating: Float(0), count: 8), count: 8)
+    /// The bridges of light that a star has thrown so far.
+    private var arcs = (from: SIMD3<Float>.zero, count: 0, at: Float(-10))
+    /// One kind of rune after the other twinkles.
+    private var twinkle = (kind: 0, wait: Float(3))
+    private var bloomClock: Float = 0
+
     private var shake: Float = 0
     private var pointer = SIMD2<Float>.zero
     private var sway = SIMD2<Float>.zero
@@ -477,18 +487,25 @@ final class Game {
         case .swapped: sound?.play(.swap)
         case .refused: sound?.play(.refuse)
         case .matched(let combo): sound?.play(.match(combo - 1))
-        case .popped(let kind, let at, let combo): burst(kind, world(at), combo > 1 ? 1.15 : 1)
-        case .tileBroken(let c, let r, let isBare, _):
+        case .chained(let combo, let at):
+            let k = Float(min(combo, 6))
+            particles.chain(combo, at: world(at, 0.62))
+            flares.add(Flare(at: world(at, 1.1), colour: Radiance.gold, strength: 4 + 1.6 * k, reach: 2.6 + 0.5 * k, life: 0.5))
+            if combo > 3 { lightTemple(Radiance.gold, 2 + 0.8 * k) }
+        case .popped(let kind, let at, let combo): burst(kind, world(at), combo)
+        case .tileBroken(let c, let r, let isBare, let isLast):
             patience = min(1, patience + level.grace / level.patience)
             broken += 1
             crew.lookUp()
             breakTile(c, r, isBare: isBare)
+            if isLast { lastTile(world(SIMD2(Float(c), Float(r)), 0)) }
         case .bareMatch: break
-        case .born(_, let at):
-            particles.add(Particle(at: world(at, 0.7), size: 0.5, endSize: 3, colour: Self.spark, opacity: 0.9, life: 0.6))
-            particles.add(Particle(kind: .ring, at: world(at, 0.7), size: 0.3, endSize: 1.7, colour: Self.spark * 0.6, opacity: 0.7, life: 0.4, fadeIn: 0.02))
+        case .born(let kind, let at):
+            particles.birth(kind, at: world(at, 0.7))
+            flares.add(Flare(at: world(at, 0.95), colour: Radiance.of(kind), strength: 6, reach: 2.4, life: 0.5))
         case .landed(let kind, let at, let speed):
             sound?.play(.land, volume: clamp(speed / 16))
+            if speed > 4 { particles.landing(at: world(at, 0.42), hard: clamp((speed - 3) / 12)) }
             if kind == .keystone, speed > 4 {
                 shake = max(shake, 0.35)
                 sound?.play(.thud)
@@ -498,21 +515,30 @@ final class Game {
         case .arc(let kind, let from, let to): arc(kind, world(from), world(to))
         case .wrath:
             sinceWrath = 0
+            particles.callRa(from: Place.sockets)
+            flares.add(Flare(at: Particles.ra + [0, 0, 0.35], colour: Radiance.gold, strength: 14, reach: 6, life: 1.6, fadeIn: 0.4))
+            lightTemple(Radiance.molten, 7)
             shake = max(shake, 0.4)
             sound?.play(.blast)
         case .struck(let at):
-            let p = world(at)
-            particles.add(Particle(kind: .beam, at: p + [0, 3, 0.3], size: 7, endSize: 7.5, angle: .pi / 2, aspect: 0.12, colour: Self.spark, opacity: 1, life: 0.35, fadeIn: 0.02))
-            particles.add(Particle(at: p, size: 2.2, endSize: 3, colour: [2.6, 1.7, 0.8], opacity: 0.8, life: 0.4, fadeIn: 0.02))
+            particles.strike(at: world(at, 0.6))
+            flares.add(Flare(at: world(at, 1.0), colour: Radiance.gold, strength: 7, reach: 2.2, delay: 0.08, life: 0.36))
             shake = max(shake, 0.25)
             sound?.play(.tink)
         case .keystoneOut(let seed, let at, _):
             keystones.append(Leaving(at: world(at, 0.02), seed: seed))
+            particles.keystoneLeaves(at: world(at, 0))
+            flares.add(Flare(at: world(at, 1.4), colour: Radiance.gold, strength: 13, reach: 5, life: 1.0, fadeIn: 0.08))
             patience = min(1, patience + 20 / level.patience)
             joy = 2.2
-        case .redrawn: sound?.play(.swap)
+        case .redrawn:
+            sound?.play(.swap)
+            sweep([0.75, 0.88, 1], 7, from: 4.4, to: -4.4)
         case .cleared:
             sound?.play(.win)
+            particles.triumph()
+            sweep(Radiance.gold, 13, from: -4.8, to: 5.2)
+            lightTemple(Radiance.gold, 9)
             stage = .lastStones
         }
     }
@@ -562,19 +588,29 @@ final class Game {
         }
     }
 
-    /// A rune is spent: light, sparks, and pieces of the stone and gold it was made of.
-    private func burst(_ kind: RuneKind, _ p: SIMD3<Float>, _ big: Float) {
-        let c = Self.colours[kind.rawValue]
-        particles.add(Particle(at: p, size: 1.1 * big, endSize: 1.9 * big, colour: c * 1.6 + 0.25, opacity: 0.85, life: 0.38, fadeIn: 0.02))
-        particles.add(Particle(kind: .ring, at: p, size: 0.5, endSize: 1.9 * big, colour: c * 1.4 + 0.5, opacity: 0.75, life: 0.38, fadeIn: 0.02))
-        particles.add(Particle(at: p, size: 2.4 * big, endSize: 3.4 * big, colour: c * 1.2, opacity: 0.35, life: 0.6, fadeIn: 0.03))
-        particles.add(Particle(kind: .glint, at: p + [0, 0, 0.3], size: 1.0, endSize: 2.6 * big, angle: any(-0.3, 0.3), turning: 1.2, colour: c * 1.6 + 1, life: 0.42, fadeIn: 0.05))
-        for _ in 0..<15 {
-            let a = around(any(0, 6.28)), v = any(1.5, 6)
-            particles.add(Particle(
-                kind: .spark, at: p + SIMD3(a * 0.2, -0.05), velocity: SIMD3(a.x * v, a.y * v + 1.5, any(0, 2.4)), gravity: 9, drag: 1.6, size: any(0.22, 0.38), endSize: 0.05,
-                aspect: 0.22, colour: c * 2.4 + 0.5, life: any(0.4, 0.9), fadeIn: 0.01, alongPath: true))
+    /// A bar of light runs over the whole board, from one height to another.
+    private func sweep(_ colour: SIMD3<Float>, _ strength: Float, from low: Float, to high: Float) {
+        let speed = (high - low) / 0.95
+        flares.add(Flare(at: [0, low, 1.0], along: [4.6, 0, 0], colour: colour, strength: strength, reach: 2.6, velocity: [0, speed, 0], life: 1.2, fadeIn: 0.05))
+    }
+    /// Light runs up both sides of the temple.
+    private func lightTemple(_ colour: SIMD3<Float>, _ strength: Float, delay: Float = 0) {
+        for x in [Float(-4.6), 4.6] {
+            flares.add(Flare(
+                at: [x, 0, 1.0], along: [0, 4.5, 0], from: [x, -4.5, 1.0], growth: 0.35, colour: colour, strength: strength, reach: 1.9, delay: delay, life: 0.8, fadeIn: 0.05))
         }
+    }
+    private func lastTile(_ p: SIMD3<Float>) {
+        particles.lastTile(at: p)
+        flares.add(Flare(at: p + [0, 0, 1.5], colour: Radiance.water, strength: 16, reach: 8.5, delay: 0.08, life: 1.0, fadeIn: 0.12))
+        lightTemple(Radiance.water, 9, delay: 0.25)
+    }
+
+    /// A rune is spent: the sign of its kind, light on its neighbours, and pieces of the stone and gold it was made of.
+    private func burst(_ kind: RuneKind, _ p: SIMD3<Float>, _ combo: Int) {
+        let c = Self.colours[kind.rawValue], chain = Float(min(max(combo, 1), 6) - 1)
+        particles.burst(kind, at: p, combo: combo)
+        flares.add(Flare(at: p + [0, 0, 0.4], colour: Radiance.of(kind), strength: 11 + chain, reach: 2.8 + 0.15 * chain, life: 0.48))
         for i in 0..<11 {
             let a = around(any(0, 6.28)), v = any(0.8, 3.4), isGold = i % 3 == 0, s = any(0.035, 0.085) * (isGold ? 0.8 : 1)
             chips.append(Chip(
@@ -630,10 +666,11 @@ final class Game {
             blocks.append(Stone(body: body, vary: any(0, 1), tint: Self.limestone * any(0.93, 1.05)))
         }
         stonesMade = max(stonesMade, due)
-        puff(centre + [0, 0, 0.35], 6)
-        particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.8, endSize: 1.0, colour: [2.2, 1.2, 0.45], opacity: 0.55, life: 0.32, fadeIn: 0.01))
-        if isBare {  // the clear blue under it lights up once
-            particles.add(Particle(at: centre + [0, 0, 0.1], size: 1.2, endSize: 1.7, colour: [0.25, 0.7, 2.6], opacity: 0.8, life: 0.9, fadeIn: 0.15))
+        puff(centre + [0, 0, 0.35], 3, 0.8)
+        particles.tileBreaks(at: centre, isBare: isBare)
+        flares.add(Flare(at: centre + [0, 0, 0.75], colour: Radiance.molten, strength: 6, reach: 2.3, life: 0.38, fadeIn: 0.02))
+        if isBare {  // then the clear blue under it lights up
+            flares.add(Flare(at: centre + [0, 0, 0.6], colour: Radiance.water, strength: 6, reach: 2.0, delay: 0.10, life: 0.8, fadeIn: 0.12))
         }
         shake = max(shake, 0.10)
         sound?.play(isBare ? .crumble : .crack)
@@ -656,19 +693,17 @@ final class Game {
     private func beam(_ kind: RuneKind, _ p: SIMD3<Float>) {
         sound?.play(.blast)
         shake = max(shake, 0.45)
-        let c = Self.colours[kind.rawValue]
-        for upright in [false, true] {
-            for wide in [Float(1.15), 0.5] {
-                particles.add(Particle(
-                    kind: .beam, at: upright ? [p.x, 0, p.z] : [0, p.y, p.z], size: 9, endSize: 10, angle: upright ? .pi / 2 : 0, aspect: wide / 9,
-                    colour: wide < 1 ? Self.spark : c * 2 + 0.3, opacity: 1, life: 0.42, fadeIn: 0.02))
-            }
-        }
+        particles.beams(kind, at: p)
+        let c = Radiance.of(kind), z: Float = 1.0, half: Float = 4.4
+        flares.add(Flare(at: [0, p.y, z], along: [half, 0, 0], from: [p.x, p.y, z], colour: c, strength: 9, reach: 2.4, life: 0.6, fadeIn: 0.03))
+        flares.add(Flare(at: [p.x, 0, z], along: [0, half, 0], from: [p.x, p.y, z], colour: c, strength: 9, reach: 2.4, life: 0.6, fadeIn: 0.03))
     }
     private func arc(_ kind: RuneKind, _ a: SIMD3<Float>, _ b: SIMD3<Float>) {
-        let d = b - a, l = max(simd_length(d), 0.1), c = Self.colours[kind.rawValue]
-        particles.add(Particle(kind: .beam, at: (a + b) / 2 + [0, 0, 0.2], size: l, endSize: l, angle: atan2(d.y, d.x), aspect: 0.34 / l, colour: c * 2 + 0.6, life: 0.36, fadeIn: 0.02))
-        particles.add(Particle(at: b, size: 1.3, endSize: 0.4, colour: c * 1.5 + 0.4, opacity: 0.8, life: 0.4, fadeIn: 0.03))
+        let isFirst = arcs.from != a || time - arcs.at > 0.4
+        arcs = (from: a, count: isFirst ? 0 : arcs.count + 1, at: isFirst ? time : arcs.at)
+        particles.arc(kind, from: a, to: b, order: arcs.count)
+        if isFirst { flares.add(Flare(at: a + [0, 0, 0.6], colour: [1, 0.88, 0.70], strength: 9, reach: 3.2, life: 0.6)) }
+        flares.add(Flare(at: b + [0, 0, 0.5], colour: Radiance.of(kind), strength: 5, reach: 2.0, delay: 0.10 + 0.018 * Float(arcs.count), life: 0.4))
         shake = max(shake, 0.3)
     }
 
@@ -743,7 +778,12 @@ final class Game {
 
     private func ambience(_ dt: Float) {
         flames(dt)
+        flares.update(dt)
+        festival(dt)
+        let cooling = exp(-5.5 * dt)
+        for c in 0..<8 { for r in 0..<8 { heat[c][r] *= cooling } }
         board.forEachRune { r in
+            if r.state == .popping, board.time > r.popAt { heat[r.column][r.row] = max(heat[r.column][r.row], clamp((board.time - r.popAt) / 0.12)) }
             guard seesBoard, r.y < 7.6, r.state != .popping else { return }
             let p = world(r.place)
             if r.kind == .star, any(0, 1) < dt * 9 {
@@ -751,24 +791,103 @@ final class Game {
                 particles.add(Particle(at: p + SIMD3(a, 0), velocity: [0, 0.4, 0], size: 0.14, endSize: 0.02, colour: Self.spark, life: 0.7))
             }
             guard r.isLine else { return }
-            let c = Self.colours[r.kind.rawValue]
-            if any(0, 1) < dt * 11 { particles.add(Particle(at: [p.x, p.y, 0.08], size: 2.1, colour: c * 1.5 + 0.25, opacity: 0.22, life: 0.5, fadeIn: 0.2)) }
+            let c = Radiance.of(r.kind)
+            if any(0, 1) < dt * 11 { particles.add(Particle(at: [p.x, p.y, 0.08], size: 2.0, colour: c * 1.7 + 0.1, opacity: 0.22, life: 0.5, fadeIn: 0.2)) }
             if any(0, 1) < dt * 14 {
                 let v: Float = Bool.random() ? 1.6 : -1.6, upright = Bool.random()
                 particles.add(Particle(
-                    kind: .spark, at: p, velocity: upright ? [0, v, 0] : [v, 0, 0], size: 0.28, endSize: 0.05, aspect: 0.22, colour: c * 1.8 + 0.5, life: 0.36, alongPath: true))
+                    kind: .spark, at: p, velocity: upright ? [0, v, 0] : [v, 0, 0], size: 0.28, endSize: 0.05, aspect: 0.22, colour: c * 2 + 0.5, life: 0.36, alongPath: true))
             }
         }
-        if seesBoard, !isWaiting, any(0, 1) < dt * 2.6 {  // gold and gems catch the light, here and there
-            let at = world(SIMD2(Float(Int.random(in: 0...7)), Float(Int.random(in: 0...7))), 0.34), out = SIMD3<Float>(Bool.random() ? 0.36 : -0.36, Bool.random() ? 0.36 : -0.36, 0)
+        for k in keystones {  // gold dust falls off a keystone on its way down
+            guard let b = k.body, b.age < 1.1, !b.isHeld, any(0, 1) < dt * 45 else { continue }
             particles.add(Particle(
-                kind: .glint, at: at + out, size: 0.2, endSize: any(0.7, 1.2), angle: any(-0.2, 0.2), turning: 0.5, colour: [2.6, 2.0, 1.1], opacity: any(0.6, 1), life: any(0.5, 0.9), fadeIn: 0.22))
+                at: b.position + [any(-0.25, 0.25), any(-0.2, 0.25), any(0, 0.2)], velocity: b.velocity * 0.25, gravity: 1.5, drag: 1, size: any(0.10, 0.18), endSize: 0.02, colour: Self.spark, life: any(0.4, 0.8), fadeIn: 0.02))
         }
+        if seesBoard, !isWaiting { glitter(dt) }
         if any(0, 1) < dt * 8 {  // motes in the light
             let h = Hour.at(heldHour ?? hour).hour
             particles.add(Particle(
                 at: [any(-10, 10), any(-5, 2), any(1, 6)], velocity: [0.12, 0.06, 0], size: any(0.10, 0.24), colour: h.motes, opacity: mix(0.08, 0.16, h.night), life: 4, fadeIn: 1.2))
         }
+    }
+
+    /// Gold and gems catch the light, here and there; and every few seconds all runes of one kind twinkle, one after the other.
+    private func glitter(_ dt: Float) {
+        if any(0, 1) < dt * 3.4 {
+            let at = world(SIMD2(Float(Int.random(in: 0...7)), Float(Int.random(in: 0...7))), 0.34), out = SIMD3<Float>(Bool.random() ? 0.36 : -0.36, Bool.random() ? 0.36 : -0.36, 0)
+            particles.add(Particle(
+                kind: .glint, at: at + out, size: 0.2, endSize: any(0.7, 1.2), angle: any(-0.2, 0.2), turning: 0.5, colour: [2.6, 2.0, 1.1], opacity: any(0.6, 1), life: any(0.5, 0.9), fadeIn: 0.22))
+        }
+        twinkle.wait -= dt
+        guard twinkle.wait <= 0 else { return }
+        twinkle = (kind: (twinkle.kind + 1) % 6, wait: any(2.6, 4.2))
+        let c = Radiance.of(RuneKind.plain[twinkle.kind])
+        board.forEachRune { r in
+            guard r.kind.rawValue == twinkle.kind, r.state == .resting, r.y < 7.6 else { return }
+            let late = 0.05 * (r.x + 7 - r.y), p = world(r.place)
+            particles.add(Particle(at: p, size: 1.0, endSize: 1.5, colour: c * 1.5, opacity: 0.30, life: 0.7, fadeIn: 0.25, delay: late))
+            particles.add(Particle(kind: .glint, at: p + [-0.20, 0.22, 0], size: 0.3, endSize: 1.15, turning: 0.8, colour: c * 1.2 + 1.3, opacity: 0.9, life: 0.6, fadeIn: 0.2, delay: late))
+        }
+    }
+
+    /// While the crew cheers, petals rain on it, and flowers of light open above what it has built.
+    private func festival(_ dt: Float) {
+        guard case .celebration(let since) = stage, time - since < (site.isTopLayer ? 12 : 6) else { return }
+        let half = site.extent.half
+        if any(0, 1) < dt * 16 { particles.petal(at: site.world([any(-half - 2, half + 2), any(3, 7), site.extent.front + any(0.5, 4)]), size: 0.42) }
+        bloomClock -= dt
+        guard bloomClock <= 0 else { return }
+        bloomClock = site.isTopLayer ? 0.75 : 1.1  // slow enough for every eye
+        let kind = RuneKind.plain[Int.random(in: 0..<6)], at = site.world([any(-half, half), site.tall + any(-1.6, 0.9), any(0, 2)])
+        particles.bloom(at: at, kind)
+        flares.add(Flare(at: at + [0, 0, 1.5], colour: Radiance.of(kind), strength: 48, reach: 9, life: 0.95, fadeIn: 0.06))
+    }
+
+    /// The lights that burn as long as there is a reason: two wander over the board and let gold and gems play, the others belong to runes.
+    private func steadyFlares() -> [Flare] {
+        guard seesBoard else { return [] }
+        let t: Float = time * (isCalm ? 0.3 : 1)
+        func wander(_ rate: Float, _ start: Float) -> Float { 3.1 * sin(t * rate + start) }
+        var out: [Flare] = [
+            Flare.steady(at: [wander(0.37, 0), wander(0.29, 1), 1.2], colour: [1, 0.78, 0.46], strength: 1.8, reach: 3.3),
+            Flare.steady(at: [wander(0.31, 2.4), wander(0.41, 1.6), 1.2], colour: [0.42, 0.62, 1], strength: 1.5, reach: 3.1),
+        ]
+        guard !isWaiting else { return out }
+        if let r = board.selected { out.append(Flare.steady(at: world(r.place, 0.85 + r.lift), colour: Radiance.of(r.kind), strength: 2.2, reach: 1.9)) }
+        var others = 0
+        func shimmer(_ late: Float) -> Float { 0.6 + 0.4 * cos(time * 1.3 - late) }
+        board.forEachRune { r in
+            guard others < 3, r.isLine || r.kind == .star, r.y < 7.6, r.state != .popping else { return }
+            others += 1
+            let beat: Float = 0.75 + 0.25 * sin(time * 3.2 + r.seed * 6)
+            let c: SIMD3<Float> = r.kind == .star ? [shimmer(0), shimmer(2.1), shimmer(4.2)] : Radiance.of(r.kind)
+            out.append(Flare.steady(at: world(r.place, 0.8 + r.lift), colour: c, strength: 2.0 * beat, reach: 1.8))
+        }
+        return out
+    }
+
+    /// What shows the player where to look: the rune that is chosen, the two that a hint points at, and stars that wait.
+    private func signs() -> [ParticleData] {
+        guard seesBoard, !isWaiting else { return [] }
+        var out: [ParticleData] = []
+        func rim(_ r: Rune, _ colour: SIMD3<Float>, _ opacity: Float) {
+            out.append(ParticleData(.cell, at: world(r.place, 0.10 + r.lift), size: 1.5, colour: colour, opacity: opacity, seed: r.seed))
+        }
+        if let r = board.selected { rim(r, Radiance.of(r.kind) * 2.2 + 0.5, 1) }
+        if let pair = board.hint {
+            let breath: Float = 0.70 + 0.30 * sin(board.time * 5), way: Float = time * 0.8, u: Float = way - way.rounded(.down)
+            rim(pair.0, Radiance.gold * 2.6, breath)
+            rim(pair.1, Radiance.gold * 2.6, breath)
+            // a spark goes from the one to the other, the way they want to move
+            let at = mix(world(pair.0.place, 0.75), world(pair.1.place, 0.75), smooth(0.1, 0.9, u))
+            out.append(ParticleData(.glint, at: at, size: 1.1, colour: Radiance.gold * 2.4 + 0.3, opacity: sin(u * .pi)))
+        }
+        board.forEachRune { r in
+            guard r.kind == .star, r.y < 7.6, r.state != .popping else { return }
+            out.append(ParticleData(.star, at: world(r.place, 0.5 + r.lift), size: 1.3 + 0.1 * sin(time * 2.3), angle: 0.25 * time, colour: .one, opacity: 0.45, seed: time * 0.2))
+        }
+        return out
     }
 
     // MARK: The picture
@@ -928,16 +1047,17 @@ final class Game {
         for c in 0..<8 {
             for r in 0..<8 where seesBoard && board.layers[c][r] > 0 {
                 let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
-                var tile = InstanceData(m, glow: beacon, vary: Float((c * 13 + r * 7) % 11))
+                let glow: Float = beacon + 0.8 * heat[c][r]  // hot under a rune that bursts
+                var tile = InstanceData(m, glow: glow, vary: Float((c * 13 + r * 7) % 11))
                 tile.effect.y = Float(board.layers[c][r])
                 s.slabs[look.slab].append(tile)
             }
         }
         for f in fragments where seesBoard {
-            let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35)
+            let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35), ember: Float = 0.8 * exp(-4.5 * f.body.age)
             s.shards.append(Scene.Shard(
                 slab: f.slab, pattern: f.pattern, piece: f.piece,
-                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), vary: 1)))
+                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left, 0.01))) * .translation([-c.x, -c.y, -0.05]), glow: ember, vary: 1)))
         }
         for b in blocks where seesBoard || b.body.position.z < -6 {
             let grow = clamp(0.55 + b.body.age * 4)
@@ -948,7 +1068,8 @@ final class Game {
         for j in SiteDrawing.jars where seesBoard { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
         for (i, b) in bowls.enumerated() where !hiddenBowls.contains(i) { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
         s.chips = chips.map(\.instance)
-        s.particles = particles.instances()
+        s.particles = particles.instances() + signs()
+        s.flares = flares.brightest(with: steadyFlares())
         return s
     }
     /// Where a keystone shows its face, once it is set.

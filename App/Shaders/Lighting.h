@@ -94,6 +94,23 @@ static inline void addLight(thread Lobe& o, float3 l, float3 irradiance, float3 
     }
 }
 
+// The short-lived lights of the game: bursting runes, beams, molten tiles. They are close by and soon over, so they throw no shadows.
+static inline void addFlares(thread Lobe& o, constant FrameUniforms& frame, float3 world, float3 n, float3 v, float nv, float alpha, float3 f0, thread const Finish& f) {
+    int count = int(frame.flareCount.x);
+    if (count == 0) return;
+    Finish wide = f;
+    wide.coatRoughness = max(f.coatRoughness, .20);  // a flame is not a point: its reflection has a size
+    float wideAlpha = max(alpha, .05);
+    for (int i = 0; i < count; i++) {
+        float4 place = frame.flarePlaces[i], bar = frame.flareBars[i];
+        float3 d = place.xyz - world;
+        d -= bar.xyz * clamp(dot(d, bar.xyz) * bar.w, -1., 1.);  // to the nearest point of a bar
+        float away = dot(d, d), left = 1. - away / (place.w * place.w);
+        if (left <= 0.) continue;
+        addLight(o, d * rsqrt(max(away, 1e-4)), frame.flareColours[i].rgb * (left * left / (away + .35)), n, v, nv, wideAlpha, f0, wide);
+    }
+}
+
 static inline float3 shade(thread const LightContext& c, thread const Finish& f, float3 world, float3 n, float3 v, float2 pixel, bool shadowed = true) {
     float nv = clamp(dot(n, v), 1e-3, 1.);
     float roughness = clamp(f.roughness, .0525, 1.), alpha = roughness * roughness;
@@ -117,6 +134,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
         addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, f);
         direct.diffuse += c.frame.fireColour * (max(all - one, 0.) * .5 / M_PI_F);
     }
+    addFlares(direct, c.frame, world, n, v, nv, alpha, f0, f);
 
     float3 wide = reflected(c, n, 1.) * f.environment;
     float3 around = mix(c.frame.groundColour, c.frame.skyColour, .5 * n.y + .5) / M_PI_F + wide;

@@ -180,6 +180,7 @@ final class Game {
     private func followTheDay(_ dt: Float) {
         // the sun moves as the wonder grows
         var goal = 0.02 + 0.84 * site.progress, pace = dt * 0.02
+        warn()
         switch stage {
         case .playing where isWaiting: goal = hour
         case .playing:
@@ -188,6 +189,7 @@ final class Game {
                 patience = 0
                 board.isLocked = true
                 stage = .strike(since: time)
+                sound?.play(.strike)
             }
         case .strike(let since):
             goal = hour
@@ -214,6 +216,20 @@ final class Game {
         isDarkening = false
     }
     private var isDarkening = false
+
+    /// The drums grow restless as patience runs out, and a horn sounds when there is little left.
+    private func warn() {
+        guard let sound else { return }
+        var t: Float = 0
+        if case .playing = stage, !isWaiting { t = (smooth(0.34, 0.10, patience) * 20).rounded() / 20 }
+        if t != sound.tension { sound.tension = t }
+        if patience > 0.30 { isWarned = false }
+        if t > 0, patience < 0.20, !isWarned {
+            isWarned = true
+            sound.play(.horn, volume: 0.8)
+        }
+    }
+    private var isWarned = false
 
     /// Darkness, and then a new morning for this level or the next.
     private func darken(_ dt: Float, then next: Int) {
@@ -396,11 +412,11 @@ final class Game {
         case .refused: sound?.play(.refuse)
         case .matched(let combo): sound?.play(.match(combo - 1))
         case .popped(let kind, let at, let combo): burst(kind, world(at), combo > 1 ? 1.15 : 1)
-        case .tileBroken(let c, let r, _, _):
+        case .tileBroken(let c, let r, let isBare, _):
             patience = min(1, patience + level.grace / level.patience)
             broken += 1
             crew.lookUp()
-            breakTile(c, r)
+            breakTile(c, r, isBare: isBare)
         case .bareMatch: break
         case .born(_, let at):
             particles.add(Particle(at: world(at, 0.7), size: 0.5, endSize: 3, colour: Self.spark, opacity: 0.9, life: 0.6))
@@ -464,6 +480,14 @@ final class Game {
             for _ in 0..<3 {
                 particles.add(Particle(kind: .dust, at: at, velocity: [any(-0.7, 0.7), any(0.7, 1.7), any(0, 1)], gravity: 5, size: 0.05, endSize: 0.02, colour: light(on: Self.dust), opacity: 0.9, life: 0.4, fadeIn: 0.01))
             }
+        case .fainted(let at):
+            sound?.play(.thud, volume: 0.5)
+            for _ in 0..<14 {
+                let a = any(0, 2 * .pi), v = any(0.3, 1.1)
+                particles.add(Particle(
+                    kind: .dust, at: at + [any(-0.6, 0.6), 0.06, any(-0.15, 0.15)], velocity: [cos(a) * v, any(0.1, 0.5), sin(a) * v * 0.6], size: 0.2, endSize: any(0.6, 1.1),
+                    colour: light(on: Self.dust), opacity: 0.4, life: any(0.8, 1.6)))
+            }
         case .stepped(let at):
             particles.add(Particle(kind: .dust, at: at + [0, 0.05, 0], velocity: [0, 0.15, 0], size: 0.10, endSize: 0.35, colour: light(on: Self.dust), opacity: 0.28, life: 0.8))
         }
@@ -506,7 +530,7 @@ final class Game {
     private func turnOf(_ c: Int, _ r: Int) -> (slab: Int, quarter: Int) { ((c * 5 + r * 3) % 3, (c * 7 + r * 11) % 4) }
 
     /// The slab under a rune cracks into its own pieces, and the blocks the crew will use come out of it.
-    private func breakTile(_ c: Int, _ r: Int) {
+    private func breakTile(_ c: Int, _ r: Int, isBare: Bool) {
         let look = turnOf(c, r), centre = world(SIMD2(Float(c), Float(r)), Place.floor)
         let q = simd_quatf(angle: Float(look.quarter) * .pi / 2, axis: [0, 0, 1])
         let pattern = Int.random(in: 0..<fractures.count)
@@ -538,7 +562,7 @@ final class Game {
         puff(centre + [0, 0, 0.35], 6)
         particles.add(Particle(at: centre + [0, 0, 0.4], size: 1.6, endSize: 0.8, colour: [1.5, 1.0, 0.5], opacity: 0.35, life: 0.25, fadeIn: 0.01))
         shake = max(shake, 0.10)
-        sound?.play(.crumble)
+        sound?.play(isBare ? .crumble : .crack)
     }
 
     private func landed(_ i: Impact) {
@@ -576,11 +600,11 @@ final class Game {
 
     /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
     private var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] {
-        let fire = Hour.at(heldHour ?? hour).hour.fire, r = Worksite.half(0) + 1, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
+        let fire = Hour.at(heldHour ?? hour).hour.fire, r = Worksite.half(0) + 1.8, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
         let late = clamp((fire - 1.6) / 2) * finished
         let places: [(SIMD3<Float>, Float, Float)] = [
             ([-6.45, Place.ground, 0.55], 1, 1), ([halfWidth + 1.25, Place.ground, 0.10], 1, 1),
-            (site.world([-r - 0.9, 0, r + 0.5]), 0.66, late), (site.world([r + 0.9, 0, r + 0.5]), 0.66, late),
+            (site.world([-r, 0, 3.2]), 0.66, late), (site.world([r, 0, 3.2]), 0.66, late),
         ]
         return places.map { p in
             let flicker: Float = 0.95 + 0.20 * sin(time * 11 + p.0.x) + 0.13 * sin(time * 23.7 + p.0.x * 2)
@@ -662,6 +686,8 @@ final class Game {
         case crew
         /// The building site, with the wonder this far to the right of the middle, as a share of the picture's width.
         case wonder(aside: Float)
+        /// The finished wonder, whole, with the sky above it.
+        case finished
     }
     private(set) var view = View.board
     private var from: Camera?
@@ -683,12 +709,15 @@ final class Game {
         switch view {
         case .board: return Self.camera(aspect: aspect, sway: sway * calm, shake: shakes ? shake * calm : 0, time: time)
         case .crew:
-            let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -3.2 + sway.y * 0.3 * calm
-            return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -3.34, 0], near: 4, aspect: aspect)
+            let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -2.75 + sway.y * 0.3 * calm
+            return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -2.95, 0], near: 4, aspect: aspect)
         case .wonder(let aside):
-            let far = max(24, 12.4 / (0.425 * aspect)), a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+            let far = max(25.5, 13.2 / (0.425 * aspect)), a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
             return Camera(position: c + out * far + SIMD3(0, 3.5 + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45, 0), near: 8, aspect: aspect)
+        case .finished:
+            let far = max(37, 20 / (0.425 * aspect)), a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: 10, aspect: aspect)
         }
     }
 

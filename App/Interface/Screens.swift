@@ -141,7 +141,7 @@ extension Director {
             stage(w, i, SIMD2(x, y), state: i < built ? .built : i == built ? .now : .ahead)
         }
 
-        let level = Journey.level(first + chosen, lap: progress.lap), x = left + 36, y = upper + 128
+        let level = Journey.level(first + chosen, lap: progress.lap), x = left + 36, y = upper + 102
         canvas.halo(.stagePanel, Box(x, y, 500, 512), blur: 14, Ink(0x180800, 0.5), drop: 8)
         canvas.part(.stagePanel, x, y)
         canvas.text("Level \(chosen + 1)", x + 56, y + 66, 388, size: 24, .sand, .middle)
@@ -202,7 +202,7 @@ extension Director {
             let x = left + 28, y = upper + 28
             canvas.halo(.hudPanel, Box(x, y, 320, 446), blur: 14, Ink(0x180800, 0.5), drop: 8)
             canvas.part(.hudPanel, x, y)
-            canvas.paragraph(wonder.name, x + 52, y + 54, 232, size: 26, .cream, height: 1.12)
+            canvas.paragraph(wonder.name, x + 52, y + 56, 232, size: 24, .cream, height: 1.18)
             canvas.text("Level \(game.layer + 1)" + (game.lap > 0 ? ", second journey" : ""), x + 52, y + 118, 230, size: 20, .sand)
             canvas.text("Score", x + 52, y + 160, 220, size: 19, .sand)
             canvas.text(number(Int(score.rounded())), x + 52, y + 180, 230, size: 48, .cream, .left, .number, height: 1.1)
@@ -231,8 +231,9 @@ extension Director {
         let a = clamp(t / 0.16) * clamp((2.2 - t) / 0.5), grow: Float = canvas.isStill ? 1 : 1 + 0.35 * powf(1 - clamp(t / 0.28), 3) + 0.02 * t
         canvas.group(alpha: a, zoom: grow, live: false) {
             canvas.glow(Box(300, 380, 1132, 320), Ink(0x260C02, 0.88), Ink(0x260C02, 0))
-            let b = Box(416, 446, 900, 190)
-            canvas.halo(.wrath, b, blur: 24, Ink(0xFF9628, 0.95), strength: 1.5)
+            let b = Box(437, 452, 854, 180)
+            canvas.halo(.wrath, b, blur: 30, Ink(0x1E0800, 0.95), strength: 1.7)
+            canvas.halo(.wrath, b, blur: 7, Ink(0xFF8A1E, 0.8))
             canvas.picture(canvas.kit.texture(.wrath), b)
         }
     }
@@ -273,7 +274,7 @@ extension Director {
     private func strike() {
         let w = canvas.window, b = game.board, keys = b.keystonesTotal - b.keystonesOut
         canvas.shade(Box(w.x, w.y, w.w * 0.75, w.h), Ink(0x180814, 0.55), Ink(0x180814, 0), .right)
-        let x = left + 76, y: Float = 232
+        let x = left + 76, y: Float = 216
         canvas.halo(.lowPanel, Box(x, y, 700, 480), blur: 18, Ink(0x100500, 0.6), drop: 10)
         canvas.part(.lowPanel, x, y)
         canvas.text("The workers are on strike", x + 70, y + 68, 560, size: 44, .cream, .middle, height: 1.12)
@@ -370,7 +371,7 @@ extension Director {
         }
         card(6, "Wrath of Ra", "Use four special runes and Ra strikes nine tiles at once.") { cx, cy in framed("gems", Box(cx + 35, cy + 38, 220, 50)) }
         card(7, "Mind their patience", "The gold sand is running out. When it is gone, the workers strike.") { cx, cy in framed("sand", Box(cx + 25, cy + 40, 240, 18.5)) }
-        if canvas.button("done", "Got it", x + 480, y + 770, .gold, isDefault: true, isCancel: true) { close() }
+        if canvas.button("done", "Got it", x + 480, y + 754, .gold, isDefault: true, isCancel: true) { close() }
     }
 
     // MARK: Settings
@@ -412,7 +413,7 @@ extension Director {
         toggle("marks", r, 670, "Marks on runes", "Tells them apart without colour", &s.marks)
         if s != settings { settings = s }
         if screen != .play, canvas.button("over", "Start the journey over", l, y + 652) { open(.startOver) }
-        if canvas.button("done", "Done", x + 480, y + 770, .gold, isDefault: true, isCancel: true) { close() }
+        if canvas.button("done", "Done", x + 480, y + 754, .gold, isDefault: true, isCancel: true) { close() }
     }
     private func startOverSheet() {
         let x: Float = 514, y: Float = 300

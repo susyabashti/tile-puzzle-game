@@ -3,7 +3,7 @@ import AVFoundation
 /// Stone, chime and crumble sounds, all made here from tones and filtered noise.
 final class Sound {
     enum Name: Hashable {
-        case press, swap, refuse, land, drop, crumble, tink, blast, thud, win
+        case press, swap, refuse, land, drop, crack, crumble, tink, blast, thud, win, horn, strike
         case match(Int)
     }
 
@@ -17,6 +17,7 @@ final class Sound {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
 
     init?() {
+        music = Music(engine)
         engine.attach(bus)
         engine.attach(room)
         room.loadFactoryPreset(.mediumHall)
@@ -38,10 +39,16 @@ final class Sound {
     var isMuted = false { didSet { settle() } }
     /// 0...1, as the player set them.
     var effects: Float = 0.85 { didSet { settle() } }
-    var music: Float = 0.7 { didSet { settle() } }
+    var musicVolume: Float = 0.7 { didSet { settle() } }
+    /// How close the workers are to losing their patience, 0...1.
+    var tension: Float = 0 { didSet { music.tension = tension } }
+    private let music: Music
     /// The world is only seen from far away, behind a menu, and not heard.
     var isAway = false
-    private func settle() { bus.outputVolume = isMuted ? 0 : 0.42 / 0.85 * effects }
+    private func settle() {
+        bus.outputVolume = isMuted ? 0 : 0.42 / 0.85 * effects
+        music.volume = isMuted ? 0 : musicVolume
+    }
 
     /// `isNear` is for sounds of the interface, which are heard whatever the world is doing.
     func play(_ name: Name, volume: Float = 1, isNear: Bool = false) {
@@ -76,6 +83,21 @@ final class Sound {
                 phase -= phase.rounded(.down)
                 let w = wave == .sine ? sinf(phase * 2 * .pi) : 1 - 4 * abs(phase - 0.5)
                 samples[start + i] += w * min(1, s / 0.004) * a * powf(0.0001 / a, max(0, s - 0.004) / d)
+            }
+        }
+        /// A ram's horn: rough, full of overtones, opening as the breath comes.
+        mutating func horn(_ f: Float, at t: Float, _ a: Float, _ d: Float, to end: Float? = nil) {
+            var phase: Float = 0
+            let start = Int(t * Self.rate), n = min(samples.count - start, Int((d + 0.22) * Self.rate))
+            guard n > 0 else { return }
+            for i in 0..<n {
+                let s = Float(i) / Self.rate, up = min(1, s / 0.09), down = s > d ? max(0, 1 - (s - d) / 0.22) : 1, open = up * down
+                let slide = end.map { powf($0 / f, min(1, max(0, s - d * 0.45) / (d * 0.3))) } ?? 1
+                phase += f * slide * (1 - 0.06 * expf(-s * 22)) * (1 + 0.006 * sinf(2 * .pi * 5.6 * s)) / Self.rate
+                phase -= phase.rounded(.down)
+                var w: Float = 0
+                for k in 1...9 { w += sinf(2 * .pi * phase * Float(k)) * expf(-Float(k - 1) * (1.15 - 0.75 * open)) * (k == 3 || k == 4 ? 1.5 : 1) }
+                samples[start + i] += w * a * open * 0.45
             }
         }
         mutating func hiss(at t: Float, _ f: Float, _ q: Float, _ a: Float, _ d: Float, to end: Float? = nil) {
@@ -133,6 +155,21 @@ final class Sound {
         add(.crumble, 0.45, takes: 5) { s in
             for i in 0..<6 { s.hiss(at: Float(i) * 0.035 + self.any(0, 0.02), self.any(900, 2500), 1.5, 0.28, 0.12, to: 300) }
             for _ in 0..<5 { s.tone(self.any(1700, 3200), at: self.any(0.05, 0.3), 0.02, 0.05, .triangle) }
+        }
+        add(.crack, 0.7, takes: 4) { s in  // the upper of two layers: heavier stone, and it does not give way yet
+            s.hiss(at: 0, self.any(300, 420), 0.9, 0.85, 0.16, to: 120)
+            s.tone(self.any(78, 92), at: 0, 0.42, 0.24, to: 48)
+            for i in 0..<4 { s.hiss(at: 0.05 + Float(i) * 0.07 + self.any(0, 0.03), self.any(700, 1500), 2, 0.26, 0.10, to: 260) }
+        }
+        add(.horn, 2.6) { s in
+            s.horn(146.8, at: 0, 0.30, 0.62)
+            s.horn(146.8, at: 0.80, 0.34, 1.25, to: 220)
+        }
+        add(.strike, 3.4) { s in
+            s.horn(220, at: 0, 0.34, 1.0, to: 146.8)
+            s.horn(196, at: 1.15, 0.36, 1.5, to: 110)
+            for (t, f) in [(Float(0.35), Float(2350)), (0.55, 2700), (1.5, 2450), (1.72, 2820)] { s.tone(f, at: t, 0.05, 0.22, .triangle, to: f * 1.18) }
+            s.tone(70, at: 1.15, 0.4, 0.5, to: 40)
         }
         add(.land, 0.08, takes: 6) { s in s.hiss(at: 0, self.any(1500, 2200), 4, 0.16, 0.035) }
         add(.drop, 0.2, takes: 6) { s in

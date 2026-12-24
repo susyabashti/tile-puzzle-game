@@ -413,3 +413,7 @@ final class Canvas {
     /// Lets the light of the interface breathe.
     func pulse(_ rate: Float) -> Float { isStill ? 0.5 : 0.5 + 0.5 * sin(clock * rate) }
 }
+
+extension SIMD4 {
+    init(_ low: SIMD2<Scalar>, _ high: SIMD2<Scalar>) { self.init(lowHalf: low, highHalf: high) }
+}

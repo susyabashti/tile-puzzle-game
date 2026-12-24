@@ -140,6 +140,49 @@ import Testing
         #expect(site.laid == 10)
     }
 
+    @Test func theCapstoneGoesOnTop() {
+        let (stones, site, crew) = makeSite(6)
+        for i in site.plan { site.lay(i) }
+        run(stones, crew, 8)
+        stones.add(.capstone, at: Vec3(0, -2, 0.9), half: Vec3(0.226, 0.153, 0.226), velocity: Vec3(0.4, 3, 3), spin: Vec3(0, 1.5, 0))
+        var clock = 0
+        while !site.hasCapstone, clock < 60 {
+            run(stones, crew, 1)
+            clock += 1
+        }
+        print("crew: the capstone was up after \(clock) s")
+        #expect(site.hasCapstone && !crew.isBusy)
+    }
+
+    /// Somebody faints, two bearers come with a stretcher, and everybody else stays clear of them.
+    @Test func whoeverFaintsIsCarriedOff() {
+        let (stones, _, crew) = makeSite()
+        crew.fit(halfWidth: 10)
+        for i in 0..<14 { stones.add(.block, at: Vec3(Float(i % 7) - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
+        run(stones, crew, 7)
+        var fell = 0, met = 0, story = "", seconds = 0
+        for _ in 0..<16 {
+            run(stones, crew, 1, .strike) {
+                for e in crew.takeEvents() { if case .fainted = e { fell += 1 } }
+                guard crew.count == crew.workers.count + 2 else { return }
+                for i in crew.workers.count..<crew.count {
+                    for w in crew.workers where w.mason == nil && w.at.y < -5.5 && length(w.at - crew.place(i)) < 0.30 { met += 1; story += " \(w.index)" }
+                }
+            }
+            seconds += 1
+            if let p = crew.props.first(where: { $0.tool == .stretcher }) { story += " \(seconds)s:\(p.at.x)" }
+        }
+        print("crew: the stretcher" + story + ", bearers ran into \(met)")
+        #expect(fell == 1)
+        #expect(!crew.props.contains { $0.tool == .stretcher })
+        #expect(met < 12)
+        let gone = crew.workers.filter { $0.at.x > 11 && $0.at.z > 0 }.count
+        #expect(gone == 1)
+        crew.reset()
+        run(stones, crew, 1)
+        #expect(crew.count == crew.workers.count && crew.workers.allSatisfy { $0.at.x < 11 || $0.mason != nil })
+    }
+
     @Test func limbsKeepTheirLength() {
         var bones = [Bone](repeating: .zero, count: Skeleton.boneCount)
         for i in 0..<200 {

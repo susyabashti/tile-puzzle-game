@@ -33,6 +33,7 @@ final class Crowd {
         tools = [
             .staff: Props.staff().mesh(kit.device), .chisel: Props.chisel().mesh(kit.device),
             .mallet: Props.mallet().mesh(kit.device), .sign: Props.sign().mesh(kit.device),
+            .stretcher: Props.stretcher().mesh(kit.device),
         ]
         body = try kit.scene("bodyVertex", "bodyFragment")
         bodyShadow = try kit.shadow("bodyShadow")

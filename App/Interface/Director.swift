@@ -4,6 +4,9 @@ import Metal
 import MetalKit
 import simd
 
+/// Foundation has a `Progress` too.
+typealias Progress = GameCore.Progress
+
 /// Leads from screen to screen: what the world does behind each of them, and what a level leaves behind when it is over.
 /// What the screens look like is in Screens.swift.
 final class Director {
@@ -60,8 +63,7 @@ final class Director {
     var score: Float = 0
     /// The stage that is chosen on the screen of a wonder.
     var chosen = 0
-    private var isFlying = false, isRecorded = false
-    private var toCarve = Part.all
+    private var isRecorded = false
 
     /// `keeps` is false for tests and pictures, which neither read nor write what the player has saved.
     init(game: Game, canvas: Canvas, sound: Sound?, device: MTLDevice, options: LaunchOptions, keeps: Bool) {
@@ -81,7 +83,7 @@ final class Director {
         canvas.isStill = settings.lessMotion
         sound?.isMuted = settings.isMuted
         sound?.effects = settings.effects
-        sound?.music = settings.music
+        sound?.musicVolume = settings.music
         onSettings?(settings)
     }
     private func save() { if keeps { Store.write(progress, "progress") } }
@@ -98,6 +100,7 @@ final class Director {
     func close() { turn { _ = self.sheets.popLast() } }
 
     func begin() {
+        for p in Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
         if options.measure != nil || options.number != nil || options.plays { return play(options.number ?? progress.next) }
         showTitle()
     }
@@ -130,7 +133,7 @@ final class Director {
             game.begin(first + built, lap: progress.lap)
             game.rest(hour: 0.30)
         }
-        game.look(at: .wonder(aside: 0.19))
+        game.look(at: .wonder(aside: 0.205))
         sound?.isAway = true
     }
     func play(_ number: Int) {
@@ -140,7 +143,7 @@ final class Director {
         game.heldHour = options.hour
         game.begin(number, lap: progress.lap)
         game.look(at: .board)
-        (hud, score, isFlying, isRecorded) = (0, 0, false, false)
+        (hud, score, isRecorded) = (0, 0, false)
         sound?.isAway = false
     }
     func startOver() {
@@ -192,7 +195,6 @@ final class Director {
         s.flats = canvas.flats
         s.soften = soft
         s.isHidden = hidesWorld || veil >= 1
-        if pending == nil, veil <= 0, let p = toCarve.popLast() { _ = canvas.kit.texture(p) }  // before anybody asks for them
         return s
     }
 
@@ -224,17 +226,17 @@ final class Director {
         case .playing: break
         case .building: fly(.wonder(aside: game.site.isTopLayer ? 0 : -0.20), over: 3)
         case .cheering(let t):
-            fly(.wonder(aside: game.site.isTopLayer ? 0 : -0.20), over: 3)
+            // when the whole wonder is done, step back and see it from its foot to its tip
+            fly(game.site.isTopLayer ? .finished : .wonder(aside: -0.20), over: game.site.isTopLayer ? 5 : 3)
             record()
-            if t > (game.site.isTopLayer ? 7 : 2.6) { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
+            if t > (game.site.isTopLayer ? 8 : 2.6) { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
         case .striking(let t):
             fly(.crew, over: 2)
             if t > 2.4 { turn { self.sheets = [.strike] } }
         }
     }
     private func fly(_ v: Game.View, over seconds: Float) {
-        guard !isFlying else { return }
-        isFlying = true
+        guard game.view != v else { return }
         game.look(at: v, over: settings.lessMotion ? 0 : seconds)
     }
     private func record() {
@@ -251,7 +253,9 @@ final class Director {
     static let names = ["title", "map", "stages", "play", "wrath", "paused", "strike", "level-done", "wonder-done", "journey-done", "help", "settings"]
 
     /// Arranges a screen the way it would look some way into the game.
-    func arrange(_ name: String) {
+    /// "strike@3" is the strike after three seconds.
+    func arrange(_ wanted: String) {
+        let parts = wanted.split(separator: "@"), name = String(parts[0]), after = parts.count > 1 ? Float(parts[1]) : nil
         progress = Progress()
         func build(_ n: Int) { for i in 0..<n { progress.finish(i, score: 41_000 + i * 1_370) } }
         func settled() {
@@ -283,17 +287,16 @@ final class Director {
             playFor(10, 2)
             game.autoplay = false
             game.loseHeart()
-            game.skip(1)
             game.look(at: .crew)
-            game.skip(3)
-            sheets = [.strike]
+            game.skip(after ?? 6.5)
+            sheets = after ?? 6.5 > 2.4 ? [.strike] : []
         case "level-done", "wonder-done":
             if name == "wonder-done" { build(6) }
             play(name == "wonder-done" ? 6 : 2)
-            game.look(at: .wonder(aside: name == "wonder-done" ? 0 : -0.20))
+            game.look(at: name == "wonder-done" ? .finished : .wonder(aside: -0.20))
             game.playToEnd()
             record()
-            game.skip(name == "wonder-done" ? 9 : 4)
+            game.skip(after ?? (name == "wonder-done" ? 12 : 4))
             screen = name == "wonder-done" ? .wonderDone : .levelDone
         case "journey-done":
             build(Journey.count)

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Metal
 import simd
 
@@ -39,11 +40,13 @@ struct Part: Hashable {
     static let hudPanel = Part.panel(320, 446, seed: 2), mapPanel = Part.panel(460, 312, seed: 7), stagePanel = Part.panel(500, 512, seed: 8), menuPanel = Part.panel(500, 664, seed: 4)
     static let lowPanel = Part.panel(700, 480, seed: 6), donePanel = Part.panel(620, 644, seed: 3), secondPanel = Part.panel(500, 346, seed: 9), widePanel = Part.panel(1320, 900, seed: 5)
     static let plate = Part.cartouche(318, 56, seed: 5), chosenPlate = Part.pill(318, 56, .gold, seed: 5), label = Part.cartouche(230, 58, seed: 2)
-    /// Everything that is needed sooner or later, the first last.
-    static let all: [Part] = [
-        .heading("All seven wonders"), .heading("The Great Pyramid"), .secondPanel, .wrath, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
+    /// Every heading there will ever be.
+    static let headings: [Part] = [.title, .wrath, .heading("All seven wonders"), .heading("The Great Pyramid")]
+    /// Everything that is needed sooner or later.
+    static let all: [Part] = headings + (0..<7).map(Part.rune) + [
+        .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
         .slab, .keystone, .medal(.built), .medal(.now), .medal(.ahead), .round, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14), .button(240, 62, .gold, seed: 3), .button(240, 62, .lapis, seed: 3),
-    ] + (0..<7).map(Part.rune)
+    ]
 
     fileprivate var uniforms: KitUniforms {
         var u = KitUniforms()
@@ -58,6 +61,42 @@ struct Part: Hashable {
     }
 }
 
+/// The outlines of the words that will be carved. Measuring them takes the processor a while, so it happens beside everything
+/// else while the game starts.
+final class WordShapes: @unchecked Sendable {
+    private let group = DispatchGroup(), lock = NSLock()
+    private var ready: [Part: [Float16]] = [:]
+
+    init(_ parts: [Part], scale: Float) {
+        for p in parts {
+            DispatchQueue.global(qos: .userInitiated).async(group: group) {
+                let s = Self.measure(p, scale)
+                self.lock.withLock { self.ready[p] = s }
+            }
+        }
+    }
+    func get(_ part: Part, scale: Float) -> [Float16] {
+        group.wait()
+        return lock.withLock { ready.removeValue(forKey: part) } ?? Self.measure(part, scale)
+    }
+    /// The distance to the edge of a word at every pixel, in units, top row first.
+    private static func measure(_ part: Part, _ scale: Float) -> [Float16] {
+        let w = Int((part.width * scale).rounded()), h = Int((part.height * scale).rounded())
+        let c = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let size = CGFloat(part.letterSize * scale), font = Fonts.title(size: size), lead = size * 1.02
+        for (i, line) in part.lines.enumerated() {
+            let l = Fonts.line(line, font, colour: CGColor(gray: 1, alpha: 1), tracking: CGFloat(6 * scale))
+            let x = (CGFloat(w) - l.width) / 2, middle = CGFloat(h) / 2 - (CGFloat(i) - CGFloat(part.lines.count - 1) / 2) * lead
+            c.textPosition = CGPoint(x: x, y: middle - Fonts.capHeight(font) / 2)
+            l.draw(c)
+        }
+        let d = c.data!.assumingMemoryBound(to: UInt8.self), unit = scale * part.unit
+        return Glyph.distances((0..<w * h).map { d[$0 * 4 + 3] }, w, h).map { Float16($0 / unit) }
+    }
+}
+
 /// Carves and lights the parts, each once, the first time it is asked for.
 final class KitBaker {
     private let device: MTLDevice
@@ -68,13 +107,15 @@ final class KitBaker {
     /// The artwork of the eight runes, as distance fields.
     private let glyphs: [MTLTexture]
     private var done: [Part: MTLTexture] = [:]
+    private let words: WordShapes
     /// Pixels to a point.
     let scale: Float
 
-    init(_ kit: PipelineKit, queue: MTLCommandQueue, glyphs: [MTLTexture], scale: Float) throws {
+    init(_ kit: PipelineKit, queue: MTLCommandQueue, glyphs: [MTLTexture], words: WordShapes, scale: Float) throws {
         device = kit.device
         self.queue = queue
         self.glyphs = glyphs
+        self.words = words
         self.scale = scale
         height = try kit.compute("kitHeight")
         colour = try kit.compute("kitColour")
@@ -127,21 +168,9 @@ final class KitBaker {
         return out
     }
 
-    /// The distance to the edge of a word at every pixel, in units, top row first.
     private func outline(_ part: Part, _ w: Int, _ h: Int) -> MTLTexture {
-        let c = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let size = CGFloat(part.letterSize * scale), font = Fonts.title(size: size), lead = size * 1.02
-        for (i, line) in part.lines.enumerated() {
-            let l = Fonts.line(line, font, colour: CGColor(gray: 1, alpha: 1), tracking: CGFloat(6 * scale))
-            let x = (CGFloat(w) - l.width) / 2, middle = CGFloat(h) / 2 - (CGFloat(i) - CGFloat(part.lines.count - 1) / 2) * lead
-            c.textPosition = CGPoint(x: x, y: middle - Fonts.capHeight(font) / 2)
-            l.draw(c)
-        }
-        let d = c.data!.assumingMemoryBound(to: UInt8.self), far = Glyph.distances((0..<w * h).map { d[$0 * 4 + 3] }, w, h).map { $0 / (scale * part.unit) }
         let t = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r16Float, width: w, height: h, mipmapped: false))!
-        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: far.map { Float16($0) }, bytesPerRow: w * 2)
+        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: words.get(part, scale: scale), bytesPerRow: w * 2)
         return t
     }
 }

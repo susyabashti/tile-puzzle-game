@@ -1,0 +1,237 @@
+import Foundation
+
+/// When patience runs out somebody always faints, and two friends come running with a stretcher to carry them off.
+final class Rescue {
+    private enum Stage: Int { case coming, setting, walkingRound, moving, walkingBack, raising, leaving, over }
+
+    let patient: Crew.Worker
+    /// In the order in which they come: the first holds the poles behind the back, the second in front.
+    let bearers: [Crew.Worker]
+    private var stage = Stage.coming
+    private var clock: Float = 0
+    /// Time within the stage, 0...1.
+    private var u: Float = 0
+    private let ground: Float, edge: Float
+    /// Which way the head falls: -1 is left, 1 is right.
+    private let head: Float
+    /// Where the patient lies down, and where the stretcher is put down in front of them.
+    private let feet: Vec3
+    private let spot: Vec3
+    /// The middle of the stretcher, at the height of its poles.
+    private(set) var stretcher: Vec3
+    /// How far the patient has tipped over.
+    private(set) var tilt: Float = 0
+    private var speed: Float = 0
+    private var hasLanded = false
+    var isOver: Bool { stage == .over }
+
+    private static let arm: Float = 1.15, tall: Float = 1.42
+    private static let high: Float = 0.64, low: Float = 0.17
+    private static let faintsAt: Float = 0.7, falls: Float = 0.55, comeAt: Float = 0.85
+    private static let gripAt: Float = 0.10
+
+    /// Picks whoever can be seen best and has room to lie down. Nobody down in front: no rescue.
+    init?(among workers: [Crew.Worker], stones: [Body], ground: Float, edge: Float) {
+        var best: (cost: Float, who: Crew.Worker, head: Float)?
+        for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.z > 2.2 && w.at.x > -2 {
+            for s in [Float(1), -1] {
+                let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + 0.42
+                var cost = abs(middle - 4.6) + (w.load == nil ? 0 : 1.5)
+                for b in stones where b.role != .shard && b.position.y < ground + 1 {
+                    let x = b.position.x, z = b.position.z
+                    if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
+                    if abs(z - lane) < 0.5, x > middle - 1.4 { cost += 2 }
+                }
+                if cost < best?.cost ?? .infinity { best = (cost, w, s) }
+            }
+        }
+        guard let best else { return nil }
+        patient = best.who
+        head = best.head
+        self.ground = ground
+        self.edge = max(edge, best.who.at.x + 3) + 2
+        feet = Vec3(patient.at.x, ground, patient.at.z)
+        spot = Vec3(feet.x + head * Self.tall / 2, ground, feet.z + 0.42)
+        stretcher = Vec3(self.edge + Self.arm, ground + Self.high, spot.z)
+        bearers = (0..<2).map { i in
+            let look = WorkerLook(skin: i == 0 ? 1.15 : 0.7, hair: 2, accent: 1, extra: 0, beard: i == 0 ? 0 : 0.6, grey: 0, girth: i == 0 ? 1.04 : 0.99)
+            let w = Crew.Worker(workers.count + i, mason: nil, look: look, home: Vec3(self.edge + Float(i) * 2 * Self.arm, ground, spot.z))
+            w.turn = -.pi / 2
+            w.facing = w.turn
+            return w
+        }
+        patient.facing = -head * .pi / 2
+        patient.isMoving = false
+    }
+
+    // MARK: Time
+
+    /// Moves everybody on. Returns the place where the patient hits the ground, at that moment.
+    func update(_ dt: Float) -> Vec3? {
+        clock += dt
+        let landed = faint()
+        for w in bearers { w.isMoving = false }
+        switch stage {
+        case .coming:
+            guard clock > Self.comeAt else { break }
+            let left = stretcher.x - spot.x
+            speed = min(speed + 9 * dt, 3.5, (2 * 4.5 * max(left, 0)).squareRoot() + 0.15)
+            slide(-min(speed * dt, left), dt)
+            if left <= speed * dt + 0.001 { next() }
+        case .setting:
+            u = min(1, u + dt / 0.75)
+            stretcher.y = ground + mix(Self.high, Self.low, u < 0.5 ? bend : 1)
+            if u >= 1 { next() }
+        case .walkingRound:
+            let there = bearers.indices.map { walk(bearers[$0], to: [outside($0), beside($0)], dt) }
+            if there.allSatisfy({ $0 }) {
+                for w in bearers { w.facing = 0 }
+                next()
+            }
+        case .moving:
+            u = min(1, u + dt / 2.2)
+            let k = shift
+            for (i, w) in bearers.enumerated() { w.at.z = beside(i).z + k * 0.36 }
+            patient.at.z = feet.z + k * 0.42
+            patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * (Self.low - 0.03))
+            if u >= 1 { next() }
+        case .walkingBack:
+            let there = bearers.indices.map { walk(bearers[$0], to: [atPoles($0)], dt) }
+            if there.allSatisfy({ $0 }) {
+                for w in bearers { w.facing = .pi / 2 }
+                next()
+            }
+        case .raising:
+            u = min(1, u + dt / 1.1)
+            stretcher.y = ground + mix(Self.high, Self.low, u < 0.5 ? 1 : bend)
+            speed = 0
+            if u >= 1 { next() }
+        case .leaving:
+            speed = min(speed + 2.6 * dt, 2.3)
+            slide(speed * dt, dt)
+            if stretcher.x > edge + 2 { next() }
+        case .over: break
+        }
+        if stage == .raising || stage == .leaving || stage == .over { patient.at.y = stretcher.y - 0.03 + 0.012 * abs(sin(bearers[0].phase * 2 * .pi)) * min(speed, 1) }
+        return landed ? feet + Vec3(head * 0.9, 0, 0) : nil
+    }
+    private func next() {
+        stage = Stage(rawValue: stage.rawValue + 1) ?? .over
+        u = 0
+        for w in bearers { w.step = 0 }
+    }
+    /// Down to the ground and up again.
+    private var bend: Float { smooth(0, 0.5, u) * smooth(1, 0.55, u) }
+    /// How far the patient has been moved over to the stretcher.
+    private var shift: Float { smooth(0.40, 0.68, u) }
+    private var grip: Float { u > 0.25 && u < 0.86 ? 1 : 0 }
+    private var liftAt: Float {
+        if u < 0.25 { return u / 0.25 * 0.5 }
+        if u > 0.86 { return 0.5 * (1 - (u - 0.86) / 0.14) }
+        return 0.5 + 0.20 * smooth(0.25, 0.42, u) * smooth(0.86, 0.68, u)
+    }
+    private var lifted: (pose: Pose, y: Float, z: Float) { Acting.lift(liftAt, height: Self.gripAt, reach: 0.5, wide: 0.42) }
+
+    private func faint() -> Bool {
+        let t = (clock - Self.faintsAt) / Self.falls
+        if t < 1 {
+            tilt = t > 0 ? .pi / 2 * t * t : 0
+            return false
+        }
+        let b = clamp((t - 1) * 2.4)
+        tilt = .pi / 2 - 0.36 * b * (1 - b) * (1 - b)
+        patient.blink = -0.05
+        defer { hasLanded = true }
+        return !hasLanded
+    }
+    /// The stretcher and those who carry it move together.
+    private func slide(_ x: Float, _ dt: Float) {
+        stretcher.x += x
+        for (i, w) in bearers.enumerated() {
+            w.at.x = stretcher.x + (i == 0 ? -Self.arm : Self.arm)
+            w.speed = speed
+            w.isMoving = speed > 0.05
+        }
+        if stage == .leaving { patient.at.x = stretcher.x - head * Self.tall / 2 }
+    }
+    private func walk(_ w: Crew.Worker, to path: [Vec3], _ dt: Float) -> Bool {
+        guard w.step < path.count else { return true }
+        let d = path[w.step] - w.at, l = length(Vec3(d.x, 0, d.z))
+        w.speed = min(w.speed + 7 * dt, 1.7, (7 * l).squareRoot() + 0.3)
+        w.isMoving = true
+        if l < max(w.speed * dt, 0.02) {
+            w.at = path[w.step]
+            w.step += 1
+            return w.step >= path.count
+        }
+        w.facing = atan2(d.x, d.z)
+        w.at += Vec3(d.x, 0, d.z) / l * (w.speed * dt)
+        return false
+    }
+    private func atPoles(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -Self.arm : Self.arm), ground, spot.z) }
+    private func outside(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -Self.arm : Self.arm), ground, feet.z - 0.25) }
+    /// Behind the patient, at the shoulders and at the knees.
+    private func beside(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -0.36 : 0.36), ground, feet.z - 0.40) }
+
+    // MARK: Room
+
+    /// Where somebody at `p` should go to be out of the way, or nothing.
+    func clears(_ p: Vec3, _ need: Float) -> Vec3? {
+        let lying = Vec3(clamp(p.x, spot.x - 0.8, spot.x + 0.8), 0, feet.z)
+        var from = stretcher.x - Self.arm, to = stretcher.x + Self.arm
+        switch stage {
+        case .coming: from = max(from - 3.2, spot.x - Self.arm)
+        case .leaving: to += 2.4
+        case .over: return nil
+        default: (from, to) = (spot.x - Self.arm, spot.x + Self.arm)
+        }
+        let lane = Vec3(clamp(p.x, from, to), 0, spot.z)
+        let taken = stage == .leaving ? [lane] : [lane, lying]
+        for q in taken {
+            let d = Vec3(p.x - q.x, 0, p.z - q.z), l = length(d)
+            if l < need { return l > 0.05 ? d / l : Vec3(0, 0, p.z > q.z ? 1 : -1) }
+        }
+        return nil
+    }
+
+    // MARK: Acting
+
+    /// What the body of somebody in this scene does, or nothing for everyone else.
+    func act(_ w: Crew.Worker, _ dt: Float) -> (Pose, String, Float)? {
+        if w === patient {
+            if clock < Self.faintsAt { return (Acting.sway(clock / Self.faintsAt), "sway", 0.25) }
+            if stage == .leaving || stage == .raising { return (Acting.lie(clock, swing: sin(bearers[0].phase * 2 * .pi) * min(speed, 1), isCarried: true), "carried", 0.5) }
+            return (Acting.lie(clock, swing: 0, isCarried: false), "lie", 0.35)
+        }
+        guard let i = bearers.firstIndex(where: { $0 === w }) else { return nil }
+        // coming, the second one sees the poles; leaving, the first one does
+        let isAhead = (stage == .raising || stage == .leaving) == (i == 0)
+        switch stage {
+        case .coming, .leaving, .over:
+            var p: Pose
+            if w.isMoving {
+                let v = w.speed / w.scale
+                w.phase += dt * Acting.cycleRate(v, 0.2)
+                p = Acting.walk(phase: w.phase + (i == 0 ? 0 : 0.5), speed: v, load: 0.2)
+            } else {
+                p = Pose()
+            }
+            Acting.bear(&p, height: Self.high / w.scale, isAhead: isAhead)
+            return (p, "bear", 0.2)
+        case .setting:
+            var p = Acting.stoop(bend)
+            if u < 0.55 { Acting.bear(&p, height: (stretcher.y - ground) / w.scale, isAhead: isAhead) }
+            return (p, u < 0.55 ? "set" : "up", 0.25)
+        case .raising:
+            var p = Acting.stoop(bend)
+            Acting.bear(&p, height: (stretcher.y - ground) / w.scale, isAhead: isAhead)
+            return (p, "raise", 0.3)
+        case .moving: return (lifted.pose, "lift", 0.2)
+        case .walkingRound, .walkingBack:
+            guard w.isMoving else { return (Pose(), "stand", 0.2) }
+            let v = w.speed / w.scale
+            w.phase += dt * Acting.cycleRate(v, 0)
+            return (Acting.walk(phase: w.phase, speed: v, load: 0), "walk", 0.2)
+        }
+    }
+}

@@ -258,6 +258,54 @@ enum Acting {
         p.head = Vec3(-0.08, 0.25 * b, 0)
         return (p, b)
     }
+    /// The last moment on their feet: the back of a hand on the forehead, and the knees going soft.
+    static func sway(_ u: Float) -> Pose {
+        var p = Pose()
+        let k = smooth(clamp(u * 2)), w = sin(u * 7) * k
+        p.hip = Vec3(0.07 * w, -0.05 * k, 0.03 * k)
+        p.chest = Vec3(-0.16 * k, 0, 0.12 * w)
+        p.head = Vec3(-0.35 * k, 0, 0.18 * w)
+        p.leftHand = swoon(k)
+        p.rightHand = Pose.Hand(at: Vec3(-0.50, 1.02 + 0.10 * w, 0.10), elbow: Vec3(-0.4, -0.3, -1), fingers: Vec3(-0.7, 0.2, 0.2))
+        return p
+    }
+    private static func swoon(_ k: Float) -> Pose.Hand {
+        Pose.Hand(
+            at: Vec3(mix(0.27, 0.115, k), mix(0.83, 1.625, k), mix(0.07, 0.195, k)), elbow: Vec3(mix(0.4, 1, k), -0.25 * k, mix(-1, 0.35, k)),
+            fingers: Vec3(-0.93, 0.25, -0.05) * k, palm: Vec3(0, 0.2, 0.9) * k)
+    }
+    /// Flat on the back, stiff as a plank. The body still thinks it stands: whoever draws it tips it over.
+    static func lie(_ t: Float, swing: Float, isCarried: Bool) -> Pose {
+        var p = Pose()
+        p.leftFoot = Pose.Foot(at: Vec3(0.13, ankle + 0.10, 0.15), pitch: 0.25, yaw: 0.35)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.10, ankle, 0.01), pitch: 0.35, yaw: -0.35)
+        p.chest = Vec3(-0.03 - 0.02 * sin(t * 2.6), 0, 0)
+        p.head = Vec3(-0.06, isCarried ? -0.25 + 0.08 * swing : 0.12, 0)
+        p.leftHand = swoon(1)
+        // the other arm lies flung out, or hangs over the edge and swings
+        p.rightHand = isCarried
+            ? Pose.Hand(at: Vec3(-0.36, 1.05 + 0.10 * swing, -0.40), elbow: Vec3(-1, 0.2, 0.3), fingers: Vec3(0, 0.1 * swing, -0.8))
+            : Pose.Hand(at: Vec3(-0.60, 1.36, -0.05), elbow: Vec3(-0.2, -1, 0), fingers: Vec3(-0.8, 0.1, 0), palm: Vec3(0, 0, 0.9))
+        return p
+    }
+    /// Two poles, one in each hand.
+    static func bear(_ p: inout Pose, height y: Float, isAhead: Bool) {
+        for side in [Float(1), -1] {
+            let hand = Pose.Hand(at: Vec3(side * 0.255, y, isAhead ? 0.16 : -0.10), elbow: Vec3(side * 0.5, 0, -1), fingers: Vec3(0, -0.55, 0.45), palm: Vec3(-side * 0.8, 0, 0))
+            if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
+        }
+    }
+    /// Down to something on the ground at both sides. 1 is all the way down.
+    static func stoop(_ k: Float) -> Pose {
+        var p = Pose()
+        p.leftFoot = Pose.Foot(at: Vec3(0.15, ankle, 0.10), yaw: 0.30)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.15, ankle, -0.10), pitch: 0.35 * k, yaw: -0.30)
+        p.hip = Vec3(0, -0.52 * k, -0.06 * k)
+        p.hipTurn = Vec3(0.20 * k, 0, 0)
+        p.chest = Vec3(0.55 * k, 0, 0)
+        p.head = Vec3(0.10 * k, 0, 0)
+        return p
+    }
     /// Squatting on the course, chisel in the left hand, mallet in the right.
     static func chisel(_ t: Float, _ on: Float) -> (pose: Pose, hit: Bool, mallet: Float) {
         var p = wait(.squat, 0, 0.3)

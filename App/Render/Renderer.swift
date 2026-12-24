@@ -107,6 +107,7 @@ final class Renderer {
         march = try kit.compute("marchClouds")
         smoothClouds = try kit.compute("smoothClouds")
         mixHours = try kit.compute("mixHours")
+        let words = WordShapes(Part.headings, scale: 2)
         crowd = try Crowd(kit)
         wonder = try SiteDrawing(kit)
         landscape = try Landscape(kit)
@@ -182,8 +183,8 @@ final class Renderer {
         cube.usage = [.shaderRead, .shaderWrite, .pixelFormatView]
         cube.storageMode = .private
         reflectionsNow = device.makeTexture(descriptor: cube)!
+        canvas = Canvas(kit: try KitBaker(kit, queue: queue, glyphs: artwork, words: words, scale: 2), words: Lettering(device))
         reflectionMips = (0..<cube.mipmapLevelCount).map { reflectionsNow.makeTextureView(pixelFormat: hdr, textureType: .typeCube, levels: $0..<$0 + 1, slices: 0..<6)! }
-        canvas = Canvas(kit: try KitBaker(kit, queue: queue, glyphs: artwork, scale: 2), words: Lettering(device))
         progress(1)
     }
 

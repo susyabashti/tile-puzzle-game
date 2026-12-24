@@ -38,6 +38,28 @@ enum Props {
         for a in [Float(0.66), -0.66] { p.add(.block(worn: 0.05), .place([0, 0.86, 0.004], turn: [0, 0, a], size: [0.40, 0.065, 0.045]), red) }
         return p
     }
+    /// Two poles with a cloth between them, its middle at the height of the poles. It lies along x.
+    static func stretcher() -> Painted {
+        var p = Painted()
+        let along = SIMD3<Float>(0, 0, .pi / 2), w: Float = 0.255
+        for z in [w, -w] {
+            p.add(.drum(top: 0.021, foot: 0.021, height: 2.94, sides: 12), .place([0, 0, z], turn: along), wood, rough: 0.6)
+            for x in [Float(1.02), -1.02] {
+                p.add(.drum(top: 0.017, foot: 0.015, height: 0.20, sides: 10), .place([x, -0.10, z], turn: .zero), wood, rough: 0.7)
+                p.add(.ring(radius: 0.027, bar: 0.009, around: 14, sides: 6), .place([x + 0.03, 0, z], turn: [0, .pi / 2, 0]), rope)
+            }
+        }
+        for x in [Float(1.02), -1.02] { p.add(.drum(top: 0.017, foot: 0.017, height: 2 * w, sides: 10), .place([x, -0.02, 0], turn: [.pi / 2, 0, 0]), wood, rough: 0.7) }
+        // linen that sags between the poles, seen from above and from below
+        func linen(_ side: Float) -> Solid {
+            Solid.sheet(20, 8) { u, v in
+                let z = (v * 2 - 1) * side, x = (u * 2 - 1) * 0.98
+                return SIMD3(x, 0.024 * side - 0.052 * (1 - z * z) * (0.75 + 0.25 * cos(x * 5)), z * w)
+            }
+        }
+        for side in [Float(1), -1] { p.add(linen(side), rough: 0.95) { q in abs(abs(q.x) - 0.86) < 0.03 ? SIMD3(0.50, 0.07, 0.04) : SIMD3(0.84, 0.76, 0.60) } }
+        return p
+    }
 
     // MARK: Fire
 

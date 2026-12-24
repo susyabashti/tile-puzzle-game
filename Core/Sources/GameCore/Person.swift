@@ -137,8 +137,13 @@ public enum Skeleton {
         public var at: Vec3
         public var yaw: Float
         public var scale: Float
+        /// How far the whole body has tipped over backwards.
+        public var tilt: Float = 0
         func point(_ p: Vec3) -> Vec3 { at + turned(p) * scale }
-        func turned(_ v: Vec3) -> Vec3 { let c = cos(yaw), s = sin(yaw); return Vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) }
+        func turned(_ v: Vec3) -> Vec3 {
+            let c = cos(yaw), s = sin(yaw), ct = cos(tilt), st = sin(tilt), y = v.y * ct + v.z * st, z = v.z * ct - v.y * st
+            return Vec3(v.x * c + z * s, y, z * c - v.x * s)
+        }
     }
 
     /// Writes the bones of one person and returns both hands, in the world.

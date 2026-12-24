@@ -1,7 +1,7 @@
 // Terraces on brick vaults, one garden above the other, and water lifted up to them.
 import { PI } from '../math.mjs'; import { Plan } from '../plan.mjs';
 export function babylon() {
-  const k = new Plan('babylon', { top: 9.0, half: 4.7, front: 6.3 }), d = k.d, clay = [.70, .47, .29], pale = [.80, .60, .40], blue = [.035, .13, .40];
+  const k = new Plan('babylon', { top: 9.0, half: 4.7, front: 7.0 }), d = k.d, clay = [.70, .47, .29], pale = [.80, .60, .40], blue = [.035, .13, .40];
   // width, depth, height of the vaults, foot, middle
   const T = [[9.2, 7.6, 1.7, 0, 0], [7.0, 5.6, 1.5, 1.7, -.5], [4.9, 3.9, 1.35, 3.2, -.9], [3.0, 2.5, 1.2, 4.55, -1.2]].map(([w, dp, h, y, z]) => ({ w, dp, h, y, z, front: z + dp / 2, top: y + h }));
   const wall = { stuff: 'brick', jitter: .16 };

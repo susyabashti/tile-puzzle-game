@@ -169,7 +169,8 @@ public final class Craneyard: Site {
     }
     /// The first trip of a tray that still has room.
     private func openTrip(_ t: Int) -> Int {
-        var n = trays[t].isDown && !isLeaving(t) ? trays[t].trip : trays[t].trip + 1
+        // once it has left, its number is already that of the next trip
+        var n = trays[t].isDown && isLeaving(t) ? trays[t].trip + 1 : trays[t].trip
         while trays[t].claimed[n, default: 0] >= Self.spots { n += 1 }
         return n
     }

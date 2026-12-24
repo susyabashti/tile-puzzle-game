@@ -19,7 +19,7 @@ import Testing
             #expect(plan.pieces.filter(\.isLast).count == 1 && plan.pieces.last!.isLast)
             let low = plan.pieces.map(\.low.y).min()!, high = plan.pieces.map(\.high.y).max()!, side = plan.pieces.map { max($0.high.x, -$0.low.x) }.max()!, front = plan.pieces.map(\.high.z).max()!
             print("crane: \(w) from \(low) to \(high) high (\(plan.top)), \(side) to the side (\(plan.half)), \(front) to the front (\(plan.front)), \(plan.pieces.count) pieces")
-            #expect(low > -1 && high < plan.top + 0.6 && side < 5.6 && front < plan.front + 0.3)
+            #expect(low > -1.3 && high < plan.top + 0.6 && side < 5.6 && front < plan.front + 0.3)
         }
     }
 

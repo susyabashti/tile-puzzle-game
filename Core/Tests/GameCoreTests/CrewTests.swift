@@ -1,0 +1,88 @@
+import Testing
+@testable import GameCore
+
+@Suite struct CrewTests {
+    private func makeSite(_ layer: Int = 0) -> (RigidWorld, Worksite, Crew) {
+        let stones = RigidWorld(ground: -5.55)
+        stones.fixed = [Fixed(centre: Vec3(0, -4.95, -0.2), half: Vec3(5.3, 0.6, 0.62))]
+        let site = Worksite(layer: layer)
+        site.place(centre: Vec3(12, -5.55, -19), turn: 0.25, foot: Vec3(10.6, -5.55, -6.6))
+        return (stones, site, Crew(site: site, stones: stones))
+    }
+    private func run(_ stones: RigidWorld, _ crew: Crew, _ seconds: Float, _ mood: Crew.Mood = .work, each: () -> Void = {}) {
+        for i in 0..<Int(seconds * 60) {
+            stones.step(1 / 120)
+            stones.step(1 / 120)
+            crew.update(1 / 60, mood: mood)
+            if i % 6 == 0 { each() }
+        }
+    }
+
+    @Test func nobodyWorksWithoutStones() {
+        let (stones, site, crew) = makeSite()
+        run(stones, crew, 30)
+        #expect(site.laid == 0)
+        let idle = crew.workers.filter { $0.task == .rest && $0.load == nil }.count
+        #expect(idle == crew.count)
+    }
+
+    @Test func everyStoneThatFallsIsCarriedAndLaid() {
+        let (stones, site, crew) = makeSite()
+        var dice = Dice(seed: 5)
+        var made = 0, handled = 0
+        func drop(_ n: Int) {
+            for _ in 0..<n {
+                stones.add(.block, at: Vec3(dice.range(-3.5, 3.5), dice.range(-3, 3), 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(dice.range(-1, 1), 2, 3.8))
+                made += 1
+            }
+        }
+        drop(12)
+        run(stones, crew, 20) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
+        drop(20)
+        stones.add(.keystone, at: Vec3(-1, 0, 1.1), half: Vec3(0.29, 0.29, 0.11), velocity: Vec3(0, 0, 0.5)).tag = 4
+        made += 1
+        run(stones, crew, 150) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
+        print("crew: made \(made), laid \(site.laid), still loose \(crew.waiting)")
+        #expect(site.laid == made)
+        #expect(handled == made)
+        #expect(crew.waiting == 0)
+        let honoured = site.slots.filter { $0.keystone == 4 && $0.isLaid && $0.isFront }.count
+        #expect(honoured == 1)
+    }
+
+    @Test func nobodyWalksThroughTheGroundOrFlies() {
+        let (stones, site, crew) = makeSite(2)
+        for i in 0..<30 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }
+        let top = Float(Worksite.layers[2].upperBound) * Worksite.courseHeight + site.centre.y + 0.01
+        var worst: Float = 0, highest: Float = -100
+        run(stones, crew, 60) {
+            for i in 0..<crew.count { worst = min(worst, crew.place(i).y - site.centre.y); highest = max(highest, crew.place(i).y) }
+        }
+        #expect(worst > -0.01)
+        #expect(highest <= top)
+        #expect(site.laid > 5)
+    }
+
+    @Test func aStrikePutsTheBlocksDownAndWorkGoesOnAfter() {
+        let (stones, site, crew) = makeSite()
+        for i in 0..<10 { stones.add(.block, at: Vec3(Float(i) * 0.7 - 3, -2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }
+        run(stones, crew, 9)
+        let before = site.laid
+        run(stones, crew, 10, .strike)
+        #expect(site.laid == before)
+        run(stones, crew, 80)
+        #expect(site.laid == 10)
+    }
+
+    @Test func limbsKeepTheirLength() {
+        var bones = [Bone](repeating: .zero, count: Skeleton.boneCount)
+        for i in 0..<200 {
+            let p = Acting.walk(phase: Float(i) * 0.07, speed: 2, load: i % 2 == 0 ? 0 : 1)
+            bones.withUnsafeMutableBufferPointer { _ = Skeleton.solve(p, .init(at: .zero, yaw: 0.4, scale: 1), girth: 1, into: $0.baseAddress!) }
+            for b in bones {
+                #expect(abs(length(b.x) - 1) < 0.01 && abs(length(b.y) - 1) < 0.01 && abs(length(b.z) - 1) < 0.01)
+                #expect(abs(dot(cross(b.x, b.y), b.z) - 1) < 0.02)
+            }
+        }
+    }
+}

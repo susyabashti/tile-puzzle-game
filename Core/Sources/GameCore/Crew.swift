@@ -1,0 +1,734 @@
+import Foundation
+
+/// How one worker looks. Kinds are numbers because the shader paints them.
+public struct WorkerLook: Sendable {
+    /// 0 light ... 2 dark
+    public var skin: Float
+    /// 0 cropped, 1 wig, 2 headcloth
+    public var hair: Float
+    /// 0 blue, 1 red, 2 ochre, 3 teal, 4 purple
+    public var accent: Float
+    /// 0 none, 1 beads, 2 collar and bands
+    public var extra: Float
+    /// 0...1; below zero: striped cloth and a trimmed hem
+    public var beard: Float
+    public var grey: Float
+    public var girth: Float
+}
+
+/// The people who build. Blocks exist only because a tile broke on the board: they fall, lie about, get carried up the ramp
+/// and are laid on the wonder one by one; masons then dress each stone. With no block to carry, the crew rests.
+public final class Crew {
+    public enum Mood: Sendable { case work, grumble, strike, cheer }
+
+    public enum Event {
+        case lifted(Body)
+        case laid(Body, slot: Int?, at: Vec3)
+        case tapped(Vec3)
+        case stepped(Vec3)
+    }
+
+    public enum Tool: Int, Sendable { case staff, chisel, mallet, sign }
+    public struct Prop: Sendable {
+        public var tool: Tool
+        public var at: Vec3
+        public var turn: Turn
+    }
+
+    enum Task { case rest, home, fetch, lift, haul, lay, back, toStone, dress }
+
+    final class Worker {
+        let index: Int
+        let isForeman: Bool
+        /// Which mason this is, or nothing for those who carry.
+        let mason: Int?
+        let look: WorkerLook
+        /// A number of their own, 0...1.
+        let own: Float
+        let scale: Float
+        var home: Vec3
+        var homeTurn: Float = 0
+
+        var at: Vec3
+        var turn: Float = 0
+        var facing: Float = 0
+        var speed: Float = 0
+        var slope: Float = 0
+        var isMoving = false
+
+        var task = Task.rest
+        var clock: Float = 0         // time within the task, in the task's own measure
+        var path: [Vec3] = []
+        var step = 0
+        var load: Body?
+        var slot: Int?
+        var isWaitingForStones = false
+        var reach: Float = 0.44
+        var grabbedAt = Vec3.zero
+        var grabbedTurn = Turn.none
+        /// The way the block is turned in the hands.
+        var grip = Turn.none
+        var pause: Float
+        var patience: Float = 0
+        var setDown: Float = 0       // on strike: 1 when the block is on the ground
+        var dressing: Float = 0      // how long this stone takes
+
+        var way = Acting.Idle.hips
+        var wayFor: Float
+        var phase: Float
+        var pose = Pose()
+        var shown = Pose()
+        var from = Pose()
+        var fade: Float = 1
+        var fadeTime: Float = 0.4
+        var doing = ""
+        var blink: Float
+        var beat: Float = 0
+        var hits = false
+        var mallet: Float = 1
+
+        init(_ i: Int, mason: Int?, look: WorkerLook, home: Vec3) {
+            index = i
+            isForeman = i == 0
+            self.mason = mason
+            self.look = look
+            self.home = home
+            at = home
+            own = (Float(i) * 0.618).truncatingRemainder(dividingBy: 1)
+            scale = 0.80 * (1 + Float((i * 7) % 5 - 2) * 0.018)
+            pause = Float(i) * 0.12
+            wayFor = 5 + Float(i) * 1.3
+            phase = Float(i) * 0.37
+            blink = 1 + Float(i) * 0.5
+        }
+    }
+
+    let workers: [Worker]
+    public let site: Worksite
+    private let stones: RigidWorld
+    private var dice = Dice(seed: 99)
+    private let ground: Float
+    /// Where the way to the site leaves the forecourt.
+    public var corner = Vec3(7.4, -5.55, 1.55)
+    private var spread: Float = 1
+    private var time: Float = 0
+    /// Counts down while everyone looks up at the board after something broke.
+    private var alert: Float = 0
+    private var isGathered = false
+    /// How much faster than usual everyone works.
+    public var rush: Float = 1
+    public private(set) var events: [Event] = []
+
+    // what to draw
+    public private(set) var bones: [Bone]
+    public private(set) var props: [Prop] = []
+    public var count: Int { workers.count }
+    public func look(_ i: Int) -> WorkerLook { workers[i].look }
+    public func eyes(_ i: Int) -> (gaze: SIMD2<Float>, closed: Bool) { (workers[i].shown.gaze, workers[i].blink < 0) }
+    public func place(_ i: Int) -> Vec3 { workers[i].at }
+
+    private static let looks: [WorkerLook] = [
+        (0.55, 2, 3, 2, -1, 0, 1.06), (0.8, 0, 0, 0, 0.55, 0, 1), (1.25, 1, 1, 1, 0, 0, 1.03), (1.6, 0, 2, 1, 0, 0, 1.05), (0.35, 2, 0, 0, 0.7, 0, 0.98), (1.0, 1, 3, 0, 0, 0, 1),
+        (1.8, 2, 1, 0, 0, 0, 1.02), (0.6, 0, 1, 1, 0.9, 0.7, 0.97), (1.4, 0, 0, 0, 0.35, 0, 1.08), (0.9, 2, 2, 0, 0, 0, 1), (1.1, 1, 4, 1, 0, 0, 0.98), (0.45, 0, 3, 0, 0.6, 0, 1.04),
+    ].map { WorkerLook(skin: $0.0, hair: $0.1, accent: $0.2, extra: $0.3, beard: $0.4, grey: $0.5, girth: $0.6) }
+    private static let ways: [Acting.Idle] = [.hips, .shade, .squat, .talk, .arms, .brow, .squat, .hips, .stretch, .talk, .sit, .shade]
+    /// Resting places: beside the plinth and along the front, clear of where stone lands.
+    private static let homes: [(Float, Float)] = [
+        (-5.15, 3.0), (-7.7, 1.9), (-8.75, 2.9), (-6.45, 3.75), (-9.7, 1.75), (7.7, 3.15), (8.75, 2.2), (6.2, 3.9), (9.75, 3.3), (-3.1, 4.5), (3.7, 4.45), (-7.7, 4.4), (5.1, 3.1),
+        (7.0, 4.9), (-5.0, 4.9), (9.2, 4.6), (-9.3, 4.1), (-6.3, 2.3),
+    ]
+
+    public init(site: Worksite, stones: RigidWorld, carriers: Int = 15, masons: Int = 3) {
+        self.site = site
+        self.stones = stones
+        ground = stones.ground
+        workers = (0..<carriers + masons).map { i in
+            var l = Self.looks[i % 12]
+            if i >= 12 {  // the same faces, dressed differently
+                l.hair = Float((Int(l.hair) + 1) % 3)
+                l.accent = Float((Int(l.accent) + 2) % 5)
+                l.beard = 0.6 - l.beard * 0.4
+            }
+            if i == 13 { l.grey = 0.8 }
+            let h = Self.homes[i % Self.homes.count]
+            return Worker(i, mason: i >= carriers ? i - carriers : nil, look: l, home: Vec3(h.0, stones.ground, h.1))
+        }
+        for w in workers { w.way = Self.ways[w.index % 12] }
+        bones = Array(repeating: .zero, count: workers.count * Skeleton.boneCount)
+        settleMasons()
+    }
+
+    /// Fits the resting places to how much of the forecourt can be seen.
+    public func fit(halfWidth: Float) {
+        let k = clamp((halfWidth - 0.7) / 9.9, 0.42, 1)
+        if k != spread, !isGathered {
+            for w in workers where w.mason == nil {
+                if w.task == .rest { w.at.x *= k / spread }
+                w.home.x *= k / spread
+            }
+            spread = k
+        }
+        settleMasons()
+    }
+    private func settleMasons() {
+        let x = site.centre.x, spots: [(Float, Float, Float)] = [(-6.0, -12.0, 0.3), (-6.9, -12.9, 0.9), (3.4, -12.4, -0.5), (-7.6, -11.6, 0.6)]
+        for w in workers {
+            guard let m = w.mason else { continue }
+            let s = spots[m % spots.count]
+            w.home = Vec3(x + s.0, ground, s.1)
+            w.homeTurn = s.2
+            if w.task == .rest { w.at = w.home; w.turn = s.2; w.facing = s.2 }
+        }
+    }
+
+    // MARK: From outside
+
+    public func takeEvents() -> [Event] {
+        defer { events.removeAll(keepingCapacity: true) }
+        return events
+    }
+    /// Something broke on the board: everyone looks up.
+    public func lookUp() { alert = 1.6 }
+
+    /// Stones that nobody has picked up yet.
+    public var waiting: Int { stones.bodies.reduce(0) { $0 + ($1.role != .shard && !$1.isHeld ? 1 : 0) } }
+    public var isBusy: Bool { waiting > 0 || workers.contains { $0.load != nil } }
+
+    /// When the last stone is up the crew gathers in front of the wonder; in the morning it goes back to the board.
+    public func celebrate(_ on: Bool) {
+        guard on != isGathered else { return }
+        isGathered = on
+        for w in workers where w.mason == nil {
+            if on {
+                let i = Float(w.index)
+                w.home = site.world(Vec3(-7.0 + i * 0.94, 0, Worksite.half(0) + 1.75 + Float(w.index % 3) * 0.75))
+            } else {
+                let h = Self.homes[w.index % Self.homes.count]
+                w.home = Vec3(h.0 * spread, ground, h.1)
+            }
+            if w.task == .rest { go(w, .home, [w.home]) }
+        }
+    }
+    /// A new level: everyone back to their places, hands empty.
+    public func reset() {
+        isGathered = false
+        rush = 1
+        for w in workers {
+            if w.mason == nil {
+                let h = Self.homes[w.index % Self.homes.count]
+                w.home = Vec3(h.0 * spread, ground, h.1)
+            }
+            w.at = w.home
+            w.task = .rest
+            w.load = nil
+            w.slot = nil
+            w.speed = 0
+            w.setDown = 0
+        }
+        settleMasons()
+    }
+
+    // MARK: Time
+
+    public func update(_ dt: Float, mood: Mood) {
+        props.removeAll(keepingCapacity: true)
+        site.update(dt * rush)
+        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n)
+        for _ in 0..<n {
+            time += part
+            alert = max(0, alert - part)
+            for w in workers { step(w, part, mood) }
+            keepApart(part)
+        }
+        for w in workers {
+            choosePose(w, dt * rush, mood)
+            show(w, mood)
+        }
+    }
+
+    // MARK: Finding work
+
+    /// Goes for the best stone that can be reached: nothing on top of it, and room to stand beside it. No stone, no work.
+    private func findStone(_ w: Worker) -> Bool {
+        var best: (cost: Float, body: Body, spot: Vec3)?
+        let loose = stones.bodies.filter { $0.role != .shard && !$0.isHeld }
+        for b in loose where b.isAsleep && !workers.contains(where: { $0.load === b }) {
+            if b.role == .capstone, loose.count > 1 || workers.contains(where: { $0.load != nil }) { continue }
+            let covered = loose.contains { o in
+                o !== b && o.position.y > b.position.y + 0.12 && abs(o.position.x - b.position.x) < 0.40 && abs(o.position.z - b.position.z) < 0.40
+            }
+            if covered { continue }
+            let far = length(Vec3(b.position.x - w.at.x, 0, b.position.z - w.at.z))
+            if let best, far * 0.8 > best.cost { continue }
+            for r in [Float(0.40), 0.54, 0.70] {
+                for i in 0..<10 {
+                    // from the front if possible, so that the player sees it
+                    let a = Float((i + 1) / 2) * (i % 2 == 0 ? 0.55 : -0.55)
+                    let spot = Vec3(b.position.x + sin(a) * r, ground, b.position.z + cos(a) * r)
+                    if spot.z < 0.95 && abs(spot.x) < 5.5 { continue }
+                    let blocked = loose.contains { o in
+                        o !== b && o.position.y - ground < 1.0 && abs(o.position.x - spot.x) < 0.36 && abs(o.position.z - spot.z) < 0.36
+                    }
+                    if blocked || workers.contains(where: { $0 !== w && isTaken(spot, by: $0) }) { continue }
+                    let cost = length(Vec3(spot.x - w.at.x, 0, spot.z - w.at.z)) + (r - 0.40) * 4 + abs(a) * 0.5
+                    if cost < best?.cost ?? .infinity { best = (cost, b, spot) }
+                }
+            }
+        }
+        guard let best else { return false }
+        w.load = best.body
+        w.grabbedAt = best.body.position
+        w.patience = 9
+        go(w, .fetch, aroundTheHeap(from: w.at, to: best.spot))
+        return true
+    }
+    private func isTaken(_ spot: Vec3, by w: Worker) -> Bool {
+        switch w.task {
+        case .fetch: return w.path.last.map { length($0 - spot) < 0.5 } ?? false
+        case .lift: return length(w.at - spot) < 0.5
+        default: return false
+        }
+    }
+    /// The front edge of whatever lies about.
+    private var lane: Float {
+        var z: Float = 2.5
+        for b in stones.bodies where b.role != .shard && !b.isHeld && b.position.y - ground < 0.8 && abs(b.position.x) < 6 { z = max(z, b.position.z + 0.5) }
+        return min(z, 4.6)
+    }
+    private func aroundTheHeap(from a: Vec3, to b: Vec3) -> [Vec3] {
+        guard abs(a.x - b.x) > 1.2, min(a.z, b.z) < lane - 0.2 else { return [b] }
+        let z = lane, way: Float = b.x > a.x ? 1 : -1
+        var out: [Vec3] = []
+        if a.z < z - 0.2 && abs(a.x) < 5.2 { out.append(Vec3(a.x + way * 0.5, ground, z)) }
+        if b.z < z - 0.2 && abs(b.x) < 5.2 { out.append(Vec3(b.x - way * 0.4, ground, z + 0.05)) }
+        return out + [b]
+    }
+
+    private func go(_ w: Worker, _ task: Task, _ path: [Vec3]) {
+        w.task = task
+        w.path = path
+        w.step = 0
+        w.clock = 0
+    }
+    /// From the board to the head of the ramp. The two directions keep to their own side.
+    private func wayUp(_ w: Worker) -> [Vec3] {
+        let f = site.foot, h = site.head, d = h - f, l = max(length(Vec3(d.x, 0, d.z)), 0.01), side = Vec3(-d.z / l, 0, d.x / l) * -0.36
+        let out = corner + Vec3(-0.25, 0, -0.18)
+        return Array(aroundTheHeap(from: w.at, to: out)) + [f + side, h + side * 0.8]
+    }
+    private func wayDown(_ w: Worker) -> [Vec3] {
+        let f = site.foot, h = site.head, d = h - f, l = max(length(Vec3(d.x, 0, d.z)), 0.01), side = Vec3(-d.z / l, 0, d.x / l) * 0.38
+        return [h + side * 0.8, f + side, corner + Vec3(0.28, 0, 0.20)]
+    }
+
+    // MARK: Doing it
+
+    /// One stretch of the way. Turns are rounded, and the last metre is walked straight and slowly. Returns true on arrival.
+    private func walk(_ w: Worker, _ top: Float, _ dt: Float) -> Bool {
+        guard w.step < w.path.count else { return true }
+        let goal = w.path[w.step], isLast = w.step == w.path.count - 1
+        let d = Vec3(goal.x - w.at.x, 0, goal.z - w.at.z), l = length(d)
+        w.isMoving = true
+        let limit = isLast ? min(top, max(0.7, (9 * l).squareRoot())) : top
+        w.speed = w.speed < limit ? min(limit, w.speed + 6 * dt) : max(limit, w.speed - 9 * dt)
+        let stride = w.speed * dt
+        if l <= stride || (!isLast && l < 0.22) {
+            if isLast { w.at = goal } else { w.at.y = goal.y }
+            w.step += 1
+            return w.step >= w.path.count
+        }
+        var way = d / l
+        if l > 0.5 { way = unit(way + dodge(w, way, l)) }
+        // the body turns first and the feet follow
+        let heading = Vec3(sin(w.turn), 0, cos(w.turn)), direct = clamp(1 - (l - 0.35) / 0.6)
+        let move = dot(heading, way) < -0.2 ? heading * 0.12 : unit(heading * (1 - direct) + way * (direct + 0.55))
+        w.facing = atan2(way.x, way.z)
+        let rise = goal.y - w.at.y
+        ease(&w.slope, to: l > 0.3 ? rise / l : w.slope * 0.9, 9, dt)
+        w.at += move * stride
+        w.at.y += rise / l * min(stride, l)
+        return false
+    }
+    /// Steps around stones and people in the way.
+    private func dodge(_ w: Worker, _ way: Vec3, _ left: Float) -> Vec3 {
+        guard w.at.z > -4, w.at.y < ground + 0.1 else { return .zero }
+        let side = Vec3(way.z, 0, -way.x)
+        var push: Float = 0
+        func avoid(_ p: Vec3, _ r: Float) {
+            let d = p - w.at, ahead = d.x * way.x + d.z * way.z, off = d.x * side.x + d.z * side.z
+            guard ahead > -0.1, ahead < min(1.2, left), abs(off) < r else { return }
+            push += (off > 0 ? -1 : 1) * (1 - abs(off) / r) * (1 - ahead / 1.3)
+        }
+        for b in stones.bodies where b.role != .shard && !b.isHeld && b !== w.load && b.position.y - ground < 0.9 { avoid(b.position, 0.48) }
+        for o in workers where o !== w && o.mason == nil && o.at.z > -4 { avoid(o.at, 0.46) }
+        return side * clamp(push * 1.5, -1.3, 1.3)
+    }
+    private func keepApart(_ dt: Float) {
+        for i in workers.indices {
+            let a = workers[i]
+            guard a.mason == nil, a.at.y < ground + 0.1 else { continue }
+            for j in i + 1..<workers.count {
+                let b = workers[j]
+                guard b.mason == nil, b.at.y < ground + 0.1 else { continue }
+                let d = Vec3(a.at.x - b.at.x, 0, a.at.z - b.at.z), l = length(d)
+                guard l < 0.40, l > 1e-4 else { continue }
+                let push = d / l * ((0.40 - l) * min(1, dt * 5))
+                if a.isMoving { a.at += push }
+                if b.isMoving { b.at -= push }
+            }
+        }
+    }
+
+    private func step(_ w: Worker, _ dt: Float, _ mood: Mood) {
+        w.isMoving = false
+        if mood == .strike {
+            w.speed = 0
+            if w.task == .haul { w.setDown = min(1, w.setDown + dt / 0.6) }
+            return
+        }
+        if w.setDown > 0 {  // turn back to the way first, then pick the block up again
+            if w.setDown >= 1, cos(w.turn - w.facing) < 0.96 { return }
+            w.setDown = max(0, w.setDown - dt / 0.7)
+            return
+        }
+        let hurry: Float = mood == .grumble ? 0.8 : 1 + clamp((Float(waiting) - 6) / 30) * 1.1
+        if w.mason != nil { return dress(w, dt) }
+
+        switch w.task {
+        case .rest, .home:
+            if !w.isForeman {
+                w.pause -= dt
+                if w.pause < 0 {
+                    if findStone(w) { return }
+                    w.pause = dice.range(0.15, 0.5)
+                }
+            }
+            if w.task == .home, walk(w, isGathered ? 2.5 : 1.45, dt) { w.task = .rest; w.speed = 0 }
+
+        case .fetch:
+            guard let b = w.load else { w.task = .rest; return }
+            w.patience -= dt
+            // the stone rolled away, or somebody stands in the way: think again
+            if w.patience < 0 || length(b.position - w.grabbedAt) > 0.12 {
+                w.load = nil
+                w.pause = 0
+                w.task = .rest
+                return
+            }
+            if walk(w, 2.5 * hurry, dt) {
+                w.task = .lift
+                w.clock = 0
+                w.speed = 0
+                w.facing = atan2(b.position.x - w.at.x, b.position.z - w.at.z)
+                w.reach = length(Vec3(b.position.x - w.at.x, 0, b.position.z - w.at.z)) / w.scale
+            }
+
+        case .lift:
+            guard let b = w.load else { w.task = .rest; return }
+            if w.clock < 0.45 || b.isHeld || cos(w.turn - w.facing) > 0.985 { w.clock += dt / 1.05 * min(hurry, 1.6) }
+            if w.clock >= 0.5, !b.isHeld { take(w, b) }
+            if w.clock >= 1 {
+                go(w, .haul, wayUp(w))
+                w.slot = nil
+            }
+
+        case .haul:
+            let onRamp = w.step >= w.path.count - 1 || w.slot != nil
+            if w.slot == nil, w.step >= w.path.count - 1, let b = w.load {
+                // choose the place on the way up
+                if b.role == .capstone {
+                    w.path += site.summit
+                } else if let s = site.claim(keystone: b.role == .keystone ? b.tag : nil) {
+                    w.slot = s
+                    w.path += site.wayTo(s)
+                } else {
+                    letGo(w, slot: nil)
+                    return go(w, .back, wayDown(w))
+                }
+            }
+            if let s = w.slot, w.step == w.path.count - 2, !isReady(s) { w.speed = 0; return }  // the course below is not finished yet
+            if walk(w, (onRamp ? 1.6 : 1.8) * hurry, dt) {
+                w.task = .lay
+                w.clock = 0
+                w.speed = 0
+            }
+
+        case .lay:
+            let seat = seat(w)
+            w.facing = atan2(seat.x - w.at.x, seat.z - w.at.z)
+            w.clock += dt / 1.1 * min(1.5, hurry)
+            if w.clock >= 0.5, let b = w.load {
+                if let s = w.slot { site.lay(s) } else if b.role == .capstone { site.setCapstone() }
+                letGo(w, slot: w.slot)
+            }
+            if w.clock >= 1 {
+                let up = w.slot.map { Array(site.wayTo($0).dropLast().reversed()) } ?? []
+                w.slot = nil
+                go(w, .back, up + wayDown(w))
+            }
+
+        case .back:
+            let onRamp = w.at.y > ground + 0.05
+            if walk(w, (onRamp ? 2.1 : 2.35) * hurry, dt) {
+                if !findStone(w) { go(w, .home, aroundTheHeap(from: w.at, to: w.home)) }
+            }
+        case .toStone, .dress: break
+        }
+    }
+    private func isReady(_ slot: Int) -> Bool {
+        let c = site.slots[slot].course
+        return !site.plan.contains { site.slots[$0].course == c - 1 && !site.slots[$0].isLaid }
+    }
+    private func seat(_ w: Worker) -> Vec3 {
+        if let s = w.slot { return site.world(site.slots[s].at) }
+        return site.world(Vec3(0, Float(Worksite.courses) * Worksite.courseHeight + 0.2, 0))
+    }
+
+    private func take(_ w: Worker, _ b: Body) {
+        stones.wakeNear(b)
+        b.isHeld = true
+        w.grabbedAt = b.position
+        w.grabbedTurn = b.turn
+        w.grip = Self.grip(Turn(axis: Vec3(0, 1, 0), angle: -w.facing) * b.turn, faceOut: b.role != .block)
+        events.append(.lifted(b))
+    }
+    private func letGo(_ w: Worker, slot: Int?) {
+        guard let b = w.load else { return }
+        w.load = nil
+        events.append(.laid(b, slot: slot, at: slot.map { site.world(site.slots[$0].at) } ?? b.position))
+        stones.remove(b)
+    }
+    /// Every way a box can sit square in the hands.
+    private static let square: [Turn] = {
+        let q = Float.pi / 2, up = [(Vec3(1, 0, 0), 0), (Vec3(1, 0, 0), q), (Vec3(1, 0, 0), 2 * q), (Vec3(1, 0, 0), -q), (Vec3(0, 0, 1), q), (Vec3(0, 0, 1), -q)]
+        return up.flatMap { u in (0..<4).map { Turn(axis: Vec3(0, 1, 0), angle: Float($0) * q) * Turn(axis: u.0, angle: u.1) } }
+    }()
+    private static func grip(_ t: Turn, faceOut: Bool) -> Turn {
+        func likeness(_ s: Turn) -> Float { abs(dot(s.v, t.v) + s.w * t.w) }
+        let choice = faceOut ? square.filter { $0.apply(Vec3(0, 0, 1)).z > 0.9 && $0.apply(Vec3(0, 1, 0)).y > 0.9 } : square
+        return choice.max { likeness($0) < likeness($1) } ?? .none
+    }
+
+    /// A mason follows the courses and squares up each new stone.
+    private func dress(_ w: Worker, _ dt: Float) {
+        func next() -> Bool {
+            guard !site.fresh.isEmpty, !isGathered else { return false }
+            // spread out over what is new, newest first
+            let i = site.fresh.remove(at: max(0, site.fresh.count - 1 - (w.mason ?? 0) * 3))
+            w.slot = i
+            return true
+        }
+        switch w.task {
+        case .rest:
+            w.pause -= dt
+            if w.pause < 0, next(), let s = w.slot {
+                go(w, .toStone, (site.isRampUp ? [site.foot, site.head] : []) + site.masonWay(s))
+            }
+        case .toStone:
+            if walk(w, 2, dt) {
+                w.task = .dress
+                w.clock = 0
+                w.speed = 0
+                w.facing = site.turn
+                w.dressing = dice.range(3, 5.5)
+            }
+        case .dress:
+            w.clock += dt
+            guard w.clock > w.dressing else { return }
+            let before = w.slot.map { site.masonWay($0)[0] }
+            if next(), let s = w.slot, let before {
+                go(w, .toStone, [before] + site.masonWay(s))
+            } else if w.clock > w.dressing + 2.5, let before {
+                w.slot = nil
+                go(w, .home, [before] + (site.isRampUp ? [site.head, site.foot] : []) + [w.home])
+            }
+        case .home:
+            if walk(w, 1.9, dt) { w.task = .rest; w.pause = 0.5; w.speed = 0; w.facing = w.homeTurn }
+        default: w.task = .rest
+        }
+    }
+
+    // MARK: Acting
+
+    private func width(_ w: Worker) -> Float {
+        guard let b = w.load else { return 0.60 }
+        return abs(w.grip.apply(Vec3(b.half.x, 0, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, b.half.y, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, 0, b.half.z)).x) * 2 / w.scale
+    }
+
+    /// Decides what the body is doing, then eases into it from whatever it did last.
+    private func choosePose(_ w: Worker, _ dt: Float, _ mood: Mood) {
+        let own = time + w.own * 40
+        var p: Pose, doing: String, fade: Float = 0.30
+        let resting = w.task == .rest
+
+        if w.setDown > 0, w.setDown < 1 {
+            (p, doing, fade) = (Acting.lift(mix(1, 0.5, w.setDown), height: 0.25, wide: width(w)).pose, "set", 0.15)
+        } else if mood == .strike {
+            let a = Acting.protest(time, w.own, sign: w.index % 2 == 0)
+            (p, doing, fade) = (a.pose, "strike", 0.35)
+            w.beat = a.beat
+        } else if w.isMoving {
+            let load: Float = w.task == .haul ? 1 : 0, speed = w.speed / w.scale
+            w.phase += dt * Acting.cycleRate(speed, load)
+            p = Acting.walk(phase: w.phase, speed: speed, load: load)
+            if load > 0 { Acting.hold(&p, wide: width(w)) }
+            if abs(w.slope) > 0.02 { Acting.climb(&p, w.slope) }
+            if w.isForeman { Acting.staff(&p) }
+            doing = load > 0 ? "haul" : "walk"
+        } else {
+            switch w.task {
+            case .lift:
+                let from = w.load.map { $0.isHeld ? w.grabbedAt.y : $0.position.y } ?? ground
+                (p, doing) = (Acting.lift(w.clock, height: (from - w.at.y) / w.scale, reach: w.reach, wide: width(w)).pose, "lift")
+            case .lay:
+                (p, doing) = (Acting.lift(1 - w.clock, height: Worksite.courseHeight / 2 / w.scale, reach: 0.6 / w.scale, wide: width(w)).pose, "lay")
+            case .haul:  // waiting on the ramp, block in hand
+                p = Pose()
+                Acting.hold(&p, wide: width(w))
+                doing = "hold"
+            case .dress:
+                let a = Acting.chisel(time + w.own, clamp(1 - (w.clock - w.dressing + 0.1) * 3))
+                (p, doing, fade) = (a.pose, "dress", 0.5)
+                w.mallet = a.mallet
+                if a.hit, !w.hits, let s = w.slot {
+                    let c = site.slots[s].at
+                    events.append(.tapped(site.world(Vec3(c.x, c.y + Worksite.courseHeight / 2 + 0.04, c.z - 0.1))))
+                }
+                w.hits = a.hit
+            default:
+                if resting, mood == .cheer {
+                    (p, doing) = (Acting.cheer(time, w.own), "cheer")
+                } else if w.isForeman, isBusy {
+                    (p, doing, fade) = (Acting.order(own), "order", 0.5)
+                } else {
+                    p = idle(w, dt, own)
+                    (doing, fade) = ("idle\(w.way)", 0.75)
+                }
+            }
+        }
+
+        if doing != w.doing {
+            w.from = w.shown
+            w.doing = doing
+            w.fade = 0
+            w.fadeTime = fade
+        }
+        w.fade = min(1, w.fade + dt / w.fadeTime)
+        w.shown = w.fade >= 1 ? p : Pose.between(w.from, p, smooth(w.fade))
+        w.pose = p
+
+        // which way to look when standing still
+        if !w.isMoving, resting { w.facing = stance(w, mood) }
+        if mood == .strike, w.setDown == 0 || w.setDown >= 1 {
+            let f = clamp(-w.at.x * 0.05, -0.45, 0.45)
+            w.turn += wrapped(f - w.turn) * (1 - exp(-5 * dt))
+        } else {
+            w.turn += wrapped(w.facing - w.turn) * (1 - exp(-(w.isMoving ? 9 : 6) * dt))
+        }
+        w.turn = wrapped(w.turn)
+        w.blink -= dt
+        if w.blink < -0.13 { w.blink = dice.range(1.5, 5.5) }
+        if w.isMoving, dice.unit() < dt * 3 { events.append(.stepped(w.at)) }
+    }
+
+    private func idle(_ w: Worker, _ dt: Float, _ own: Float) -> Pose {
+        w.wayFor -= dt
+        if w.wayFor < 0 {
+            w.wayFor = dice.range(7, 14)
+            let list = Self.ways.filter { $0 != w.way && ($0 != .sit || abs(w.home.x) > 6) }
+            w.way = list[dice.below(list.count)]
+        }
+        if w.isForeman, w.way == .squat || w.way == .sit || w.way == .stretch { w.way = .shade }
+        var p = Acting.wait(w.way, own, w.own)
+        if w.isForeman { Acting.staff(&p) }
+        if alert > 0, w.mason == nil {
+            let k = clamp(alert * 2)
+            p.head.x = mix(p.head.x, -0.42, k)
+            p.head.y = mix(p.head.y, clamp(-w.home.x * 0.10, -0.7, 0.7), k)
+        }
+        return p
+    }
+    private func stance(_ w: Worker, _ mood: Mood) -> Float {
+        if w.mason != nil { return w.homeTurn }
+        let x = w.home.x
+        if isGathered { return site.turn - (Float(w.index) - 8) * 0.03 }
+        if w.isForeman, isBusy, mood != .strike { return 0.35 }
+        if mood == .cheer { return -x * 0.05 }
+        switch w.way {
+        case .talk: return x > 0 ? -0.75 : 0.75
+        case .shade: return abs(x) > 5 ? .pi * (x > 0 ? -0.80 : 0.80) - 0.1 : -0.1
+        case .arms: return -x * 0.09
+        default: return -x * 0.045 + (w.own - 0.5) * 0.5
+        }
+    }
+
+    // MARK: Showing it
+
+    private func show(_ w: Worker, _ mood: Mood) {
+        let root = Skeleton.Root(at: w.at + Vec3(0, 0.012, 0), yaw: w.turn, scale: w.scale)
+        let hands = bones.withUnsafeMutableBufferPointer {
+            Skeleton.solve(w.shown, root, girth: w.look.girth, into: $0.baseAddress! + w.index * Skeleton.boneCount)
+        }
+        carry(w)
+
+        func turned(_ pitch: Float, _ roll: Float = 0) -> Turn {
+            Turn(axis: Vec3(0, 1, 0), angle: w.turn) * Turn(axis: Vec3(1, 0, 0), angle: pitch) * Turn(axis: Vec3(0, 0, 1), angle: roll)
+        }
+        func off(_ p: Vec3) -> Vec3 { root.turned(p) * w.scale }
+        let strike = mood == .strike
+        if w.isForeman {
+            var at = hands.right
+            if !strike { at.y = w.at.y + 0.975 * w.scale }
+            props.append(Prop(tool: .staff, at: at, turn: turned(strike ? 0 : -0.06)))
+        } else if strike, w.index % 2 == 0, w.fade > 0.6, w.setDown == 0 || w.setDown >= 1 {
+            props.append(Prop(tool: .sign, at: hands.right + off(Vec3(0, 0.05, 0.04)), turn: turned(0.05, 0.16 * w.beat)))
+        }
+        if w.mason != nil {
+            let on = w.task == .dress
+            props.append(Prop(tool: .chisel, at: hands.left + off(on ? Vec3(0, -0.05, 0.03) : Vec3(0, -0.06, 0)), turn: turned(on ? 0.30 : 2.6)))
+            props.append(Prop(tool: .mallet, at: hands.right + off(on ? Vec3(0, 0.02, 0.06) : Vec3(0, -0.06, 0)), turn: turned(on ? w.mallet : 2.6)))
+        }
+    }
+
+    /// The block goes where the hands are.
+    private func carry(_ w: Worker) {
+        guard let b = w.load, b.isHeld, w.setDown < 1 else { return }
+        let ahead = Vec3(sin(w.turn), 0, cos(w.turn)), k = w.scale
+        var y = Acting.carried.y, z = Acting.carried.z
+        switch w.task {
+        case .lift:
+            let l = Acting.lift(w.clock, height: (w.grabbedAt.y - w.at.y) / k, reach: w.reach, wide: 0.6)
+            (y, z) = (l.y, l.z)
+        case .lay:
+            let l = Acting.lift(1 - w.clock, height: Worksite.courseHeight / 2 / k, reach: 0.6 / k, wide: 0.6)
+            (y, z) = (l.y, l.z)
+        default:
+            if w.setDown > 0 {
+                let l = Acting.lift(mix(1, 0.5, w.setDown), height: 0.25, wide: 0.6)
+                (y, z) = (l.y, l.z)
+            } else {
+                y += (w.shown.hip.y + 0.07) * 0.8
+            }
+        }
+        var at = w.at + ahead * (z * k), turn = Turn(axis: Vec3(0, 1, 0), angle: w.turn) * w.grip
+        at.y += y * k + (w.task == .haul ? w.slope * z * k * 0.35 : 0)
+        if w.task == .lift {
+            let u = smooth(clamp((w.clock - 0.5) / 0.3))
+            at.x = mix(w.grabbedAt.x, at.x, u)
+            at.z = mix(w.grabbedAt.z, at.z, u)
+            turn = w.grabbedTurn.towards(turn, u)
+        } else if w.task == .lay {
+            let u = smooth(clamp(w.clock / 0.5)), s = seat(w)
+            at = Vec3(mix(at.x, s.x, u), mix(at.y, s.y, u * u), mix(at.z, s.z, u))
+            // the shortest way round to lie square with the wonder
+            let quarter = Float.pi / 2, off = wrapped(site.turn - w.turn), least = b.role == .block ? off - (off / quarter).rounded() * quarter : off
+            turn = Turn(axis: Vec3(0, 1, 0), angle: w.turn + least * u) * w.grip
+        }
+        b.position = at
+        b.turn = turn
+        b.lastPosition = at
+        b.lastTurn = turn
+    }
+}
+
+@inline(__always) private func ease(_ v: inout Float, to goal: Float, _ rate: Float, _ dt: Float) { v += (goal - v) * (1 - exp(-rate * dt)) }

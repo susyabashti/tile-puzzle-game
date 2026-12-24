@@ -51,7 +51,7 @@ public struct Turn: Sendable {
 
 /// A box of stone. Everything loose in the game is one of these.
 public final class Body {
-    public enum Role: Sendable { case block, keystone, shard }
+    public enum Role: Sendable { case block, keystone, capstone, shard }
 
     public let id: Int
     public let role: Role

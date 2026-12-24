@@ -1,7 +1,7 @@
 // Terraces on brick vaults, one garden above the other, and water lifted up to them.
 import { PI } from '../math.mjs'; import { Plan } from '../plan.mjs';
 export function babylon() {
-  const k = new Plan('babylon', { top: 9.0, half: 4.7, front: 7.0 }), d = k.d, clay = [.84, .47, .21], pale = [.94, .71, .42], blue = [.025, .16, .52], BRICK = [[.74, .36, .155], [.84, .47, .21], [.90, .60, .30], [.94, .71, .42]];
+  const k = new Plan('babylon', { top: 9.0, half: 4.7, front: 7.0 }), d = k.d, clay = [.74, .42, .20], pale = [.80, .62, .38], blue = [.025, .16, .52], BRICK = [[.66, .33, .15], [.74, .42, .20], [.78, .53, .28], [.80, .62, .38]];
   // width, depth, height of the vaults, foot, middle
   const T = [[9.2, 7.6, 1.7, 0, 0], [7.0, 5.6, 1.5, 1.7, -.5], [4.9, 3.9, 1.35, 3.2, -.9], [3.0, 2.5, 1.2, 4.55, -1.2]].map(([w, dp, h, y, z]) => ({ w, dp, h, y, z, front: z + dp / 2, top: y + h })); T.forEach((t, i) => { t.clay = BRICK[i]; }); // the bricks grow lighter from terrace to terrace
   const wall = { stuff: 'brick', jitter: .16 };

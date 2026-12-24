@@ -4,7 +4,7 @@ import { abs, clamp, dice, exp, fbm, max, mix, noise, PI, sin, ss } from './math
 import { LIT } from './scenery.mjs';
 
 /// How houses differ from their neighbours: a breath of lime, honey, rose or sky over everything.
-const WASH = [[1, 1, 1], [1.02, .92, .76], [1.03, .84, .76], [.90, .96, 1.06], [1, 1, 1]];
+const WASH = [[1, 1, 1], [1, .91, .76], [1, .83, .76], [.90, .96, 1.04], [1, 1, 1]];
 
 export const GRID = { x0: -170, x1: 170, z0: 12, z1: -188, nu: 220, nv: 170 };
 

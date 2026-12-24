@@ -5,7 +5,7 @@ import { bar, crisp, globe, lathe, plate, Shape, sheet } from './mesh.mjs';
 import { AZURE, GOLD, LAPIS, POMPEII, RED, SAFFRON, TEAL, TERRA, TURQ, WHITE } from './paint.mjs';
 
 const painted = (f, slow = false) => ({ make: () => f(new Shape()), slow, source: f.toString() });
-const MUD = [.84, .52, .25], LIME = [.95, .87, .72], ROOF = [.72, .205, .060], BLUE = [.025, .16, .52], WOOD = [.36, .18, .070], CLOTH = [.95, .86, .66], DARK = [.055, .032, .028], STONE = [.88, .68, .42];
+const MUD = [.68, .425, .215], LIME = [.80, .745, .635], ROOF = [.62, .180, .055], BLUE = [.025, .16, .52], WOOD = [.36, .18, .070], CLOTH = [.84, .77, .61], DARK = [.055, .032, .028], STONE = [.70, .565, .375];
 
 /// A box of six flat faces. `k` shades the foot of the walls, where rain and dust leave their marks.
 function cube(w, h, d) { const g = { p: [], n: [], i: [] }, q = [w / 2, h / 2, d / 2]; for (let a = 0; a < 3; a++) for (const s of [-1, 1]) { const u = (a + 1) % 3, v = (a + 2) % 3, f = g.p.length / 3; for (const x of [-1, 1]) for (const y of [-1, 1]) { const p = [0, 0, 0], n = [0, 0, 0]; p[a] = s * q[a]; p[u] = x * q[u]; p[v] = y * q[v]; n[a] = s; g.p.push(p[0], p[1] + h / 2, p[2]); g.n.push(...n); } g.i.push(...(s > 0 ? [f, f + 2, f + 3, f, f + 3, f + 1] : [f, f + 3, f + 2, f, f + 1, f + 3])); } return g; }
@@ -26,7 +26,7 @@ export const LIT = { tileHouse: panes(2.4, 1.45, 1.8, 1), tileHouse2: panes(2.2,
 
 // ---------- houses ----------
 /// Mud brick with a flat roof, a parapet, beams that stick out and an awning in strong stripes.
-function mudHouse(s, seed, { w = 2.2, h = 1.6, d = 1.9, upper = true, tint = MUD, cap = [.96, .80, .52], door = TURQ, cloth = RED } = {}) {
+function mudHouse(s, seed, { w = 2.2, h = 1.6, d = 1.9, upper = true, tint = MUD, cap = [.80, .68, .46], door = TURQ, cloth = RED } = {}) {
   const c = tint, part = (x, y, z, w, h, d) => { s.add(wall(w, h, d), { at: [x, y, z] }, stained(c, h, seed), 1); for (const q of [1, -1]) { s.add(cube(w + .06, .16, .10), { at: [x, y + h, z + q * d / 2] }, cap, .7); s.add(cube(.10, .16, d), { at: [x + q * w / 2, y + h, z] }, cap, .7); } for (let i = 0; i < 5; i++) s.add(bar([x + (i / 4 - .5) * w * .8, y + h - .12, z + d / 2 - .05], [x + (i / 4 - .5) * w * .8, y + h - .12, z + d / 2 + .16], .035, .035, 5), {}, WOOD, .9); };
   part(0, 0, 0, w, h, d); if (upper) part(-w * .22, h, -d * .12, w * .52, h * .68, d * .66);
   s.add(cube(.46, .92, .06), { at: [w * .18, 0, d / 2 + .0] }, door, .7); s.add(cube(.60, .08, .12), { at: [w * .18, .92, d / 2] }, WOOD, .9); for (const [x, y, z, q] of LIT[`mudHouse${seed === 3 ? '' : seed === 8 ? 2 : 3}`]) { const a = q * PI / 2; s.add(cube(.22, .28, .06), { at: [x, y - .13, z], turn: [0, a, 0] }, DARK, 1); if (!q) s.add(cube(.32, .05, .10), { at: [x, y - .19, z] }, door, .8); }
@@ -70,10 +70,10 @@ function ishtar(s) {
 }
 /// The temple tower of Babylon: seven steps in seven colours, a stair up its front, a blue shrine on top.
 function ziggurat(s) {
-  const T = [[18, 5.4, [.80, .50, .25]], [15.4, 2.9, [.66, .27, .13]], [12.4, 1.7, [.94, .66, .26]], [10.2, 1.7, [.10, .36, .50]], [8.0, 1.7, [.72, .18, .080]], [5.8, 1.7, [.96, .82, .54]]]; let y = 0;
+  const T = [[18, 5.4, [.66, .42, .22]], [15.4, 2.9, [.54, .225, .11]], [12.4, 1.7, [.76, .54, .22]], [10.2, 1.7, [.085, .30, .42]], [8.0, 1.7, [.58, .145, .070]], [5.8, 1.7, [.78, .68, .46]]]; let y = 0;
   for (const [w, h, c] of T) { s.add(wall(w, h, w, 24), { at: [0, y, 0] }, (p, n) => n[1] > .5 ? scale(c, 1.05) : scale(c, (abs(((abs(n[0]) > .5 ? p[2] : p[0]) * 1.3 + 100) % 1 - .5) > .30 ? .80 : 1) * (.9 + .2 * noise(p[0], p[1] * 3, p[2]))), 1); s.add(cube(w + .16, .16, w + .16), { at: [0, y + h, 0] }, scale(c, 1.12), 1); y += h + .16; }
   s.add(wall(4.4, 2.6, 4.0, 8), { at: [0, y, 0] }, (p) => scale(BLUE, .85 + .4 * noise(p[0] * 5, p[1] * 7, p[2] * 5)), .3); s.add(cube(4.8, .22, 4.4), { at: [0, y + 2.6, 0] }, GOLD, .3, 1); merlons(s, 4.6, y + 2.82, 2.0, 9, BLUE); s.add(cube(.9, 1.7, .08), { at: [0, y, 2.0] }, GOLD, .3, 1);
-  for (let i = 0; i < 26; i++) { const t = i / 26; s.add(cube(2.2, .24 + t * 8.3, .52), { at: [0, 0, 9 + 11.5 * (1 - t) - 3.2 * t] }, scale([.92, .66, .38], .90 + .14 * (i % 2)), 1); } for (const q of [-1, 1]) for (let i = 0; i < 20; i++) { const t = i / 20; s.add(cube(.46, .24 + t * 5.3, 1.5), { at: [q * (9 * (1 - t) + .9), 0, 9.7] }, scale([.86, .58, .31], .90 + .14 * (i % 2)), 1); }
+  for (let i = 0; i < 26; i++) { const t = i / 26; s.add(cube(2.2, .24 + t * 8.3, .52), { at: [0, 0, 9 + 11.5 * (1 - t) - 3.2 * t] }, scale([.76, .56, .34], .90 + .14 * (i % 2)), 1); } for (const q of [-1, 1]) for (let i = 0; i < 20; i++) { const t = i / 20; s.add(cube(.46, .24 + t * 5.3, 1.5), { at: [q * (9 * (1 - t) + .9), 0, 9.7] }, scale([.70, .48, .27], .90 + .14 * (i % 2)), 1); }
   return s;
 }
 
@@ -116,8 +116,8 @@ function lateen(s) { hull(s, 5.4, .72, .55, .75, (p) => p[1] > .1 ? TURQ : p[1] 
 const emblemSun = (u, v) => { const x = (u - .5) * 3.7, y = (v - .52) * 3.25, r = Math.hypot(x, y), a = Math.atan2(y, x); return r < .50 || (r < 1.05 && abs(((a / TAU * 12 + 12) % 1) - .5) < .5 * (1.1 - r) / .6) ? SAFFRON : v < .06 || v > .94 ? RED : CLOTH; }, bands = (a, b) => (u, v) => abs(((v * 4) % 1) - .5) < .2 ? a : b;
 
 export const SCENERY = {
-  mudHouse: painted(s => mudHouse(s, 3)), mudHouse2: painted(s => mudHouse(s, 8, { w: 2.8, h: 1.35, d: 2.0, upper: false, tint: [.92, .66, .36], cap: BLUE, door: RED, cloth: SAFFRON })), mudHouse3: painted(s => mudHouse(s, 14, { w: 1.9, h: 1.9, d: 1.8, tint: [.78, .40, .175], door: BLUE, cloth: AZURE })),
-  tileHouse: painted(s => tileHouse(s, 2)), tileHouse2: painted(s => tileHouse(s, 5, { floors: 2, w: 2.2, lime: [.95, .78, .50], foot: [.80, .42, .16], shut: AZURE })), tileHouse3: painted(s => tileHouse(s, 9, { w: 3.0, porch: true, foot: AZURE, shut: RED })),
+  mudHouse: painted(s => mudHouse(s, 3)), mudHouse2: painted(s => mudHouse(s, 8, { w: 2.8, h: 1.35, d: 2.0, upper: false, tint: [.76, .56, .32], cap: BLUE, door: RED, cloth: SAFFRON })), mudHouse3: painted(s => mudHouse(s, 14, { w: 1.9, h: 1.9, d: 1.8, tint: [.64, .335, .155], door: BLUE, cloth: AZURE })),
+  tileHouse: painted(s => tileHouse(s, 2)), tileHouse2: painted(s => tileHouse(s, 5, { floors: 2, w: 2.2, lime: [.78, .635, .415], foot: [.66, .34, .135], shut: AZURE })), tileHouse3: painted(s => tileHouse(s, 9, { w: 3.0, porch: true, foot: AZURE, shut: RED })),
   farTemple: painted(s => temple(s)), farTempleRed: painted(s => temple(s, { nx: 6, nz: 8, w: 5, d: 7.2, h: 2.8, paint: RED, cell: AZURE })), stoa: painted(s => stoa(s)), theatre: painted(s => theatre(s)),
   cityWall: painted(s => wallRun(s, STONE)), cityTower: painted(s => tower(s, STONE)), mudWall: painted(s => wallRun(s, MUD, 6, 3.4, BLUE)), mudTower: painted(s => tower(s, MUD, 2.2, 5, BLUE, SAFFRON)), ishtar: painted(s => ishtar(s)), ziggurat: painted(s => ziggurat(s)),
   oak: painted(s => roundTree(s, 3, 3.6, [[.015, .080, .040], [.060, .175, .042], [.25, .36, .055]])), oak2: painted(s => roundTree(s, 11, 3.0, [[.022, .095, .040], [.090, .215, .042], [.33, .41, .060]], 1.2)), oliveFar: painted(s => roundTree(s, 7, 2.3, [[.045, .135, .090], [.165, .29, .145], [.42, .51, .28]], 1.15)), umbrella: painted(s => umbrella(s, 5, 5.0)), umbrella2: painted(s => umbrella(s, 12, 4.2)), spire: painted(s => spire(s, 2, 4.6)), spire2: painted(s => spire(s, 9, 3.6)),

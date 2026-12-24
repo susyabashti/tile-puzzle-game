@@ -2,7 +2,7 @@
 import { PI } from '../math.mjs'; import { Plan } from '../plan.mjs';
 import { around, band, beams, column, cornice, course, CREAM, flight, GILT, GREY, LAPIS, MARBLE, paving, POMPEII, ROSE, TEAL } from './greek.mjs';
 /// The podium is honey-coloured stone under white; the steps of the roof are white and brick red by turns.
-const HONEY = [.92, .64, .32], TILE = [.74, .27, .135];
+const HONEY = [.76, .56, .31], TILE = [.66, .25, .13];
 export function halicarnassus() {
   const k = new Plan('halicarnassus', { top: 11.0, half: 4.7, front: 5.6 }), z = .1, W = 6.7, D = 5.9, P = 3.35, y0 = .54, nx = 9, nz = 8, thick = .36, H = 2.55, y = P + .34, s0 = { stuff: 'marble', tint: MARBLE, jitter: .1 };
   k.level(0); for (let i = 0; i < 3; i++) course(k, W + .9 + (2 - i) * .62, D + .9 + (2 - i) * .62, i * .18, .18, { z, len: 1.0, deep: .6, phase: i % 2, fill: true, tint: [ROSE, CREAM, MARBLE][i] }); paving(k, W + .8, D + .8, y0 + .012, { z, size: .85, tints: [MARBLE, GREY] });

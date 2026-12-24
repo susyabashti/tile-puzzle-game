@@ -1,14 +1,14 @@
 // The temple of Artemis: a forest of tall columns on marble steps, carved drums at their feet, a painted gable and the goddess in gold.
 import { cos, PI, sin } from '../math.mjs'; import { Plan } from '../plan.mjs';
-import { around, band, beams, column, cornice, course, CREAM, flight, gable, GREY, LAPIS, MARBLE, paving } from './greek.mjs';
+import { around, band, beams, column, cornice, course, CREAM, flight, gable, GREY, LAPIS, MARBLE, paving, POMPEII, ROSE } from './greek.mjs';
 export function ephesus() {
   const k = new Plan('ephesus', { top: 9.6, half: 4.7, front: 6.9 }), d = k.d, z = -.95, W = 7.9, D = 10.3, nx = 8, nz = 10, thick = .50, y = .78, H = 4.15, top = y + H;
-  k.level(0); for (let i = 0; i < 3; i++) course(k, W + .55 + (2 - i) * .44, D + .55 + (2 - i) * .44, i * .26, .26, { z, len: 1.0, deep: .55, phase: i % 2, back: true, fill: true, tint: i === 0 ? CREAM : MARBLE });
+  k.level(0); for (let i = 0; i < 3; i++) course(k, W + .55 + (2 - i) * .44, D + .55 + (2 - i) * .44, i * .26, .26, { z, len: 1.0, deep: .55, phase: i % 2, back: true, fill: true, tint: [ROSE, CREAM, MARBLE][i] });
   paving(k, W - .5, D - .5, y + .012, { z, size: 1.05, tints: [MARBLE, CREAM, MARBLE, GREY] });
   flight(k, 0, 3.3, 0, y, 5.75, z + D / 2 + .20); for (const s of [-1, 1]) { k.put('block', [s * 1.86, .42, 5.15], [.42, .84, 1.25], { stuff: 'marble', tint: MARBLE }); k.put('slab', [s * 1.86, .87, 5.15], [.50, .07, 1.33], { stuff: 'marble', tint: CREAM }); k.put('lion', [s * 1.86, .90, 5.12], 1.0, { stuff: null, tint: [1, 1, 1] }); }
   const ring = around(W - thick, D - thick, nx, nz, z), px = (W - thick) / (nx - 1), pz = (D - thick) / (nz - 1), f = z + (D - thick) / 2;
   k.level(1); for (const q of ring.filter(q => q[5] >= nz - 2)) column(k, q[0], y, q[1], thick, H, { turn: q[2], drums: 5 }); for (let i = 1; i < nx - 1; i++) column(k, (i / (nx - 1) - .5) * (W - thick), y, f - pz, thick, H, { drums: 5 });
-  k.level(2); { const w = px * 5 - .35, dp = pz * 6.4, h = H, cz = f - 2.35 * pz - dp / 2, n = 9; for (let i = 0; i < n; i++) course(k, w, dp, y + i * h / n, h / n, { z: cz, len: .95, deep: .36, phase: i % 2, tint: i ? CREAM : MARBLE, gap: i < 7 ? [0, .95] : null }); const g = cz + dp / 2;
+  k.level(2); { const w = px * 5 - .35, dp = pz * 6.4, h = H, cz = f - 2.35 * pz - dp / 2, n = 9; for (let i = 0; i < n; i++) course(k, w, dp, y + i * h / n, h / n, { z: cz, len: .95, deep: .36, phase: i % 2, tint: i ? POMPEII : MARBLE, gap: i < 7 ? [0, .95] : null }); const g = cz + dp / 2;
     k.put('door', [0, y, g - .22], [1.72, 7 * h / n - .16, .8]); for (const s of [-1, 1]) k.put('block', [s * .93, y + 3.5 * h / n - .08, g + .02], [.24, 7 * h / n - .16, .30], { stuff: 'marble', tint: MARBLE }); k.put('block', [0, y + 7 * h / n - .03, g + .04], [2.26, .28, .36], { stuff: 'marble', tint: MARBLE }); band(k, 'meander', w, dp, y + h * .80, { z: cz, out: .02, tall: 1.5, back: false }); band(k, 'meander', w, dp, y + .10, { z: cz, out: .02, tall: 1.2, back: false, extra: 0 });
     for (const s of [-1, 1]) { k.put('tripod', [s * 1.45, y, g + .55], .95); k.fire([s * 1.45, y + 1.02, g + .55], .42); } }
   k.level(3); for (const q of ring.filter(q => q[5] < nz - 2)) column(k, q[0], y, q[1], thick, H, { turn: q[2], drums: 5 });

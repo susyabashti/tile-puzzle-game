@@ -9,7 +9,7 @@ const clampTo = (v, a, b) => Math.min(b, Math.max(a, v));
 const plans = Object.entries(PLANS).filter(([n]) => !only.length || only.includes(n)).map(([n, f]) => { const p = f(); p.name = n; return p; });
 const regions = plans.filter(p => REGIONS[p.name]).map(p => REGIONS[p.name]());
 const names = [...new Set([...plans.flatMap(p => p.pieces.map(q => q.shape)), ...YARD, ...regions.flatMap(r => [...r.close, ...r.away, ...r.ships].map(q => q.shape))])], shapes = []; if (names.length > 255) throw new Error('too many shapes');
-const base = ['math.mjs', 'mesh.mjs', 'body.mjs'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('');
+const base = ['math.mjs', 'mesh.mjs', 'body.mjs', 'statues.mjs'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('');
 const kept = n => { const s = SHAPES[n]; if (!s) throw new Error('no shape called ' + n); return path.join(cache, `${n}-${crypto.createHash('sha1').update(base + (s.source || '') + s.make.toString() + n).digest('hex').slice(0, 16)}.json`); };
 const made = n => { const g = SHAPES[n].make(); return { p: g.p, n: g.n, c: g.c, f: g.f, i: g.i }; };
 if (process.env.CARVE) { // one sculpture, in a process of its own

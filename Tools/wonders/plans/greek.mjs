@@ -1,7 +1,10 @@
 // How the Greeks put a building up: courses of blocks, columns in drums, beams, cornices and roofs. All of it for a Plan.
 import { atan2, hypot, PI, round, floor } from '../math.mjs';
 
-export const MARBLE = [.80, .74, .64], CREAM = [.74, .65, .51], GREY = [.56, .55, .53], LAPIS = [.030, .105, .36], RED = [.44, .075, .040], TERRA = [.56, .20, .09], GILT = [.92, .60, .20];
+import { AZURE, CREAM, GILT, LAPIS, MARBLE, POMPEII, RED, ROSE, TEAL, TERRA, TURQ } from '../paint.mjs';
+export { AZURE, CREAM, GILT, LAPIS, MARBLE, POMPEII, RED, ROSE, TEAL, TERRA, TURQ };
+/// Slate with a breath of blue in it: what the dark stones of a floor are cut from.
+export const GREY = [.36, .46, .56];
 const stone = { stuff: 'marble', tint: MARBLE, jitter: .10 };
 
 /// One course of blocks round a rectangle whose outside is w by d, its foot at y. `phase` shifts the joints by half a block.
@@ -18,11 +21,11 @@ export function paving(k, w, d, y, { x = 0, z = 0, size = .9, tints = [MARBLE], 
 export function flight(k, x, w, y0, y1, z0, z1, look = {}, rise = .13) { const n = round((y1 - y0) / rise), r = (y1 - y0) / n, t = (z0 - z1) / n; for (let i = 0; i < n; i++) k.put('step', [x, y0 + (i + 1) * r / 2, z1 + (n - i - .5) * t], [w, (i + 1) * r, t + .012], { ...stone, jitter: .06, ...look }); }
 
 /// A column of drums, d thick and h high. Returns where its foot ends and its capital begins.
-export function column(k, x, y, z, d, h, { kind = 'ionic', drums = 4, turn = 0, tint = MARBLE, cap = null, from = 0, parts = 'bdc' } = {}) {
+export function column(k, x, y, z, d, h, { kind = 'ionic', drums = 4, turn = 0, tint = MARBLE, from = 0, parts = 'bdc' } = {}) {
   const s = { stuff: 'marble', tint, jitter: .06 }, base = kind === 'ionic' ? d * .42 : 0, top = kind === 'ionic' ? d * .60 : d * .56, y0 = y + base, l = h - base - top;
-  if (base && parts.includes('b')) k.put('base', [x, y, z], [d * 1.36, base, d * 1.36], s);
+  if (base && parts.includes('b')) k.put('base', [x, y, z], [d * 1.36, base, d * 1.36], { jitter: .06 });
   if (parts.includes('d')) for (let i = from; i < drums; i++) { const t = d * (1 - .15 * (i + .35) / drums); k.put('flutes', [x, y0 + i * l / drums, z], [t, l / drums, t], { ...s, turn: 0 }); }
-  if (parts.includes('c')) k.put(kind, [x, y + h - top, z], kind === 'ionic' ? [d * 1.38, top / .485, d * 1.25] : [d * 1.36, top / .5, d * 1.36], { ...s, turn, ...(cap ? { tint: cap } : {}) });
+  if (parts.includes('c')) k.put(kind, [x, y + h - top, z], kind === 'ionic' ? [d * 1.38, top / .485, d * 1.25] : [d * 1.36, top / .5, d * 1.36], { jitter: .06, turn });
   return [y0, y + h - top];
 }
 /// The places of a ring of nx by nz columns whose outside is w by d: [x, z, turn, on the front, i, j].
@@ -35,15 +38,15 @@ export function cornice(k, w, d, y, { z = 0, size = 1, tint = MARBLE, unit = 1.1
   const s = { stuff: 'marble', tint, jitter: .06 }; for (const [l, x0, z1, a] of sides(w, d, z)) { if ((!back && a === PI) || (!front && a === 0)) continue; const n = Math.max(1, round(l / unit)); for (let i = 0; i < n; i++) { const u = (i + .5) * l / n - l / 2; k.put('cornice', [x0 + Math.cos(a) * u, y, z1 - Math.sin(a) * u], [l / n, size, size], { ...s, turn: a }); } }
   for (const [x, q, a] of [[1, 1, 0], [1, -1, PI / 2], [-1, -1, PI], [-1, 1, -PI / 2]]) k.put('corniceCorner', [x * w / 2, y, z + q * d / 2], size, { ...s, turn: a });
 }
-/// Beams from column to column round a w by d building. Returns the height of their top.
-export function beams(k, w, d, y, h, nx, nz, { z = 0, deep = .5, tint = MARBLE } = {}) { const s = { stuff: 'marble', tint, jitter: .08 }; for (const [l, x0, z1, a] of sides(w, d, z)) { const n = (a === 0 || a === PI ? nx : nz) - 1, side = a !== 0 && a !== PI, m = side ? l - deep * 2 : l; for (let i = 0; i < n; i++) for (const q of [0, 1]) { const u = (i + .5) * m / n - m / 2, e = deep / 2 - q * 0; k.put('block', [x0 + Math.cos(a) * u - Math.sin(a) * e, y + h * (q ? .77 : .27), z1 - Math.sin(a) * u - Math.cos(a) * e], [m / n - .008, h * (q ? .46 : .54) - .006, deep + (q ? .05 : 0)], { ...s, turn: a }); } } return y + h; }
+/// Beams from column to column round a w by d building: plain marble below, a painted course above. Returns the height of their top.
+export function beams(k, w, d, y, h, nx, nz, { z = 0, deep = .5, tint = MARBLE } = {}) { const s = { stuff: 'marble', tint, jitter: .08 }; for (const [l, x0, z1, a] of sides(w, d, z)) { const n = (a === 0 || a === PI ? nx : nz) - 1, side = a !== 0 && a !== PI, m = side ? l - deep * 2 : l; for (let i = 0; i < n; i++) for (const q of [0, 1]) { const u = (i + .5) * m / n - m / 2, e = deep / 2 - q * 0; k.put(q ? 'fascia' : 'block', [x0 + Math.cos(a) * u - Math.sin(a) * e, y + h * (q ? .77 : .27), z1 - Math.sin(a) * u - Math.cos(a) * e], [m / n - .008, h * (q ? .46 : .54) - .006, deep + (q ? .05 : 0)], { ...(q ? { jitter: .08 } : s), turn: a }); } } return y + h; }
 
 /// A gabled roof whose ridge runs from front to back: gable wall, sloping cornices, tiles and their end pieces.
 export function gable(k, w, d, y, rise, { z = 0, tile = TERRA, wall = LAPIS, over = .22, size = .62, parts = 'wctae' } = {}) {
   const s = atan2(rise, w / 2 + over), l = hypot(rise, w / 2 + over), f = z + d / 2;
   if (parts.includes('w')) for (const q of [1, -1]) k.put('wedge', [0, y, z + q * (d / 2 - .20)], [w - .10, rise * .93, .30], { stuff: 'marble', tint: q > 0 ? wall : MARBLE });
   if (parts.includes('c')) { const n = round(l / .8); for (const e of [1, -1]) for (const q of [-1, 1]) for (let i = 0; i < n; i++) { const u = (i + .5) / n; k.put('cornice', [q * (w / 2 + over) * (1 - u), y + rise * u - .02, z + e * d / 2], [l / n, size, size], { stuff: 'marble', tint: MARBLE, jitter: .05, turn: e > 0 ? [0, 0, -q * s] : [0, PI, q * s] }); } }
-  const lift = .36 * size - .01; if (parts.includes('t')) { const n = round(d / 1.05), m = round(l / 1.0), D = d + .16 * size * 2; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) for (const q of [-1, 1]) { const u = (j + .5) / m, c = [q * (w / 2 + over) * (1 - u), y + rise * u]; k.put('tiles', [c[0] + q * Math.sin(s) * lift, c[1] + Math.cos(s) * lift, z + (n - 1 - i + .5) * D / n - D / 2], [D / n, 1, l / m * 1.01], { turn: [s, q * PI / 2, 0], tint: [1, 1, 1] }); } for (let i = 0; i < n * 2; i++) k.put('slab', [0, y + rise + lift + .05, z + (i + .5) * D / n / 2 - D / 2], [.26, .10, D / n / 2 - .01], { stuff: 'tile', tint: tile, jitter: .2 }); }
+  const lift = .36 * size - .01; if (parts.includes('t')) { const n = round(d / 1.05), m = round(l / 1.0), D = d + .16 * size * 2; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) for (const q of [-1, 1]) { const u = (j + .5) / m, c = [q * (w / 2 + over) * (1 - u), y + rise * u]; k.put('tiles', [c[0] + q * Math.sin(s) * lift, c[1] + Math.cos(s) * lift, z + (n - 1 - i + .5) * D / n - D / 2], [D / n, 1, l / m * 1.01], { turn: [s, q * PI / 2, 0], jitter: .22 }); } for (let i = 0; i < n * 2; i++) k.put('slab', [0, y + rise + lift + .05, z + (i + .5) * D / n / 2 - D / 2], [.26, .10, D / n / 2 - .01], { stuff: 'tile', tint: tile, jitter: .2 }); }
   if (parts.includes('a')) { const n = floor(d / .62); for (let i = 0; i < n; i++) for (const q of [-1, 1]) k.put('antefix', [q * (w / 2 + over + .03), y + .20, z + (i + .5) * d / n - d / 2], .42, { turn: q * PI / 2 }); }
   return { slope: s, front: f, apex: y + rise + lift };
 }

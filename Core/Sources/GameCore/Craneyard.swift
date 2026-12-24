@@ -430,7 +430,11 @@ public final class Craneyard: Site {
     /// Slabs that lie about in the yard and are being dressed.
     public var slabs: [Vec3] { [Vec3(4.5, 0, plan.front + 2.6), Vec3(-4.3, 0, plan.front + 1.3)] }
     private func slab(_ m: Int) -> Vec3 { slabs[(m + 1) % 2] }
-    override func masonHome(_ m: Int) -> (at: Vec3, turn: Float) { (world(slab(m) + Vec3(0.75, 0, -0.75)), turn - 0.4) }
+    /// The one from the wheel shares a slab with somebody once the crane is gone, and stands on its other side.
+    override func masonHome(_ m: Int) -> (at: Vec3, turn: Float) {
+        let side: Float = m == 0 ? -1 : 1
+        return (world(slab(m) + Vec3(0.75 * side, 0, -0.75)), turn - 0.4 * side)
+    }
     override func nextToDress(mason m: Int) -> Int? {
         guard m > 0, fresh > 0 else { return nil }
         fresh -= 1

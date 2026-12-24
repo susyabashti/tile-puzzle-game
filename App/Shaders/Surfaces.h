@@ -51,8 +51,8 @@ struct Carver {
     float3 rock(float2 p, thread float& rough) {  // the quarry this temple was cut from
         float n = fbm(p * 3.1 + seed), f = fbm(p * 17. + seed), b = fbm(float2(p.x * 1.3, p.y * 9.) + n * 1.5 + seed);
         float3 c;
-        c = mix(float3(.32, .220, .145), float3(.60, .475, .345), n);
-        c = mix(c, float3(.72, .61, .47), sstep(.5, .8, b) * .5);
+        c = mix(float3(.35, .260, .185), float3(.64, .530, .410), n);
+        c = mix(c, float3(.76, .67, .55), sstep(.5, .8, b) * .5);
         c = mix(c, float3(.44, .21, .085), sstep(.56, .76, fbm(p * 1.6 + 3. + seed)) * .20);
         c *= .76 + .36 * f;
         rough = .80 + .14 * f;

@@ -142,7 +142,7 @@ extension Particles {
     /// A rune is spent. Every kind goes in its own way, and all of them grow with the chain.
     mutating func burst(_ kind: RuneKind, at p: SIMD3<Float>, combo: Int) {
         let c = Radiance.of(kind), chain = Float(min(max(combo, 1), 6) - 1), grow = 1 + 0.10 * chain, front = p + SIMD3<Float>(0, 0, 0.25)
-        add(Particle(at: p, size: 0.8, endSize: 1.8 * grow, colour: c * 1.3, opacity: 0.55, life: 0.28, fadeIn: 0.015))
+        add(Particle(at: p, size: 0.8, endSize: 1.8 * grow, colour: c * 1.3, opacity: kind == .scarab ? 0.34 : 0.55, life: 0.28, fadeIn: 0.015))
         switch kind {
         case .sun:  // flares up, and throws embers
             add(Particle(kind: .sun, at: front, size: 1.1 * grow, endSize: 2.25 * grow, angle: between(0, 6.28), turning: 0.7, colour: [1.9, 0.85, 0.14], life: 0.60, fadeIn: 0.02))

@@ -117,4 +117,23 @@ import Testing
         run(9, .cheer)
         #expect(site.casing == 1 && site.gone == 1)
     }
+
+    /// In front of a finished wonder nobody stands in anybody else's place.
+    @Test(arguments: [Wonder.babylon, .ephesus, .rhodes]) func everybodyHasAPlaceAtTheFeast(_ wonder: Wonder) throws {
+        let plan = try #require(Self.book?[wonder]), stones = RigidWorld(ground: -5.55), site = Craneyard(plan, layer: Wonder.levels - 1)
+        site.place(centre: Vec3(11.2, -5.55, -21.5), turn: -0.05, foot: Vec3(9.7, -5.55, -6.6))
+        let crew = Crew(site: site, stones: stones)
+        site.complete()
+        crew.celebrate(true, atOnce: true)
+        for _ in 0..<60 { crew.update(1 / 60, mood: .cheer) }
+        var closest: Float = 100
+        for i in 0..<crew.count {
+            for j in 0..<i {
+                let a = crew.place(i), b = crew.place(j)
+                closest = min(closest, length(Vec3(a.x - b.x, 0, a.z - b.z)))
+            }
+        }
+        print("crew: at the feast of \(wonder) the closest two stand \(closest) apart")
+        #expect(closest > 0.5)
+    }
 }

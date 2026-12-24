@@ -295,9 +295,9 @@ final class Renderer {
         u.shadowSoftness = SIMD2(near.softness, far.softness)
         u.shadowTexel = 1 / Float(Self.shadowSize)
         var lights = [SIMD4<Float>](repeating: .zero, count: 4)
-        for (i, l) in scene.lights.prefix(4).enumerated() { lights[i] = SIMD4(l.x, l.y, l.z, l.w * h.fire) }
+        for (i, l) in scene.lights.prefix(4).enumerated() { lights[i] = SIMD4(l.x, l.y, l.z, l.w * h.fire * 0.74) }
         u.fires = (lights[0], lights[1], lights[2], lights[3])
-        u.fireColour = [1, 0.50, 0.19]
+        u.fireColour = [1, 0.56, 0.27]
         setFlares(scene.flares, h, &u)
         u.skinLight = h.skin
         return u

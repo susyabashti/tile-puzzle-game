@@ -1,0 +1,7 @@
+{
+  "name": "wonders",
+  "private": true,
+  "type": "module",
+  "description": "Models the wonders and packs them for the game: node pack.mjs",
+  "dependencies": { "meshoptimizer": "^1.3.0", "three": "^0.180.0" }
+}

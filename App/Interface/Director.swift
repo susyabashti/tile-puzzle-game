@@ -14,8 +14,8 @@ final class Director {
     /// What lies over a screen.
     enum Sheet { case paused, strike, help, settings, startOver }
 
-    /// Which wonders have their own building site so far.
-    static let ready = 1
+    /// How many of the wonders can be built.
+    static let ready = Wonders.book == nil ? 1 : Wonder.allCases.count
 
     let game: Game
     let canvas: Canvas
@@ -257,6 +257,7 @@ final class Director {
     func arrange(_ wanted: String) {
         let parts = wanted.split(separator: "@"), name = String(parts[0]), after = parts.count > 1 ? Float(parts[1]) : nil
         progress = Progress()
+        let wonder = Wonder(rawValue: options.wonder) ?? .giza, first = wonder.rawValue * Wonder.levels
         func build(_ n: Int) { for i in 0..<n { progress.finish(i, score: 41_000 + i * 1_370) } }
         func settled() {
             (veil, shown, pending) = (0, 1, nil)
@@ -270,29 +271,29 @@ final class Director {
             game.autoplay = true
             game.skip(seconds)
         }
-        build(2)
+        build(first + 2)
         switch name {
         case "title": showTitle()
         case "map": showMap()
-        case "stages": showStages(.giza)
-        case "play": playFor(16, 2)
+        case "stages": showStages(wonder)
+        case "play": playFor(after ?? 16, first + 2)
         case "wrath":
-            playFor(9, 2)
+            playFor(9, first + 2)
             game.board.setCharge(4)
             game.skip(1.3)
         case "paused":
-            playFor(12, 2)
+            playFor(12, first + 2)
             sheets = [.paused]
         case "strike":
-            playFor(10, 2)
+            playFor(10, first + 2)
             game.autoplay = false
             game.loseHeart()
             game.look(at: .crew)
             game.skip(after ?? 6.5)
             sheets = after ?? 6.5 > 2.4 ? [.strike] : []
         case "level-done", "wonder-done":
-            if name == "wonder-done" { build(6) }
-            play(name == "wonder-done" ? 6 : 2)
+            if name == "wonder-done" { build(first + 6) }
+            play(first + (name == "wonder-done" ? 6 : 2))
             game.look(at: name == "wonder-done" ? .finished : .wonder(aside: -0.20))
             game.playToEnd()
             record()

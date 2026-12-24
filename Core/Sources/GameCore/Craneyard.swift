@@ -82,6 +82,7 @@ public final class Craneyard: Site {
     }
 
     public override var extent: (half: Float, front: Float) { (plan.half, plan.front) }
+    public override var tall: Float { plan.top }
     public override var progress: Float { Float(raised) / Float(max(plan.stages[layer].count, 1)) }
     public override var isBuilt: Bool { loadsLaid >= loads && raised == plan.stages[layer].count }
     public override var isBusy: Bool { !hops.isEmpty || !rising.isEmpty || trays.contains { !$0.load.isEmpty } }

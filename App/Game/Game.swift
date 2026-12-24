@@ -7,9 +7,19 @@ import simd
 final class Game {
     let board: Board
     let stones = RigidWorld(ground: Place.ground)
-    let site: Worksite
-    let crew: Crew
-    private let siteModel: SiteModel
+    private(set) var site: Site
+    private(set) var crew: Crew
+    /// The pyramid and the other six are built in different ways, and so they are drawn in different ways.
+    private enum Model {
+        case pyramid(Worksite, SiteModel), wonder(Craneyard, WonderModel)
+        var site: Site {
+            switch self {
+            case .pyramid(let s, _): s
+            case .wonder(let s, _): s
+            }
+        }
+    }
+    private var model: Model
     private(set) var particles = Particles()
     private var chips: [Chip] = []
     private var time: Float = 0
@@ -39,7 +49,7 @@ final class Game {
         var body: Body?
     }
     private var keystones: [Leaving] = []
-    /// Keystones that have found their place in the wall.
+    /// Keystones that have found their place of honour.
     private var plaques: [(slot: Int, seed: Float)] = []
     private var golden: Body?
 
@@ -61,6 +71,7 @@ final class Game {
     private(set) var lap = 0
     /// Which of the seven levels of this wonder that is.
     var layer: Int { number % Wonder.levels }
+    var wonder: Wonder { Journey.wonder(of: number) }
     private var level: Level
     /// Goes on to the next level by itself, or tries again after a strike.
     var runsItself = true
@@ -107,11 +118,26 @@ final class Game {
         board = Board(level: level)
         self.fractures = fractures
         self.number = number
-        site = Worksite(layer: number % Wonder.levels)
+        model = Self.model(for: number)
+        site = model.site
         stones.fixed = [Fixed(centre: [0, -4.95, -0.2], half: [5.3, 0.6, 0.62])]  // the sill of the temple
         crew = Crew(site: site, stones: stones)
-        siteModel = SiteModel(site)
         site.begin(layer: layer, loads: loads)
+    }
+    private static func model(for number: Int) -> Model {
+        let layer = number % Wonder.levels
+        if let book = Wonders.book, let plan = book[Journey.wonder(of: number)] {
+            return .wonder(Craneyard(plan, layer: layer), WonderModel(book, plan))
+        }
+        let pyramid = Worksite(layer: layer)
+        return .pyramid(pyramid, SiteModel(pyramid))
+    }
+    /// The crew moves on to another wonder.
+    private func moveOn() {
+        model = Self.model(for: number)
+        site = model.site
+        crew = Crew(site: site, stones: stones)
+        settleDown()
     }
 
     /// How many blocks come out of the board in this level: about two for every layer of tile, as many as the crew can carry in the time.
@@ -121,10 +147,20 @@ final class Game {
     func fit(aspect a: Float) {
         guard a != aspect else { return }
         aspect = a
-        let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * a, spread = (distance + 19) / distance
-        let x = clamp(half * spread - 5.3, 5.45 * spread + 2.0, 5.45 * spread + 5.6)
+        settleDown()
+    }
+    private func settleDown() {
+        guard aspect > 0 else { return }
+        let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * aspect
         halfWidth = half
-        site.place(centre: [x, Place.ground, -19], turn: 0.25, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
+        switch model {
+        case .pyramid:
+            let spread = (distance + 19) / distance, x = clamp(half * spread - 5.3, 5.45 * spread + 2.0, 5.45 * spread + 5.6)
+            site.place(centre: [x, Place.ground, -19], turn: 0.25, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
+        case .wonder:  // straight on, with room for the crane before it
+            let spread = (distance + 21.5) / distance, x = clamp(half * spread - 6.0, 5.45 * spread + 1.9, 5.45 * spread + 5.2)
+            site.place(centre: [x, Place.ground, -21.5], turn: -0.05, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
+        }
         crew.fit(halfWidth: half)
     }
 
@@ -148,7 +184,6 @@ final class Game {
 
         crew.update(dt, mood: mood)
         for e in crew.takeEvents() { answer(e) }
-        siteModel.update(site)
 
         particles.update(dt)
         chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
@@ -196,8 +231,8 @@ final class Game {
             if runsItself, time - since > 9 { darken(dt, then: number) }
         case .lastStones:
             crew.rush = clamp(1 + Float(site.loads - site.loadsLaid) / 9, 1.4, 3.5)
-            guard site.laid == site.total, !crew.isBusy else { break }  // the last block is up
-            if site.isTopLayer, !site.hasCapstone {
+            guard site.isBuilt, !crew.isBusy else { break }  // the last block is up
+            if site.needsCapstone {
                 if golden == nil { golden = stones.add(.capstone, at: [0, -2, 0.9], half: SIMD3(0.226, 0.153, 0.226), velocity: [0.4, 3, 3], spin: [0, 1.5, 0]) }
                 break
             }
@@ -242,6 +277,7 @@ final class Game {
     }
 
     func begin(_ next: Int, lap: Int = 0) {
+        let isElsewhere = Journey.wonder(of: next) != wonder
         number = next
         self.lap = lap
         level = Journey.level(next, lap: lap)
@@ -256,6 +292,7 @@ final class Game {
         keystones = []
         plaques = []
         golden = nil
+        if isElsewhere { moveOn() }
         site.begin(layer: layer, loads: loads)
         crew.reset()
         crew.fit(halfWidth: 6.55 * aspect)
@@ -457,6 +494,9 @@ final class Game {
         switch event {
         case .lifted(let b):
             puff(b.position - [0, b.half.y, 0], 2, 0.6, tint: 0.9)
+        case .handedOver(let b):
+            sound?.play(.drop, volume: 0.25)
+            puff(b.position - [0, b.half.y, 0], 1, 0.4, tint: 0.95)
         case .laid(let b, let slot, let at):
             sound?.play(.drop, volume: 0.35)
             puff(at + [0, 0.1, 0.3], 3, 0.6, tint: 0.95)
@@ -600,16 +640,33 @@ final class Game {
 
     /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
     private var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] {
-        let fire = Hour.at(heldHour ?? hour).hour.fire, r = Worksite.half(0) + 1.8, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
+        let fire = Hour.at(heldHour ?? hour).hour.fire, finished: Float = site.casing > 0.3 ? 2.6 : 1.43
+        let r: Float = if case .pyramid = model { Worksite.half(0) + 1.8 } else { site.extent.half + 1.0 }
         let late = clamp((fire - 1.6) / 2) * finished
         let places: [(SIMD3<Float>, Float, Float)] = [
             ([-6.45, Place.ground, 0.55], 1, 1), ([halfWidth + 1.25, Place.ground, 0.10], 1, 1),
             (site.world([-r, 0, 3.2]), 0.66, late), (site.world([r, 0, 3.2]), 0.66, late),
         ]
-        return places.map { p in
-            let flicker: Float = 0.95 + 0.20 * sin(time * 11 + p.0.x) + 0.13 * sin(time * 23.7 + p.0.x * 2)
-            return (at: p.0, size: p.1, burning: p.2 * flicker)
+        return places.map { (at: $0.0, size: $0.1, burning: $0.2 * flicker($0.0.x)) }
+    }
+    private func flicker(_ x: Float) -> Float { 0.95 + 0.20 * sin(time * 11 + x) + 0.13 * sin(time * 23.7 + x * 2) }
+
+    /// The flames of the wonder itself, on its altars and in the hands of its statues, once what holds them is up. A great fire burns by day as well.
+    private var torches: [(at: SIMD3<Float>, size: Float, burning: Float)] {
+        guard case .wonder(let yard, _) = model else { return [] }
+        let fire = Hour.at(heldHour ?? hour).hour.fire
+        return yard.plan.fires.compactMap { f in
+            guard f.stage < yard.layer || (f.stage == yard.layer && yard.isBuilt) else { return nil }
+            let byDay: Float = f.size > 0.8 ? 0.6 : 0, finished: Float = yard.casing > 0.3 ? 1.2 : 1, at = yard.world(f.at)
+            let burning = max(clamp((fire - 1.6) / 2), byDay) * finished * flicker(at.x + at.z)
+            return burning > 0 ? (at: at, size: f.size, burning: burning) : nil
         }
+    }
+    /// The fires that light things around them. A great one takes the place of the bowls at the wonder.
+    private func lights() -> [SIMD4<Float>] {
+        var out = bowls.map { SIMD4($0.at + SIMD3<Float>(0, 3.0, 0.9) * $0.size, $0.size * $0.burning) }
+        if let great = torches.max(by: { $0.size < $1.size }), great.size > 0.8 { out[3] = SIMD4(great.at + SIMD3<Float>(0, great.size * 0.6, 0.5), great.burning * 2.4) }
+        return out
     }
 
     /// The bowl in front on the right only lends its light when the camera goes past it.
@@ -630,6 +687,19 @@ final class Game {
                         at: top + [any(-0.3, 0.3) * k, 0.55 * k, 0.4], velocity: [any(-0.4, 0.4), any(1.6, 3.2) * k, 0], drag: 0.3, size: 0.09 * k, endSize: 0.02, colour: [4, 1.6, 0.4], life: any(1.1, 2.1)))
                 }
             }
+            for t in torches {
+                let k = t.size, on = min(1, 0.4 + t.burning)
+                particles.add(Particle(
+                    kind: .flame, at: t.at + [any(-0.10, 0.10) * k, 0.38 * k, 0.1 * k], velocity: [0, 0.5 * k, 0], size: any(0.8, 1.15) * k * on, aspect: 1.45,
+                    colour: [2.6, 1, 1], opacity: 0.55, life: 0.55, fadeIn: 0.12))
+                if any(0, 1) < 0.2 * k {
+                    particles.add(Particle(
+                        at: t.at + [any(-0.15, 0.15) * k, 0.5 * k, 0.1], velocity: [any(-0.3, 0.3), any(1.0, 2.2) * k, 0], drag: 0.3, size: 0.07 * k, endSize: 0.02, colour: [4, 1.6, 0.4], life: any(1.0, 2.0)))
+                }
+            }
+        }
+        for t in torches where any(0, 1) < dt * 8 {
+            particles.add(Particle(at: t.at + [0, 0.4 * t.size, 0], size: 3.4 * t.size, colour: [1.1, 0.42, 0.1], opacity: (0.05 + 0.04 * h.fire) * min(1, t.burning), life: 0.4, fadeIn: 0.15))
         }
         for (i, b) in bowls.enumerated() where b.burning > 0.3 && i != hiddenBowl && any(0, 1) < dt * 8 {
             particles.add(Particle(at: b.at + [0, 2.8 * b.size, 0], size: 3.6 * b.size, colour: [1.1, 0.42, 0.1], opacity: 0.05 + 0.03 * h.fire, life: 0.4, fadeIn: 0.15))
@@ -665,6 +735,10 @@ final class Game {
 
     /// The corners of the wonder where a level begins (0...6), and its tip (7): in front to the left and to the right, and behind to the left.
     func corners(_ i: Int) -> (left: SIMD3<Float>, right: SIMD3<Float>, back: SIMD3<Float>) {
+        guard case .pyramid = model else {  // the others do not rise in even layers
+            let up = Float(i) / Float(Wonder.levels), y = up * site.tall, h = site.extent.half * (1 - 0.45 * up)
+            return (site.world([-h, y, h]), site.world([h, y, h]), site.world([-h, y, -h]))
+        }
         let isTip = i >= Worksite.layers.count, course = isTip ? 0 : Worksite.layers[i].lowerBound
         let y = isTip ? Worksite.apex : Float(course) * Worksite.courseHeight, h = isTip ? 0 : Worksite.half(course)
         return (site.world([-h, y, h]), site.world([h, y, h]), site.world([-h, y, -h]))
@@ -712,12 +786,13 @@ final class Game {
             let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -2.75 + sway.y * 0.3 * calm
             return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -2.95, 0], near: 4, aspect: aspect)
         case .wonder(let aside):
-            let far = max(25.5, 13.2 / (0.425 * aspect)), a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+            // far enough for the tallest; whatever stands nearer than the yard, such as the temple, is not in the way
+            let k = max(1, (site.tall + 1.6) / 8.6), far = max(25.5, 13.2 / (0.425 * aspect)) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
-            return Camera(position: c + out * far + SIMD3(0, 3.5 + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45, 0), near: 8, aspect: aspect)
+            return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k, 0), near: max(8, far - 19), aspect: aspect)
         case .finished:
-            let far = max(37, 20 / (0.425 * aspect)), a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
-            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: 10, aspect: aspect)
+            let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k, a = 0.13 + (sway.x * 0.08 + 0.03 * sin(time * 0.12)) * calm, c = site.centre
+            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: max(10, far - 19), aspect: aspect)
         }
     }
 
@@ -730,7 +805,6 @@ final class Game {
 
     func scene(aspect: Float) -> Scene {
         fit(aspect: aspect)
-        siteModel.update(site)
         lens = aim()
         if turned < 1, let from {
             let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
@@ -745,8 +819,17 @@ final class Game {
         s.alarm = smooth(0.24, 0.16, patience)
         s.gems = gems
         s.fade = curtain
-        s.site = siteModel.scene
+        switch model {
+        case .pyramid(let pyramid, let m):
+            m.update(pyramid)
+            s.site = m.scene
+        case .wonder(let yard, let m):
+            m.update(yard)
+            s.wonder = m.scene
+        }
+        for x in [Float(-5), 5] { for z in [Float(-5), 5] { s.reach.append(site.world([x, site.tall, z])) } }
         s.bowls = bowls
+        s.lights = lights()
         s.hiddenBowl = hiddenBowl
 
         board.forEachRune { r in
@@ -770,7 +853,7 @@ final class Game {
             }
         }
         for p in plaques {
-            let at = site.world(site.slots[p.slot].at + [0, 0, Worksite.stone / 2 - 0.01])
+            guard let at = honour(p.slot) else { continue }
             s.runes[7].append(InstanceData(.translation(at) * .yawed(site.turn) * .scale(SIMD3(0.54, 0.46, 0.5)), vary: p.seed * 10))
         }
         if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
@@ -798,6 +881,13 @@ final class Game {
         s.chips = chips.map(\.instance)
         s.particles = particles.instances()
         return s
+    }
+    /// Where a keystone shows its face, once it is set.
+    private func honour(_ slot: Int) -> SIMD3<Float>? {
+        switch model {
+        case .pyramid(let pyramid, _): pyramid.world(pyramid.slots[slot].at + [0, 0, Worksite.stone / 2 - 0.01])
+        case .wonder(let yard, _): yard.honours.first { $0.slot == slot }.map { yard.world($0.at + [0, 0.29, 0.15]) }
+        }
     }
     private func people(_ s: inout Scene) {
         s.bones = crew.bones

@@ -37,7 +37,8 @@ final class Renderer {
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
     private let solid, readOnly: MTLDepthStencilState
     private let crowd: Crowd
-    private let wonder: SiteDrawing
+    private let yard: SiteDrawing
+    private let wonders: WonderDrawing
     private let landscape: Landscape
     /// The interface is written on this.
     let canvas: Canvas
@@ -109,7 +110,8 @@ final class Renderer {
         mixHours = try kit.compute("mixHours")
         let words = WordShapes(SevenWonders.Part.headings, scale: 2)
         crowd = try Crowd(kit)
-        wonder = try SiteDrawing(kit)
+        yard = try SiteDrawing(kit)
+        wonders = try WonderDrawing(kit)
         landscape = try Landscape(kit)
         func state(_ compare: MTLCompareFunction, write: Bool) -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
@@ -234,7 +236,7 @@ final class Renderer {
     ]
     /// Everything else that throws or catches a shadow.
     private static let farBounds: [SIMD3<Float>] = [
-        [-18, Place.ground, -28], [22, Place.ground, -28], [-15, Place.ground, 7], [15, Place.ground, 7], [-5.5, 5.5, 0.6], [5.5, 5.5, 0.6], [12, 2, -19],
+        [-18, Place.ground, -28], [22, Place.ground, -28], [-15, Place.ground, 7], [15, Place.ground, 7], [-5.5, 5.5, 0.6], [5.5, 5.5, 0.6],
     ]
     /// A view from the sun that just covers some points.
     private static func shadowView(_ light: SIMD3<Float>, _ points: [SIMD3<Float>]) -> (matrix: simd_float4x4, softness: Float) {
@@ -284,12 +286,12 @@ final class Renderer {
         u.viewport = SIMD2(Float(size.x), Float(size.y))
         u.near = cam.near
         u.far = cam.far
-        let near = Self.shadowView(u.lightDirection, Self.nearBounds), far = Self.shadowView(u.lightDirection, Self.farBounds)
+        let near = Self.shadowView(u.lightDirection, Self.nearBounds), far = Self.shadowView(u.lightDirection, Self.farBounds + scene.reach)
         u.shadow = (near.matrix, far.matrix)
         u.shadowSoftness = SIMD2(near.softness, far.softness)
         u.shadowTexel = 1 / Float(Self.shadowSize)
         var lights = [SIMD4<Float>](repeating: .zero, count: 4)
-        for (i, b) in scene.bowls.prefix(4).enumerated() { lights[i] = SIMD4(b.at + SIMD3<Float>(0, 3.0, 0.9) * b.size, b.size * h.fire * b.burning) }
+        for (i, l) in scene.lights.prefix(4).enumerated() { lights[i] = SIMD4(l.x, l.y, l.z, l.w * h.fire) }
         u.fires = (lights[0], lights[1], lights[2], lights[3])
         u.fireColour = [1, 0.46, 0.13]
         u.skinLight = h.skin
@@ -517,7 +519,10 @@ final class Renderer {
             setStone(e)
             e.draw(block, memory, at: list.blocks, count: list.blockCount)
         }
-        if !leftOut.contains(.site) { wonder.draw(list.wonder, e, memory, quarry: quarry) }
+        if !leftOut.contains(.site) {
+            yard.draw(list.yard, e, memory, quarry: quarry)
+            wonders.draw(list.wonder, e, memory, quarry: quarry)
+        }
         e.setRenderPipelineState(chipPipeline)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
 
@@ -614,7 +619,7 @@ final class Renderer {
     private func strip(_ scene: inout Scene) {
         if leftOut.contains(.people) { scene.people = [] }
         if leftOut.contains(.runes) { scene.runes = scene.runes.map { _ in [] } }
-        if leftOut.contains(.fires) { for i in scene.bowls.indices { scene.bowls[i].burning = 0 } }
+        if leftOut.contains(.fires) { for i in scene.bowls.indices { scene.bowls[i].burning = 0 }; scene.lights = [] }
         if leftOut.contains(.small) {
             scene.chips = []
             scene.particles = []
@@ -639,14 +644,16 @@ final class Renderer {
         var tube = 0, gems = 0, blocks = 0, blockCount = 0
         var chips: [(at: Int, count: Int)] = []
         var crowd = Crowd.Load()
-        var wonder = SiteDrawing.Load()
+        var yard = SiteDrawing.Load()
+        var wonder = WonderDrawing.Load()
     }
 
     private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena) -> DrawList {
         var out = DrawList()
         out.crowd = crowd.load(scene, arena)
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
-        out.wonder = wonder.load(scene.site, bowls: scene.bowls.enumerated().filter { $0.offset != scene.hiddenBowl }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
+        if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
+        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { $0.offset != scene.hiddenBowl }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.30 * h.night + 0.25 * low, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
@@ -786,7 +793,10 @@ final class Renderer {
         e.draw(block, memory, at: list.blocks, count: list.blockCount)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
         if !leftOut.contains(.peopleShadows) { crowd.draw(list.crowd, e, memory, shadow: true) }
-        if !leftOut.contains(.site) { wonder.shadow(list.wonder, e, memory, nearOnly: which == 0) }
+        if !leftOut.contains(.site) {
+            yard.shadow(list.yard, e, memory, nearOnly: which == 0)
+            if which == 1 { wonders.shadow(list.wonder, e, memory) }
+        }
         e.endEncoding()
     }
 

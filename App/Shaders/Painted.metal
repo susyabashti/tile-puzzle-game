@@ -18,25 +18,53 @@ struct PaintedOut {
 };
 
 // Effect: x glow, y how far the wind bends it.
-vertex PaintedOut paintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
-                                const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
-    const device InstanceData& inst = instances[iid];
+static PaintedOut placePainted(const device PaintedVertex& v, const device InstanceData& inst, constant FrameUniforms& frame) {
     float4x4 m = inst.model;
     PaintedOut o;
-    o.local = float3(v[vid].position);
+    o.local = float3(v.position);
     float4 w = m * float4(o.local, 1.);
     if (inst.effect.y > 0.) {
         float t = frame.time * 1.1 + w.x * .35 + w.z * .2, reach = length(w.xz - m[3].xz);
         w.xyz += inst.effect.y * float3(sin(t), .35 * sin(t * 2.3 + reach * 1.7) * reach, .6 * cos(t * .8)) * sq(o.local.y) * .01;
     }
-    float3 sx = m[0].xyz, sy = m[1].xyz, sz = m[2].xyz, n = float3(v[vid].normal);
+    float3 sx = m[0].xyz, sy = m[1].xyz, sz = m[2].xyz, n = float3(v.normal);
     o.world = w.xyz;
     o.normal = sx * (n.x / dot(sx, sx)) + sy * (n.y / dot(sy, sy)) + sz * (n.z / dot(sz, sz));
-    o.colour = float3(v[vid].colour) * inst.tint.rgb;
-    o.finish = float2(v[vid].finish);
+    o.colour = float3(v.colour) * inst.tint.rgb;
+    o.finish = float2(v.finish);
     o.glow = inst.effect.x;
     o.position = frame.viewProjection * w;
     return o;
+}
+vertex PaintedOut paintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
+                                const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
+    return placePainted(v[vid], instances[iid], frame);
+}
+// A statue that is still rising ends at the height in the fourth value of its tint.
+struct RisingPaintedOut {
+    float4 position [[position]];
+    float cut [[clip_distance]];
+    float3 world;
+    float3 local;
+    float3 normal;
+    float3 colour;
+    float2 finish;
+    float glow [[flat]];
+};
+vertex RisingPaintedOut risingPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
+                                            const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
+    PaintedOut p = placePainted(v[vid], instances[iid], frame);
+    return {p.position, instances[iid].tint.w - p.local.y, p.world, p.local, p.normal, p.colour, p.finish, p.glow};
+}
+struct RisingPaintedShadowOut {
+    float4 position [[position]];
+    float cut [[clip_distance]];
+};
+vertex RisingPaintedShadowOut risingPaintedShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
+                                                  const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
+                                                  constant uint& which [[buffer(4)]]) {
+    float4 s = frame.shadow[which] * (instances[iid].model * float4(float3(v[vid].position), 1.));
+    return {float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.), instances[iid].tint.w - v[vid].position.y};
 }
 vertex float4 paintedShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
                             const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],

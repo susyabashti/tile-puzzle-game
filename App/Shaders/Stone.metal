@@ -39,6 +39,36 @@ vertex StoneOut paintedStoneVertex(uint vid [[vertex_id]], uint iid [[instance_i
                                    const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
     return placeStone(float3(v[vid].position), float3(v[vid].normal), float3(v[vid].colour), instances[iid], frame);
 }
+// A statue that is still rising ends at the height in the fourth value of its tint.
+struct RisingStoneOut {
+    float4 position [[position]];
+    float cut [[clip_distance]];
+    float3 world;
+    float3 local;
+    float3 localNormal;
+    float3 paint;
+    float3 half_ [[flat]];
+    float3 axisX [[flat]];
+    float3 axisY [[flat]];
+    float3 axisZ [[flat]];
+    float4 effect [[flat]];
+    float4 tint [[flat]];
+};
+vertex RisingStoneOut risingStoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
+                                        const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
+    StoneOut s = placeStone(float3(v[vid].position), float3(v[vid].normal), float3(1.), instances[iid], frame);
+    return {s.position, instances[iid].tint.w - v[vid].position.y, s.world, s.local, s.localNormal, s.paint, s.half_, s.axisX, s.axisY, s.axisZ, s.effect, s.tint};
+}
+struct RisingShadowOut {
+    float4 position [[position]];
+    float cut [[clip_distance]];
+};
+vertex RisingShadowOut risingStoneShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
+                                         const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
+                                         constant uint& which [[buffer(4)]]) {
+    float4 s = frame.shadow[which] * (instances[iid].model * float4(float3(v[vid].position), 1.));
+    return {float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.), instances[iid].tint.w - v[vid].position.y};
+}
 vertex float4 stoneShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device SolidVertex* v [[buffer(0)]],
                           const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
                           constant uint& which [[buffer(4)]]) {

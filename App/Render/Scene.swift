@@ -29,10 +29,16 @@ struct Scene {
     var bones: [Bone] = []
     var people: [(isNear: Bool, data: PersonData)] = []
     var tools: [Crew.Tool: [InstanceData]] = [:]
+    /// The pyramid and its ramp, or one of the other wonders and its crane.
     var site = SiteScene()
+    var wonder: WonderScene?
+    /// The outermost points of the wonder, so that the shadows take in all of it.
+    var reach: [SIMD3<Float>] = []
     /// Bowls of fire: where they stand, how big they are, and how brightly each burns just now (0...1).
     var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] = []
-    /// One of them that lights the scene without being seen.
+    /// The four fires that light things around them: place and strength.
+    var lights: [SIMD4<Float>] = []
+    /// One bowl that lights the scene without being seen.
     var hiddenBowl: Int?
     var patience: Float = 1
     var alarm: Float = 0

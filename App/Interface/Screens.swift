@@ -127,7 +127,7 @@ extension Director {
             let c = game.corners(i)
             return (left: canvas.point(onScreen: s.camera.project(c.left)), right: canvas.point(onScreen: s.camera.project(c.right)), back: canvas.point(onScreen: s.camera.project(c.back)))
         }
-        if !isDone { outline(p, built: built) }
+        if !isDone, w == .giza { outline(p, built: built) }
 
         if canvas.round("back", .back, "Back to the journey map", left + 32, upper + 32, isCancel: true) { turn(dark: true) { self.showMap() } }
         canvas.text(w.name, left + 124, upper + 34, 900, size: 50, .cream, height: 1.15, cast: .soft(Ink(0x040A1E, 0.85)))

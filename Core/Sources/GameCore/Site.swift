@@ -30,6 +30,8 @@ public class Site {
     public var needsCapstone: Bool { false }
     /// Half its width, and how far it comes towards the board.
     public var extent: (half: Float, front: Float) { (4.68, 4.68) }
+    /// How high the wonder is once it is finished.
+    public var tall: Float { 7 }
 
     public func begin(layer: Int, loads: Int?) {}
     /// The whole wonder as it stands when everything is done.

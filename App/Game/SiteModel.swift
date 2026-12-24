@@ -3,6 +3,8 @@ import simd
 
 /// Turns the worksite into things to draw: every laid stone, the earth ramp, the capstone, the casing.
 struct SiteScene {
+    /// False while the crew builds something else.
+    var isThere = false
     var stones: [InstanceData] = []
     /// Place and normal of every corner of the ramp, three to a triangle.
     var ramp: [Float] = []
@@ -48,6 +50,7 @@ final class SiteModel {
     func update(_ site: Worksite) {
         let place = SIMD4(site.centre, site.turn), moved = place != shownPlace
         shownPlace = place
+        scene.isThere = true
         scene.base = .translation(site.centre) * .yawed(site.turn)
 
         let settling = site.plan.contains { site.slots[$0].isLaid && site.slots[$0].age < 0.4 }, standing = site.plan.lowerBound * 1000 + site.laid

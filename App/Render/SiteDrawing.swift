@@ -95,6 +95,10 @@ final class SiteDrawing {
             if !list.isEmpty { out.painted.append(Thing(mesh: mesh, memory: memory, offset: arena.push(list), count: list.count, isNear: near)) }
         }
 
+        paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
+        paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
+        guard s.isThere else { return out }
+
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
         if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
         run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)] + s.sand.map { InstanceData($0, vary: 0.61, tint: [0.62, 0.45, 0.28]) })
@@ -108,8 +112,6 @@ final class SiteDrawing {
         if s.showsCrane { paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))]) }
         if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
         paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
-        paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
-        paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
         if s.casing > 0 {
             var m = StoneMaterial.cut(scale: 1.2, bump: 0.13, dust: 0, rough: 0.62, tone: 0.16, pits: 0.30)
             m.cut = mix(Worksite.apex - 0.9, -0.01, s.casing)

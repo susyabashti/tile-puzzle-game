@@ -10,6 +10,7 @@ import Foundation
 ///   --layer 3           start with this part of the first wonder, 0 to 6
 ///   --level 12          start with this level, 1 to 49
 ///   --screen title      a screen to begin with, or to take pictures of; `all` takes one of each
+///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
 ///   --window            stay in a window instead of filling the screen
@@ -23,6 +24,7 @@ struct LaunchOptions {
     var plays = false
     var number: Int?
     var screen: String?
+    var wonder = 0
     var measure: Double?
     var bench = false
     var staysInWindow = false
@@ -42,6 +44,7 @@ struct LaunchOptions {
             case "--layer": number = min(max(rest.popFirst().flatMap { Int($0) } ?? 0, 0), 6)
             case "--level": number = min(max((rest.popFirst().flatMap { Int($0) } ?? 1) - 1, 0), 48)
             case "--screen": screen = rest.popFirst()
+            case "--wonder": wonder = min(max((rest.popFirst().flatMap { Int($0) } ?? 1) - 1, 0), 6)
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true

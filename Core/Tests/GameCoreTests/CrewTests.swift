@@ -45,7 +45,9 @@ import Testing
         while site.laid < made, clock < 240 {
             run(stones, crew, 5) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
             clock += 5
-            story += " \(Int(clock))s:\(site.laid)/\(crew.waiting)"
+            let doing = Dictionary(grouping: crew.workers.filter { $0.mason == nil }) { "\($0.task)" }.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
+            let still = stones.bodies.filter { !$0.isHeld && $0.role != .shard && $0.isAsleep }.count
+            story += "\ncrew: \(Int(clock)) s, laid \(site.laid), loose \(crew.waiting), asleep \(still): \(doing)"
         }
         print("crew: laid and still loose" + story)
         for b in stones.bodies where !b.isHeld && b.role != .shard { print("crew: left over \(b.role) at \(b.position) asleep \(b.isAsleep)") }

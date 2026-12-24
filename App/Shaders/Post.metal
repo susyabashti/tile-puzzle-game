@@ -6,13 +6,14 @@ struct ScreenOut {
     float4 position [[position]];
     float2 uv;
 };
-vertex ScreenOut screenVertex(uint vid [[vertex_id]]) {
+static ScreenOut coverScreen(uint vid) {
     float2 q = float2((vid << 1) & 2, vid & 2);
     ScreenOut o;
     o.position = float4(q * 2. - 1., 0., 1.);
     o.uv = float2(q.x, 1. - q.y);
     return o;
 }
+vertex ScreenOut screenVertex(uint vid [[vertex_id]]) { return coverScreen(vid); }
 
 fragment float4 blurFragment(ScreenOut in [[stage_in]], constant float2& d [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
     float3 c = float3(0.);
@@ -27,7 +28,7 @@ fragment float4 blurFragment(ScreenOut in [[stage_in]], constant float2& d [[buf
 
 // The sky behind everything, drawn after the solid things so that only what shows is paid for.
 vertex ScreenOut farVertex(uint vid [[vertex_id]]) {
-    ScreenOut o = screenVertex(vid);
+    ScreenOut o = coverScreen(vid);
     o.position.z = 1.;
     return o;
 }

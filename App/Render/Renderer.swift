@@ -56,6 +56,12 @@ final class Renderer {
 
     /// Set on measuring runs only.
     var clock: PassClock?
+    /// Left out on measuring runs, to find out what each part costs.
+    enum Part: String, CaseIterable {
+        case people, peopleShadows = "people's shadows", site, runes, temple, ground, small = "chips, sparks, contacts", fires = "firelight"
+        case nearShadows = "near shadows", farShadows = "far shadows", land, distance, lens
+    }
+    var leftOut: Set<Part> = []
 
     static let shadowSize = 4096
     private static let hdr = MTLPixelFormat.rgba16Float
@@ -342,6 +348,45 @@ final class Renderer {
         c.commit()
     }
 
+    /// Draws the same frame again and again as fast as the GPU can, and returns the seconds each one took.
+    func pace(_ scene: Scene, width: Int, height: Int, frames: Int) -> Double {
+        resize(width, height)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        d.usage = [.renderTarget]
+        d.storageMode = .private
+        let t = device.makeTexture(descriptor: d)!
+        var began = 0.0, last: MTLCommandBuffer?
+        for i in 0..<frames + 30 {  // the first ones get the GPU up to speed
+            ready.wait()
+            let c = queue.makeCommandBuffer()!
+            encode(scene, into: c, output: t, pipeline: grade, headroom: 2)
+            c.addCompletedHandler { [ready] _ in ready.signal() }
+            c.commit()
+            if i == 29 {
+                c.waitUntilCompleted()
+                began = CACurrentMediaTime()
+            }
+            last = c
+        }
+        last?.waitUntilCompleted()
+        return (CACurrentMediaTime() - began) / Double(frames)
+    }
+    /// Draws one frame after the other, each alone, so that the clock can tell the passes apart.
+    func timePasses(_ scene: Scene, width: Int, height: Int, frames: Int) {
+        resize(width, height)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        d.usage = [.renderTarget]
+        d.storageMode = .private
+        let t = device.makeTexture(descriptor: d)!
+        for _ in 0..<frames {
+            let c = queue.makeCommandBuffer()!
+            encode(scene, into: c, output: t, pipeline: grade, headroom: 2)
+            c.commit()
+            c.waitUntilCompleted()
+            clock?.collect(frameIndex)
+        }
+    }
+
     /// Draws one frame into memory, for pictures and tests.
     func picture(_ scene: Scene, width: Int, height: Int) -> CGImage {
         resize(width, height)
@@ -382,6 +427,8 @@ final class Renderer {
         arena.reset()
         clock?.begin(frameIndex)
 
+        var scene = scene
+        if !leftOut.isEmpty { strip(&scene) }
         let hour = Hour.at(scene.hour), h = hour.hour, places = heavens(scene.hour)
         let sun = scene.steadyCamera.ray(places.sun), moon = scene.steadyCamera.ray(places.moon)
         let frameUniforms = uniforms(scene, hour, sun: sun, moon: moon), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
@@ -392,7 +439,7 @@ final class Renderer {
         let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun)
         landscape.shadows(c, farUniforms, arena, depth: solid)
         let list = drawList(scene, h, arena)
-        for which in 0..<2 { shadows(c, list, memory, frameAt, which) }
+        for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) { shadows(c, list, memory, frameAt, which) }
 
         var g = GradeUniforms()
         let lamp = h.moon > 0.6 ? moon : sun, at = scene.camera.project(scene.camera.position + lamp * 330)
@@ -411,7 +458,7 @@ final class Renderer {
         g.time = scene.time
         g.fade = scene.fade
         g.headroom = headroom
-        background(c, skyLook, farUniforms, &g, arena, frameAt)
+        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt) }
 
         // ---- the main picture ----
         let pass = MTLRenderPassDescriptor()
@@ -437,7 +484,7 @@ final class Renderer {
         e.setFragmentTexture(shadowMap, index: 6)
         e.setDepthStencilState(solid)
         e.setRenderPipelineState(carvedPipeline)
-        for item in list.carved { draw(item, e, memory, shading: true) }
+        for item in list.carved where !(leftOut.contains(.temple) && item.mesh.vertices === templeMesh.vertices) { draw(item, e, memory, shading: true) }
         crowd.draw(list.crowd, e, memory)
 
         e.setRenderPipelineState(tubePipeline)
@@ -453,7 +500,7 @@ final class Renderer {
             setStone(e)
             e.draw(block, memory, at: list.blocks, count: list.blockCount)
         }
-        wonder.draw(list.wonder, e, memory, quarry: quarry)
+        if !leftOut.contains(.site) { wonder.draw(list.wonder, e, memory, quarry: quarry) }
         e.setRenderPipelineState(chipPipeline)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
 
@@ -467,7 +514,7 @@ final class Renderer {
         e.setDepthStencilState(solid)
         e.setRenderPipelineState(groundPipeline)
         e.setFragmentTexture(drifts, index: 7)
-        drawGround(e, memory, arena)
+        if !leftOut.contains(.ground) { drawGround(e, memory, arena) }
 
         e.setDepthStencilState(readOnly)
         if !scene.groundContacts.isEmpty {
@@ -487,7 +534,7 @@ final class Renderer {
         }
         e.endEncoding()
 
-        lens(c, g, memory, frameAt)
+        if !leftOut.contains(.lens) { lens(c, g, memory, frameAt) }
 
         let last = MTLRenderPassDescriptor()
         last.colorAttachments[0].texture = output
@@ -501,6 +548,18 @@ final class Renderer {
         for (i, t) in [colour, glow[0], shadeB, noInterface].enumerated() { f.setFragmentTexture(t, index: i) }
         f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         f.endEncoding()
+    }
+
+    private func strip(_ scene: inout Scene) {
+        if leftOut.contains(.people) { scene.people = [] }
+        if leftOut.contains(.runes) { scene.runes = scene.runes.map { _ in [] } }
+        if leftOut.contains(.fires) { for i in scene.bowls.indices { scene.bowls[i].burning = 0 } }
+        if leftOut.contains(.small) {
+            scene.chips = []
+            scene.particles = []
+            scene.contacts = []
+            scene.groundContacts = []
+        }
     }
 
     // MARK: What to draw
@@ -665,8 +724,8 @@ final class Renderer {
         e.draw(ball, memory, at: list.gems, count: 4)
         e.draw(block, memory, at: list.blocks, count: list.blockCount)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
-        crowd.draw(list.crowd, e, memory, shadow: true)
-        wonder.shadow(list.wonder, e, memory, nearOnly: which == 0)
+        if !leftOut.contains(.peopleShadows) { crowd.draw(list.crowd, e, memory, shadow: true) }
+        if !leftOut.contains(.site) { wonder.shadow(list.wonder, e, memory, nearOnly: which == 0) }
         e.endEncoding()
     }
 
@@ -690,7 +749,7 @@ final class Renderer {
         e.setFragmentTexture(reflectionsNow, index: 5)
         e.setDepthStencilState(solid)
         let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
-        landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena)
+        if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena) }
         e.setDepthStencilState(readOnly)
         e.setRenderPipelineState(domePipeline)
         e.setFragmentTexture(air, index: 0)

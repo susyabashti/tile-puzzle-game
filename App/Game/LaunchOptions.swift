@@ -9,6 +9,7 @@ import Foundation
 ///   --play              the game plays by itself
 ///   --layer 3           start with this part of the wonder, 0 to 6
 ///   --measure 20        play for this many seconds, print frame times and quit
+///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
 ///   --window            stay in a window instead of filling the screen
 struct LaunchOptions {
     var framesFolder: URL?
@@ -20,6 +21,7 @@ struct LaunchOptions {
     var plays = false
     var layer = 0
     var measure: Double?
+    var bench = false
     var staysInWindow = false
 
     init(_ arguments: [String]) {
@@ -38,6 +40,7 @@ struct LaunchOptions {
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true
+            case "--bench": bench = true
             case "--window": staysInWindow = true
             default: break
             }

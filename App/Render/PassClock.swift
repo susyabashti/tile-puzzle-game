@@ -3,10 +3,10 @@ import Metal
 
 /// Times every pass on the GPU, for measuring runs only.
 final class PassClock {
-    private static let room = 32
+    private static let room = 32, stamps = 4
     private let buffers: [MTLCounterSampleBuffer]
     private var names: [[String]]
-    private var totals: [String: (seconds: Double, count: Int)] = [:]
+    private var totals: [String: (shapes: Double, pixels: Double, count: Int)] = [:]
     private var order: [String] = []
     private var frame = 0
     private let lock = NSLock()
@@ -17,7 +17,7 @@ final class PassClock {
         let d = MTLCounterSampleBufferDescriptor()
         d.counterSet = set
         d.storageMode = .shared
-        d.sampleCount = Self.room * 2
+        d.sampleCount = Self.room * Self.stamps
         let made = (0..<frames).compactMap { _ in try? device.makeCounterSampleBuffer(descriptor: d) }
         guard made.count == frames else { return nil }
         buffers = made
@@ -31,41 +31,53 @@ final class PassClock {
     private func next(_ name: String) -> Int? {
         guard names[frame].count < Self.room else { return nil }
         names[frame].append(name)
-        return names[frame].count * 2 - 2
+        return (names[frame].count - 1) * Self.stamps
     }
     func time(_ d: MTLRenderPassDescriptor, _ name: String) {
         guard let i = next(name), let a = d.sampleBufferAttachments[0] else { return }
         a.sampleBuffer = buffers[frame]
         a.startOfVertexSampleIndex = i
-        a.endOfVertexSampleIndex = MTLCounterDontSample
-        a.startOfFragmentSampleIndex = MTLCounterDontSample
-        a.endOfFragmentSampleIndex = i + 1
+        a.endOfVertexSampleIndex = i + 1
+        a.startOfFragmentSampleIndex = i + 2
+        a.endOfFragmentSampleIndex = i + 3
     }
     func time(_ d: MTLComputePassDescriptor, _ name: String) {
         guard let i = next(name), let a = d.sampleBufferAttachments[0] else { return }
         a.sampleBuffer = buffers[frame]
-        a.startOfEncoderSampleIndex = i
-        a.endOfEncoderSampleIndex = i + 1
+        a.startOfEncoderSampleIndex = i + 2
+        a.endOfEncoderSampleIndex = i + 3
     }
 
     /// Call when the GPU is done with a frame.
     func collect(_ frame: Int) {
         let list = names[frame]
-        guard !list.isEmpty, let data = try? buffers[frame].resolveCounterRange(0..<list.count * 2) else { return }
-        let stamps = data.withUnsafeBytes { Array($0.bindMemory(to: MTLCounterResultTimestamp.self)) }
+        guard !list.isEmpty, let data = try? buffers[frame].resolveCounterRange(0..<list.count * Self.stamps) else { return }
+        let at = data.withUnsafeBytes { Array($0.bindMemory(to: MTLCounterResultTimestamp.self)) }.map { $0.timestamp }
+        func span(_ i: Int) -> Double {
+            let a = at[i], b = at[i + 1]
+            return a == MTLCounterErrorValue || b == MTLCounterErrorValue || b <= a ? 0 : Double(b - a) * 1e-9
+        }
         lock.lock()
         defer { lock.unlock() }
         for (i, name) in list.enumerated() {
-            let a = stamps[i * 2].timestamp, b = stamps[i * 2 + 1].timestamp
-            guard a != MTLCounterErrorValue, b != MTLCounterErrorValue, b > a else { continue }
             if totals[name] == nil { order.append(name) }
-            totals[name, default: (0, 0)].seconds += Double(b - a) * 1e-9
+            totals[name, default: (0, 0, 0)].shapes += span(i * Self.stamps)
+            totals[name]!.pixels += span(i * Self.stamps + 2)
             totals[name]!.count += 1
         }
     }
     func report() {
         lock.lock()
         defer { lock.unlock() }
-        for n in order { print(String(format: "  %@ %.2f ms", n.padding(toLength: 12, withPad: " ", startingAt: 0), totals[n]!.seconds / Double(totals[n]!.count) * 1000)) }
+        for n in order {
+            let t = totals[n]!, k = 1000 / Double(t.count)
+            print(String(format: "  %@ shapes %5.2f ms, pixels %5.2f ms", n.padding(toLength: 12, withPad: " ", startingAt: 0), t.shapes * k, t.pixels * k))
+        }
+    }
+    func reset() {
+        lock.lock()
+        defer { lock.unlock() }
+        totals = [:]
+        order = []
     }
 }

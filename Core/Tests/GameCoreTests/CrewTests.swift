@@ -43,6 +43,9 @@ import Testing
         made += 1
         run(stones, crew, 150) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
         print("crew: made \(made), laid \(site.laid), still loose \(crew.waiting)")
+        for w in crew.workers where w.load != nil {
+            print("crew: worker \(w.index) \(w.task) step \(w.step) of \(w.path.count) at \(w.at) going to \(w.path.last ?? .zero) slot \(w.slot ?? -1) clock \(w.clock) \(w.load!.role)")
+        }
         #expect(site.laid == made)
         #expect(handled == made)
         #expect(crew.waiting == 0)

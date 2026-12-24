@@ -332,8 +332,10 @@ public final class Crew {
         let limit = isLast ? min(top, max(0.7, (9 * l).squareRoot())) : top
         w.speed = w.speed < limit ? min(limit, w.speed + 6 * dt) : max(limit, w.speed - 9 * dt)
         let stride = w.speed * dt
-        if l <= stride || (!isLast && l < 0.22) {
-            if isLast { w.at = goal } else { w.at.y = goal.y }
+        // corners are cut, and coming back the last point is only a place to look round from: nobody queues for it
+        let near: Float = isLast ? (w.task == .back ? 0.9 : 0) : 0.32
+        if l <= max(stride, near) {
+            if isLast, near == 0 { w.at = goal } else { w.at.y = goal.y }
             w.step += 1
             return w.step >= w.path.count
         }

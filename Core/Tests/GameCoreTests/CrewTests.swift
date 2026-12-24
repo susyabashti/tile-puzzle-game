@@ -42,12 +42,10 @@ import Testing
         stones.add(.keystone, at: Vec3(-1, 0, 1.1), half: Vec3(0.29, 0.29, 0.11), velocity: Vec3(0, 0, 0.5)).tag = 4
         made += 1
         var clock: Float = 0, story = ""
-        while site.laid < made, clock < 240 {
+        while site.laid < made, clock < 120 {
             run(stones, crew, 5) { handled += crew.takeEvents().filter { if case .laid = $0 { return true } else { return false } }.count }
             clock += 5
-            let doing = Dictionary(grouping: crew.workers.filter { $0.mason == nil }) { "\($0.task)" }.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
-            let still = stones.bodies.filter { !$0.isHeld && $0.role != .shard && $0.isAsleep }.count
-            story += "\ncrew: \(Int(clock)) s, laid \(site.laid), loose \(crew.waiting), asleep \(still): \(doing)"
+            story += " \(Int(clock))s:\(site.laid)/\(crew.waiting)"
         }
         print("crew: laid and still loose" + story)
         for b in stones.bodies where !b.isHeld && b.role != .shard { print("crew: left over \(b.role) at \(b.position) asleep \(b.isAsleep)") }

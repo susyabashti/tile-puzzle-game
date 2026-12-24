@@ -1,13 +1,13 @@
 // Models every shape and every plan and writes them into one file for the game. Run: node pack.mjs [out file] [only these wonders...]
 import { spawn } from 'child_process'; import crypto from 'crypto'; import fs from 'fs'; import os from 'os'; import path from 'path'; import { fileURLToPath } from 'url';
-import { Shape } from './mesh.mjs'; import { SHAPES } from './shapes.mjs'; import { STUFF, STUFFS } from './plan.mjs'; import { PLANS } from './plans.mjs';
+import { Shape } from './mesh.mjs'; import { SHAPES, YARD } from './shapes.mjs'; import { STUFF, STUFFS } from './plan.mjs'; import { PLANS } from './plans.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), target = process.argv[2] || path.join(here, '../../App/Resources/Wonders.pack'), only = process.argv.slice(3);
 const cache = path.join(here, '.cache'); fs.mkdirSync(cache, { recursive: true });
 const clampTo = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const plans = Object.entries(PLANS).filter(([n]) => !only.length || only.includes(n)).map(([n, f]) => { const p = f(); p.name = n; return p; });
-const names = [...new Set(plans.flatMap(p => p.pieces.map(q => q.shape)))], shapes = [];
+const names = [...new Set([...plans.flatMap(p => p.pieces.map(q => q.shape)), ...YARD])], shapes = [];
 const base = ['math.mjs', 'mesh.mjs', 'body.mjs'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('');
 const kept = n => { const s = SHAPES[n]; if (!s) throw new Error('no shape called ' + n); return path.join(cache, `${n}-${crypto.createHash('sha1').update(base + (s.source || '') + s.make.toString() + n).digest('hex').slice(0, 16)}.json`); };
 const made = n => { const g = SHAPES[n].make(); return { p: g.p, n: g.n, c: g.c, f: g.f, i: g.i }; };

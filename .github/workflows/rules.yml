@@ -20,4 +20,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - run: swift test --package-path Core 2>&1
+      - run: swift test -c release -Xswiftc -enable-testing --package-path Core 2>&1  # days of building go by in these: unoptimised they take a quarter of an hour

@@ -18,6 +18,8 @@ export function brick(w, h, d, r = .012, at = [0, 0, 0]) {
   return g;
 }
 
+const round4 = v => Math.round(v);
+
 // ---------- leaves ----------
 const GREEN = [[.10, .22, .045], [.16, .30, .06], [.24, .36, .09], [.07, .17, .05]];
 /// One pointed leaf folded along its middle, laid out from `at` along `d`, its face towards `n`.
@@ -149,5 +151,32 @@ export const SHAPES = {
   dome: painted(s => { s.add(lathe(crisp([[0, 0, 0], [1.10, 0], [1.10, .10], [1.0, .12], [1.0, .20], [.97, .36], [.88, .55], [.72, .72], [.50, .85], [.25, .92], [.16, .93], [.16, 1.02], [.10, 1.06], [0, 1.06, 0]]), 48, (a, y) => y > .2 && y < .9 ? 1 - .018 * abs(sin(a * 8)) : 1), {}, q => q[1] < .20 ? [...LAPIS, .3, .2] : [...GOLD, .22, 1]); return s; }),
   hearth: painted(s => { s.add(lathe(crisp([[0, 0, 0], [.34, 0], [.34, .08], [.20, .14], [.16, .30], [.30, .42], [.46, .50], [.50, .58], [.46, .60], [.40, .54], [0, .46]]), 36), {}, BRONZE, .28, 1); return s; }),
   sea: painted(s => { const g = STATUES.hero.make(); s.add({ p: g.p, n: g.n, i: g.i, c: g.c, f: g.f }, {}, GOLD, .24, 1); for (const x of [-1, 0, 1]) s.add(bar([HERO_X + x * .035, 1.10, HERO_Z], [HERO_X + x * .038, 1.22, HERO_Z], .008, .002, 6), {}, GOLD, .2, 1); s.add(bar([HERO_X - .038, 1.10, HERO_Z], [HERO_X + .038, 1.10, HERO_Z], .008), {}, GOLD, .2, 1); return s; }, true),
+
+  // The crane that lifts the blocks. Its mast stands on the ground, its beam turns on top of the mast.
+  craneMast: painted(s => {
+    const top = 3.1, foot = .86, w = WOOD, dark = [.17, .095, .05], at = (x, z, y) => { const k = mix(foot, .27, y / top); return [x * k, y, z * k]; };
+    for (const x of [-1, 1]) for (const z of [-1, 1]) { s.add(bar(at(x, z, 0), at(x, z, top), .085, .070, 12), {}, w, .7); s.add(box(.34, .10, .34, .02, true), { at: [x * foot, 0, z * foot] }, dark, .8); for (const y of [.55, 1.55, 2.55]) for (let i = 0; i < 3; i++) s.add(ring(.088, .013, 14, 5), { at: add(at(x, z, y), [0, i * .026, 0]), turn: [PI / 2, 0, 0] }, ROPE, .95); }
+    for (const [y0, y1] of [[.55, 1.55], [1.55, 2.55]]) for (const [a, b] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) { s.add(bar(at(...a, y0), at(...b, y0), .045, .045, 9), {}, w, .7); s.add(bar(at(...a, y0), at(...b, y1), .036, .036, 8), {}, scale(w, 1.15), .7); }
+    for (const [a, b] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) s.add(bar(at(...a, 2.55), at(...b, 2.55), .045, .045, 9), {}, w, .7);
+    s.add(box(.86, .12, .86, .03), { at: [0, top, 0] }, dark, .7); s.add(lathe(crisp([[0, 0, 0], [.34, 0], [.34, .07], [.12, .08], [.12, .16], [0, .16, 0]]), 26), { at: [0, top + .05, 0] }, BRONZE, .35, 1); return s; }),
+  // Its beam: it lies along y from the pivot at 0 to the pulley at 12, with a load of stone at the short end.
+  craneBeam: painted(s => {
+    const n = 17, side = y => mix(.27, .085, clamp(y / 12)), w = [.36, .20, .10]; for (const x of [-1, 1]) { s.add(bar([x * .30, -2.7, 0], [x * .27, 0, 0], .085, .10, 12), {}, w, .7); s.add(bar([x * .27, 0, 0], [x * .085, 12, 0], .10, .058, 12), {}, w, .7); }
+    for (let i = 0; i < n; i++) { const y = .45 + i * 11 / n, a = side(y) + .07; s.add(bar([-a, y, 0], [a, y, 0], .032, .032, 8), {}, scale(w, 1.2), .7); for (const x of [-1, 1]) for (let k = 0; k < 2; k++) s.add(ring(mix(.105, .063, y / 12), .012, 12, 5), { at: [x * side(y), y + (k - .5) * .045, 0], turn: [PI / 2, 0, 0] }, ROPE, .95); }
+    s.add(rod(.055, .055, .86, 14), { at: [-.43, 0, 0], turn: [0, 0, -PI / 2] }, BRONZE, .35, 1); s.add(box(.72, .62, .56, .05), { at: [0, -2.45, 0] }, [.62, .50, .36], .95); for (const y of [-2.62, -2.30]) for (let k = 0; k < 3; k++) s.add(box(.76, .022, .60, .008), { at: [0, y + k * .03, 0] }, ROPE, .95);
+    s.add(lathe(crisp([[0, -.05, 0], [.20, -.05], [.20, -.035], [.15, -.02], [.15, .02], [.20, .035], [.20, .05], [0, .05, 0]]), 26), { at: [0, 12, .0], turn: [0, 0, PI / 2] }, [.24, .13, .065], .6); s.add(rod(.03, .03, .34, 10), { at: [-.17, 12, 0], turn: [0, 0, -PI / 2] }, BRONZE, .35, 1); return s; }),
+  // The wheel turns about z, its middle at 0; a man walks inside it.
+  craneWheel: painted(s => {
+    const w = [.40, .23, .12]; for (const z of [-.36, .36]) { s.add(sheet(56, 4, (u, v) => { const a = u * TAU, q = [[.93, -.035], [1.05, -.035], [1.05, .035], [.93, .035], [.93, -.035]][round4(v * 4)]; return [cos(a) * q[0], sin(a) * q[0], z + q[1]]; }), {}, w, .7); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .2; s.add(bar([cos(a) * .10, sin(a) * .10, z], [cos(a) * .95, sin(a) * .95, z], .038, .034, 8), {}, scale(w, .85), .7); } s.add(lathe(crisp([[0, -.05, 0], [.17, -.05], [.17, .05], [0, .05, 0]]), 20), { at: [0, 0, z], turn: [PI / 2, 0, 0] }, BRONZE, .35, 1); }
+    for (let i = 0; i < 36; i++) { const a = i / 36 * TAU; s.add(brick(.030, .125, .70, .006), { at: [cos(a) * .955, sin(a) * .955, 0], turn: [0, 0, a] }, i % 3 ? scale(w, 1.15) : scale(w, .9), .75); } return s; }),
+  // What the wheel hangs in, and the drum that the rope runs onto: the axle is at 1.06, along z.
+  craneAxle: painted(s => { for (const z of [-.62, .62]) { for (const x of [-1, 1]) s.add(bar([x * .52, 0, z], [x * .05, 1.16, z], .060, .052, 10), {}, WOOD, .7); s.add(bar([-.40, .28, z], [.40, .28, z], .04, .04, 8), {}, WOOD, .7); s.add(box(.24, .14, .16, .02), { at: [0, 1.06, z] }, [.17, .095, .05], .7); } for (const z of [-.96, .32]) s.add(rod(.05, .05, z < 0 ? .64 : .38, 14), { at: [0, 1.06, z], turn: [PI / 2, 0, 0] }, BRONZE, .35, 1); s.add(rod(.12, .12, .26, 18), { at: [0, 1.06, -.96], turn: [PI / 2, 0, 0] }, WOOD, .7); for (let i = 0; i < 7; i++) s.add(ring(.125, .018, 20, 6), { at: [0, 1.06, -.93 + i * .033] }, ROPE, .95); return s; }),
+  // The tray for the blocks: its floor is at .10.
+  craneTray: painted(s => { const w = [.44, .27, .14]; for (let i = 0; i < 6; i++) s.add(brick(.205, .045, 1.10, .008), { at: [(i - 2.5) * .213, .0775, 0] }, scale(w, i % 2 ? 1 : 1.18), .8); for (const z of [-.40, 0, .40]) s.add(box(1.36, .055, .09, .012, true), { at: [0, 0, z] }, scale(w, .8), .8); for (const x of [-1, 1]) for (const z of [-1, 1]) { s.add(ring(.040, .012, 14, 6), { at: [x * .60, .14, z * .48], turn: [0, PI / 4, 0] }, BRONZE, .35, 1); } for (const z of [-.545, .545]) s.add(box(1.30, .05, .05, .01, true), { at: [0, .10, z] }, w, .8); return s; }),
+  craneHook: painted(s => { const iron = [.16, .15, .15]; s.add(box(.15, .24, .10, .02, true), { at: [0, .10, 0] }, [.24, .13, .065], .6); s.add(ring(.07, .020, 18, 7), { at: [0, .36, 0] }, iron, .4, 1); s.add(ring(.075, .022, 20, 8, TAU * .78), { at: [0, .03, 0], turn: [0, 0, -PI * .95] }, iron, .4, 1); return s; }),
+  // A piece of rope one unit long and one thick, along y.
+  rope: painted(s => { s.add(rod(.5, .5, 1, 8), {}, ROPE, .95); return s; }),
 };
+/// What the yard needs besides the wonder itself.
+export const YARD = ['craneMast', 'craneBeam', 'craneWheel', 'craneAxle', 'craneTray', 'craneHook', 'rope', 'block', 'slab'];
 void atan2; void clamp; void floor; void hypot; void sign; void ss; void RED; void ROPE; void IVORY;

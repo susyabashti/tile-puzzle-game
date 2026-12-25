@@ -318,7 +318,7 @@ import Testing
                 clock += 1
                 for e in crew.takeEvents() { if case .fainted = e { has = true } }
                 guard clock > 20 else { return }
-                if let l = crew.lying, clock > 25 {
+                if let l = crew.lying, clock > 14 {
                     for b in stones.bodies where b.role != .shard && b.position.y < -5.0 && abs(b.position.z - l.feet.z) < 0.25
                         && b.position.x > min(l.feet.x, l.head.x) && b.position.x < max(l.feet.x, l.head.x) {
                         inside += 1

@@ -143,6 +143,32 @@ extension Crew {
         return Vec3(p.x, ground, p.z)
     }
 
+    /// Whoever rests with a stone at their feet steps out of its way, and goes back once it is gone. Returns whether they do.
+    func makeWay(_ w: Worker) -> Bool {
+        guard !isGathered, w.at.y < ground + 0.02 else { return false }
+        let loose = stones.bodies.filter { $0.role != .shard && !$0.isHeld && $0.position.y - ground < 0.9 }
+        func gap(_ p: Vec3) -> Float { loose.map { length(flat($0.position - p)) }.min() ?? .infinity }
+        func isFree(_ p: Vec3) -> Bool {
+            let isOutside = p.z < 0.95 && abs(p.x) < 5.6 || p.z < 0.6 || p.z > 5.1 || abs(p.x) > edge - 0.4
+            return !isOutside && gap(p) > 0.66 && !workers.contains { $0 !== w && !isUnderWay($0) && length(flat($0.at - p)) < 0.62 }
+        }
+        if gap(w.at) > 0.56 {
+            guard length(flat(w.home - w.at)) > 0.3, isFree(w.home) else { return false }
+            go(w, .home, [w.home])
+            return true
+        }
+        for far in [Float(0.4), 0.7, 1.1] {
+            // to the front rather than to the back
+            for a in [Float(0), 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, .pi] {
+                let p = w.at + turned(Vec3(0, 0, 1), a) * far
+                guard isFree(p) else { continue }
+                go(w, .home, [p])
+                return true
+            }
+        }
+        return false
+    }
+
     // MARK: The others
 
     /// How wide a berth somebody still gives to others: less and less after a while without getting any closer, and in the end none.
@@ -170,7 +196,8 @@ extension Crew {
             r = min(r, max(0.30 * berth, length(d) - 0.02))
             if r > 0.05 { things.append(Obstacle(at: d, velocity: velocity, radius: r)) }
         }
-        for o in near { see(o.at, o.velocity, isUnderWay(o) && length(o.velocity) > 0.1 ? 0.50 : Self.elbows) }
+        // whoever carries a block goes round the pharaoh, block and all
+        for o in near { see(o.at, o.velocity, isUnderWay(o) && length(o.velocity) > 0.1 ? 0.50 : o.isForeman && w.task == .haul ? 0.80 : Self.elbows) }
         let isUp = w.at.y > ground + 0.1, isInFront = !isUp && w.at.z > 0
         if !isUp, w.at.z > -1 {
             for b in stones.bodies where b.role != .shard && !b.isHeld && b !== w.load && b.position.y - ground < 0.9 && length(flat(b.position - w.at)) < 3 {

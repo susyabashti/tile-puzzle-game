@@ -31,6 +31,8 @@ final class Rescue {
     }
 
     private static let arm: Float = 1.15, tall: Float = 1.42
+    /// From the middle of whoever lies there to the middle of the stretcher beside them: nobody steps on anybody.
+    private static let beside: Float = 0.62
     private static let high: Float = 0.64, low: Float = 0.17
     private static let faintsAt: Float = 0.7, falls: Float = 0.55, comeAt: Float = 0.85
     private static let gripAt: Float = 0.10
@@ -40,9 +42,9 @@ final class Rescue {
         var best: (cost: Float, who: Crew.Worker, head: Float)?
         for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.z > 2.2 && w.at.x > -2 {
             for s in [Float(1), -1] {
-                let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + 0.42
-                // the further to the left, the longer the way for everybody
-                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5)
+                let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + Self.beside
+                // the further to the left, the longer the way for everybody; and the stretcher has to be seen in front of them
+                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5) + max(0, lane - 5) * 4
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
@@ -57,7 +59,7 @@ final class Rescue {
         self.ground = ground
         self.edge = max(edge, best.who.at.x + 3) + 2
         feet = Vec3(patient.at.x, ground, patient.at.z)
-        spot = Vec3(feet.x + head * Self.tall / 2, ground, feet.z + 0.42)
+        spot = Vec3(feet.x + head * Self.tall / 2, ground, feet.z + Self.beside)
         stretcher = Vec3(self.edge + Self.arm, ground + Self.high, spot.z)
         let start = self.edge, lane = spot.z
         bearers = (0..<2).map { i in
@@ -89,16 +91,16 @@ final class Rescue {
             stretcher.y = ground + mix(Self.high, Self.low, u < 0.5 ? bend : 1)
             if u >= 1 { next() }
         case .walkingRound:
-            let there = bearers.indices.map { walk(bearers[$0], to: [outside($0), beside($0)], dt) }
+            let there = bearers.indices.map { walk(bearers[$0], to: [outside($0), behind($0)], dt) }
             if there.allSatisfy({ $0 }) {
                 for w in bearers { w.facing = 0 }
                 next()
             }
         case .moving:
-            u = min(1, u + dt / 2.2)
+            u = min(1, u + dt / 2.5)
             let k = shift
-            for (i, w) in bearers.enumerated() { w.at.z = beside(i).z + k * 0.36 }
-            patient.at.z = feet.z + k * 0.42
+            for (i, w) in bearers.enumerated() { w.at.z = behind(i).z + k * Self.across }
+            patient.at.z = feet.z + k * Self.beside
             patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * (Self.low - 0.03))
             if u >= 1 { next() }
         case .walkingBack:
@@ -129,7 +131,9 @@ final class Rescue {
     /// Down to the ground and up again.
     private var bend: Float { smooth(0, 0.5, u) * smooth(1, 0.55, u) }
     /// How far the patient has been moved over to the stretcher.
-    private var shift: Float { smooth(0.40, 0.68, u) }
+    private var shift: Float { smooth(0.38, 0.70, u) }
+    /// How far the bearers go with them, one step with each foot.
+    private static let across: Float = beside - 0.06
     private var grip: Float { u > 0.25 && u < 0.86 ? 1 : 0 }
     private var liftAt: Float {
         if u < 0.25 { return u / 0.25 * 0.5 }
@@ -176,7 +180,7 @@ final class Rescue {
     private func atPoles(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -Self.arm : Self.arm), ground, spot.z) }
     private func outside(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -Self.arm : Self.arm), ground, feet.z - 0.25) }
     /// Behind the patient, at the shoulders and at the knees.
-    private func beside(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -0.36 : 0.36), ground, feet.z - 0.40) }
+    private func behind(_ i: Int) -> Vec3 { Vec3(spot.x + (i == 0 ? -0.36 : 0.36), ground, feet.z - 0.40) }
 
     // MARK: Room
 
@@ -249,7 +253,16 @@ final class Rescue {
             var p = Acting.stoop(bend)
             Acting.bear(&p, height: (stretcher.y - ground) / w.scale, isAhead: isAhead)
             return (p, "raise", 0.3)
-        case .moving: return (lifted.pose, "lift", 0.2)
+        case .moving:
+            var p = lifted.pose
+            func step(_ foot: inout Pose.Foot, from: Float) {
+                let t = clamp((u - from) / 0.18)
+                foot.at.z += (smooth(t) - shift) * Self.across / w.scale
+                foot.at.y += 0.07 * sin(.pi * t)
+            }
+            step(&p.leftFoot, from: 0.36)
+            step(&p.rightFoot, from: 0.54)
+            return (p, "lift", 0.2)
         case .walkingRound, .walkingBack:
             guard w.isMoving else { return (Pose(), "stand", 0.2) }
             let v = w.speed / w.scale

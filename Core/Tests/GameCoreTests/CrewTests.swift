@@ -191,6 +191,29 @@ import Testing
         }
     }
 
+    /// A stone that comes to lie at the pharaoh's feet: he steps out of its way, nobody pushes it into him, and he goes back.
+    @Test func thePharaohKeepsClearOfTheStones() {
+        let (stones, site, crew) = makeSite()
+        crew.fit(halfWidth: 10)
+        let king = crew.workers[0], home = king.home
+        #expect(king.isForeman)
+        for (x, z) in [(Float(0.25), Float(0.1)), (-0.5, 0.3), (0.7, -0.5)] {
+            stones.add(.block, at: home + Vec3(x, 0.4, z), half: Vec3(0.21, 0.174, 0.19), velocity: .zero)
+        }
+        var closest: Float = .infinity, held: Float = .infinity, clock: Float = 0
+        run(stones, crew, 60) {
+            clock += 0.1
+            for b in stones.bodies where b.role != .shard && b.position.y < king.at.y + 1.6 {
+                let l = length(Vec3(b.position.x - king.at.x, 0, b.position.z - king.at.z))
+                if b.isHeld { held = min(held, l) } else if clock > 4 { closest = min(closest, l) }
+            }
+        }
+        print("crew: the pharaoh, no stone on the ground closer than \(closest) after four seconds, none in anybody's hands closer than \(held), \(length(king.at - home)) from his place, \(site.laid) laid")
+        #expect(closest > 0.5 && held > 0.38)
+        #expect(length(king.at - home) < 0.3)
+        #expect(site.laid == 3)
+    }
+
     @Test func aStrikePutsTheBlocksDownAndWorkGoesOnAfter() {
         let (stones, site, crew) = makeSite()
         for i in 0..<10 { stones.add(.block, at: Vec3(Float(i) * 0.7 - 3, -2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }
@@ -235,7 +258,7 @@ import Testing
         crew.fit(halfWidth: 10)
         for i in 0..<14 { stones.add(.block, at: Vec3(Float(i % 7) - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
         run(stones, crew, 7)
-        var fell = 0, met = 0, inTheWay = 0, story = "", seconds = 0
+        var fell = 0, met = 0, inTheWay = 0, story = "", seconds = 0, nearest: Float = .infinity
         for _ in 0..<16 {
             run(stones, crew, 1, .strike) {
                 for e in crew.takeEvents() { if case .fainted = e { fell += 1 } }
@@ -244,13 +267,18 @@ import Testing
                     inTheWay += stones.bodies.filter { $0.role != .shard && abs($0.position.x - s.x) < 1.55 && abs($0.position.z - s.z) < 0.40 && $0.position.y < -5.0 }.count
                 }
                 for i in crew.workers.count..<crew.count {
+                    if let lies = crew.lying {
+                        let p = crew.place(i), x = min(max(p.x, min(lies.feet.x, lies.head.x)), max(lies.feet.x, lies.head.x))
+                        nearest = min(nearest, length(Vec3(p.x - x, 0, p.z - lies.feet.z)))
+                    }
                     for w in crew.workers where w.mason == nil && w.at.y < -5.5 && length(w.at - crew.place(i)) < 0.30 { met += 1; story += " \(w.index)" }
                 }
             }
             seconds += 1
             if let p = crew.props.first(where: { $0.tool == .stretcher }) { story += " \(seconds)s:\(p.at.x)" }
         }
-        print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay)")
+        print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay), no closer than \(nearest) to whoever lies there")
+        #expect(nearest > 0.38)
         #expect(fell == 1)
         #expect(!crew.props.contains { $0.tool == .stretcher })
         #expect(met < 12)

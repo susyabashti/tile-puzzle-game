@@ -125,11 +125,12 @@ final class Renderer {
         readOnly = state(.lessEqual, write: false)
 
         // ---- shapes ----
-        func plateMesh(_ h: Float, _ r: Float, _ n: Int) -> Mesh {
-            Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: n, n) { roundedBox($0, $1, h, h, r) }.mesh(device)
+        func plateMesh(_ h: Float, _ r: Float, _ n: Int, isBacked: Bool = false) -> Mesh {
+            let o = Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: n, n) { roundedBox($0, $1, h, h, r) }
+            return (isBacked ? o.backed() : o).mesh(device)
         }
         plate = plateMesh(0.434, 0.085, 40)
-        keystonePlate = plateMesh(0.455, 0.05, 40)
+        keystonePlate = plateMesh(0.455, 0.05, 40, isBacked: true)
         plateShadow = plateMesh(0.434, 0.085, 20)
         keystoneShadow = plateMesh(0.455, 0.05, 20)
         slabPlate = plateMesh(0.492, 0.03, 20)

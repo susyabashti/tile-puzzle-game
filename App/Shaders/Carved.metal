@@ -92,7 +92,8 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
 
     if (m.fineFrequency > 0.) {  // grain you only see up close
         float vary = in.effect.z;
-        float2 dq = ((onWall ? float2(in.local.x + in.local.y, in.height * 1.3) : in.local) +
+        bool onSide = onWall && dot(in.wallNormal, in.axisZ) > -.5;  // and not on the back
+        float2 dq = ((onSide ? float2(in.local.x + in.local.y, in.height * 1.3) : in.local) +
                      (vary > 0. ? .5 + fract(float2(vary * .713, vary * .371)) : float2(0.))) * .5 * m.fineFrequency;
         float4 ds = stoneGrain.sample(kMirror, dq), dm = metalGrain.sample(kMirror, dq);
         float gem = (1. - finish.y) * sstep(.1, .5, finish.z), stone = (1. - finish.y) * (1. - sstep(.0, .3, finish.z));

@@ -343,8 +343,8 @@ static Region region(float3 p) {
 /// shine when the net is long too small to see. Adds what it cannot show to `lost`, as the spread of the slopes.
 static void structure(PersonOut in, float much, float pixel, Grain uneven, float seen, thread Matter& m, thread float& lost) {
     float net = sstep(.0014, .0006, pixel);
-    float3 slope = (uneven.rise * .075 + uneven.riseToo * .045) * seen;
-    lost += .002 * much * (1. - seen) + .008 * much * much * (1. - net);
+    float3 slope = (uneven.rise * .026 + uneven.riseToo * .016) * seen;
+    lost += .0004 * much * (1. - seen) + .0016 * much * much * (1. - net);
     if (net > 0.) {
         float3 p = in.rest;
         // the lines run in two slanting families, each a noise drawn out along itself
@@ -353,17 +353,17 @@ static void structure(PersonOut in, float much, float pixel, Grain uneven, float
         float2 e = float2(a.value.x, b.value.x) - .5, w = saturate(1. - abs(e) * 5.) * saturate(1.7 * float2(a.value.y, b.value.y));  // no line goes on for ever
         float3 da = float3(a.rise.x - .29 * a.rise.y - .21 * a.rise.z, .8 * a.rise.x + .36 * a.rise.y, .3 * a.rise.x + .7 * a.rise.z);
         float3 db = float3(b.rise.x + .29 * b.rise.y + .21 * b.rise.z, -.8 * b.rise.x + .36 * b.rise.y, -.3 * b.rise.x + .7 * b.rise.z);
-        slope += (da * (sign(e.x) * w.x) + db * (sign(e.y) * w.y) + a.riseToo * .12) * (.46 * net);
+        slope += (da * (sign(e.x) * w.x) + db * (sign(e.y) * w.y) + a.riseToo * .12) * (.15 * net);
         float deep = max(w.x, w.y) * .5 + w.x * w.y * .9;
-        m.colour *= 1. - float3(.07, .11, .12) * (deep * net * min(much, 1.5));
-        m.gleam *= 1. - .55 * saturate(deep) * net * min(much, 1.);
+        m.colour *= 1. - float3(.03, .05, .055) * (deep * net * min(much, 1.5));
+        m.gleam *= 1. - .18 * saturate(deep) * net * min(much, 1.);
     }
     m.n = leanInto(in, m.n, slope * much);
 }
 
 /// Sweat: a thin film where a man sweats most, never even; from close by also beads, and runs that find their way down.
 static float sweat(PersonOut in, float wet, float time, float zone, float patch_, float pixel, thread Matter& m) {
-    float film = sstep(.05, .85, wet * (.40 + .75 * zone) + (patch_ - .5) * .55) * sstep(0., .12, wet) * mix(.35, 1., zone);
+    float film = sstep(.05, .85, wet * (.40 + .75 * zone) + (patch_ - .5) * .30) * sstep(0., .12, wet) * mix(.35, 1., zone);
     m.colour *= 1. - .20 * film;
     m.film = mix(m.film, max(m.film, .85), film);
     m.filmRough = mix(m.filmRough, .27, film);
@@ -372,7 +372,7 @@ static float sweat(PersonOut in, float wet, float time, float zone, float patch_
     float3 p = in.rest;
     Grain way = grain(float3(p.x * 74., p.y * 8. + time * .25, p.z * 74.));
     float run = sstep(.70, .80, way.value.x) * seen;
-    m.n = leanInto(in, m.n, way.rise * (-.35 * run));
+    m.n = leanInto(in, m.n, way.rise * (-.20 * run));
     m.film = max(m.film, .95 * run);
     m.filmRough = mix(m.filmRough, .15, run);
     float close = sstep(.0030, .0012, pixel) * seen;
@@ -411,14 +411,14 @@ static void paintSkin(PersonOut in, const device PersonData& who, const device B
     // blood, sun and age lie under the skin in patches
     m.colour = calm(c, 1. - .15 * skin);
     m.colour = mix(m.colour, m.colour * float3(1.22, .74, .70), blood * .42) * (1. - crease * float3(.34, .46, .50));
-    float under = m.depth * (1. - .65 * face), tone = place.tanned - .15 + (slow.value.y - .5) * .42;
+    float under = m.depth * (1. - .65 * face), tone = place.tanned - .15 + (slow.value.y - .5) * .18;
     m.colour *= 1. - under * tone * float3(.15, .205, .235);
-    m.colour *= 1. + under * (slow.value.x - .5 + (uneven.value.y - .5) * .3) * float3(.06, -.07, -.09);
+    m.colour *= 1. + under * (slow.value.x - .5 + (uneven.value.y - .5) * .3) * float3(.04, -.04, -.05);
     m.colour *= 1. - m.depth * (place.worn * float3(.07, .15, .16) + strain * (1. - face) * float3(-.02, .045, .05));
 
     // the pictures know muscles, veins and sinews: they stand out as he strains. However deep they are, no slope gets steeper than a man is
     float3 n = turned(in, detail.xyz * 2. - 1.);
-    float up = max(dot(n, m.round_), .2), k = 1. + .45 * strain * (1. - .7 * face) * m.depth;
+    float up = max(dot(n, m.round_), .2), k = 1. + .20 * strain * (1. - .7 * face) * m.depth;
     float3 slope = n / up - m.round_;
     slope *= k / sqrt(1. + .16 * k * k * dot(slope, slope));
     m.n = normalize(m.round_ + slope);
@@ -427,11 +427,11 @@ static void paintSkin(PersonOut in, const device PersonData& who, const device B
     // light that has wandered through the flesh around a hollow comes out dark and red, on a ridge it is pale
     float open = min(in.occlusion, detail.a), hollow = sstep(.97, .50, open) * m.depth;
     m.occlusion = open * (1. - .22 * strain * hollow);
-    m.colour *= (1. - hollow * float3(.22, .30, .34)) * (1. + .05 * m.depth * sstep(.95, 1., open));
+    m.colour *= (1. - hollow * float3(.12, .18, .21)) * (1. + .05 * m.depth * sstep(.95, 1., open));
     m.gleam = mix(1., sq(open) * (1. - .55 * hollow) * (1. - .7 * crease), m.depth);
 
     // it shines twice: dully from the skin itself, and sharper from the oil on it, which is nowhere spread evenly
-    float oil = saturate(.42 + 1.0 * (slow.value.x - .5) + .8 * (uneven.value.x - .5) + .35 * finish.g + .40 * place.oily + face * (.16 * fold.r + .20 * fold.a) - .3 * place.worn);
+    float oil = saturate(.44 + .5 * (slow.value.x - .5) + .25 * (uneven.value.x - .5) + .35 * finish.g + .40 * place.oily + face * (.16 * fold.r + .20 * fold.a) - .3 * place.worn);
     m.rough = clamp(finish.r * (1. + m.depth * (.22 - .20 * oil + .12 * place.worn)), .18, .9);
     m.film = .78 * oil * m.depth;
     m.filmRough = clamp(finish.r * .66, .2, .6);
@@ -449,7 +449,7 @@ static void paintSkin(PersonOut in, const device PersonData& who, const device B
     // dust settles on what faces up and climbs from the ground; sweat washes paths through it
     float lies = (.16 * sq(saturate(m.round_.y)) + .27 * sstep(.50, .05, in.rest.y)) * mix(.55, 1., sstep(.30, .70, slow.value.y)) * mix(.5, 1., sstep(.05, .16, in.rest.y)) * who.sweat.w * m.depth * (1. - .8 * face);  // the pictures have dusty feet already
     lies *= saturate(1. - 1.3 * wash);
-    m.colour = mix(m.colour, dust, lies * .45);
+    m.colour = mix(m.colour, dust, lies * .28);
     m.film *= 1. - .8 * lies;
     m.rough = mix(m.rough, .9, lies * .6);
 

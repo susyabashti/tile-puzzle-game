@@ -506,7 +506,7 @@ public final class Crew {
             if w.isTreading { (w.speed, w.isMoving) = (0, false) }
             let isFree = w !== rescue?.patient && w.mason == nil && w.at.y < ground + 0.02
             // a block is not put down where the stretcher has to go
-            let first = isFree && w.task == .haul && w.setDown == 0 ? rescue?.keepsFree(w.at) : nil
+            let first = isFree && w.task == .haul && w.setDown == 0 ? rescue?.keepsFree(w.at) ?? rescue?.keepsFree(w.at + Vec3(sin(w.turn), 0, cos(w.turn)) * 0.5) : nil
             if w.task == .haul, first == nil {
                 if w.setDown < 0.7, let b = w.load { (w.grabbedAt, w.grabbedTurn, w.lying) = beforeTheFeet(w, b) }
                 w.setDown = min(1, w.setDown + dt / 0.9)
@@ -677,7 +677,7 @@ public final class Crew {
         if let b = w.load, b.isHeld {
             b.isHeld = false
             b.wake()
-            b.velocity = Vec3(-head * 1.4, 0, -0.6)
+            b.velocity = Vec3(-head * 2.2, 0.4, -0.5)  // clear of where the bearers walk
         }
         (w.load, w.task, w.setDown) = (nil, .rest, 0)
     }

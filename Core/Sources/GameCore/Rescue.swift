@@ -47,6 +47,7 @@ final class Rescue {
                 guard w.at.z > (middle - Self.arm > 5.9 ? -1.5 : 1.7) else { continue }
                 // the further to the left, the longer the way for everybody; and the stretcher has to be seen in front of them
                 var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 9 : 1.5) + max(0, lane - 5) * 4 + max(0, 2.2 - w.at.z) * 1.5
+                if w.load?.isHeld == true, sin(w.turn) * s > 0 { cost += 3 }  // nobody falls onto the own block
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
@@ -192,7 +193,9 @@ final class Rescue {
         guard stage != .over, clock > Self.comeAt, p.y < ground + 0.6 else { return nil }
         // the bearers have to get round behind whoever lies there
         let after = feet.z - p.z
-        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after > 0.05, after < 1 { return -(1 + 0.8 * (1 - after)) }
+        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after >= 0, after < 1 {
+            return p.z > 0.75 || abs(p.x) > 5.6 ? -(1 + 0.8 * (1 - after)) : nil  // no further than the step of the temple
+        }
         let reach = Self.arm + 0.72, wide: Float = 0.62, off = p.z - spot.z
         let from = stretcher.x - reach - (stage == .coming ? 1.6 : 0), to = stretcher.x + reach + (stage == .leaving ? 1.6 : 0)
         guard p.x > from, p.x < to, abs(off) < wide else { return nil }

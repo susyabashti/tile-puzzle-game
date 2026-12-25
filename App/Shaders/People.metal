@@ -68,9 +68,9 @@ static float legRadius(const device float* shape, float t, float angle) {
     return mix(mix(r[a], r[b], fract(around)), mix(r[12 + a], r[12 + b], fract(around)), down - float(row));
 }
 /// Over a raised thigh the cloth goes from the belt back into the fold of the hip and out over the thigh, not straight through it.
-static void drape(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float strand, float height) {
+static void drape(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float strand, float height, float facing) {
     float a = strand / float(kStrands) * 2. * M_PI_F, side = strand < 6. ? 1. : -1., own = side > 0. ? strand : float(kStrands) - strand;
-    float over = sstep(0., .4, share) * sstep(1.15, .75, height) * sstep(.05, .55, own) * sstep(-.60, -.05, cos(a));
+    float over = sstep(0., .4, share) * sstep(1.15, .75, height) * sstep(0., .35, own) * sstep(-.85, -.05, cos(a)) * sstep(.018, .0145, room);  // the ends of a sash and an apron stay in the fold
     if (over <= 0.) return;
     const device Bone& b = bones[side > 0. ? 11 : 14];
     // only when he bends so low that the belly lies on the thighs: up to there the cloth finds its own way
@@ -80,10 +80,10 @@ static void drape(thread float3& p, thread float3& n, const device Bone* bones, 
     float4 e = body.legPlaces[0], f = body.legPlaces[1];
     // the same turn round the thigh as in Kilt.lapped, and as far down it at the first knot
     float turn = own < 1. ? mix(-1.55, -.80, own) : own < 2. ? mix(-.80, .25, own - 1.) : own < 3. ? mix(.25, 1.05, own - 2.) : mix(1.05, 2.09, own - 3.);
-    float t = mix(-.06, .50, height), k = legRadius(shape, t, turn) + .012 + room - .022 * sstep(.45, .1, height);  // it comes up out of the fold
+    float t = mix(mix(-.14, -.06, sstep(1., 2.6, own)), mix(.50, .20, sstep(2., 3.5, own)), height), k = legRadius(shape, t, turn) + .012 + room - .022 * sstep(.45, .1, height);  // it comes up out of the fold
     float2 o = mix(e.zw, f.xy, t) + float2(sin(turn), cos(turn)) * k;
     p = mix(p, b.t + b.y * mix(e.x, e.y, t) + b.x * (side * o.x) + b.z * o.y, over);
-    n = normalize(mix(n, normalize(b.x * (side * sin(turn)) + b.z * cos(turn)), .7 * over));
+    n = normalize(mix(n, normalize(b.x * (side * sin(turn)) + b.z * cos(turn)) * facing, .7 * over));
 }
 /// Thighs and shins push cloth out of their way.
 static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float ahead) {
@@ -168,7 +168,7 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
             float3 gs = (b.x * cos(a) - b.z * sin(a)) * (across / size), gh = b.y * (-body.kiltStep / size);
             o.world += d * share;
             o.normal = normalize(o.normal - share * (gs * dot(ds, o.normal) + gh * dot(dh, o.normal)));
-            drape(o.world, o.normal, bones, body, share, soft.w * 1e-4, strand, soft.y / 80.);
+            drape(o.world, o.normal, bones, body, share, soft.w * 1e-4, strand, soft.y / 80., isLining(v) ? -1. : 1.);
             pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, cos(a));
             if (isLining(v)) o.world += o.normal * (.004 * share);  // where the cloth has folded over, "further in" is no longer the way it was cut
         }
@@ -583,6 +583,12 @@ fragment float4 personFragment(PersonOut in [[stage_in]], bool isOutside [[front
         m.occlusion = in.occlusion;
         m.rough = .35;
         m.film = .6;
+    }
+    if (in.part == kWear && in.uv.y > .6302 && in.uv.y < .6615 && dot(normalize(in.normal), view) < -.05) {  // a fold that has turned its lining out is cloth like the rest
+        m.n = -m.n;
+        m.round_ = -m.round_;
+        m.occlusion = 1.;
+        m.colour *= 1.5;
     }
     if (!isOutside) {  // of a kilt seen from far away
         m.n = -m.n;

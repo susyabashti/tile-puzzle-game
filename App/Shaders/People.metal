@@ -78,17 +78,21 @@ static void pushOut(thread float3& p, thread float3& n, const device Bone* bones
         float4 e = body.legPlaces[shin * 2], f = body.legPlaces[shin * 2 + 1];
         float3 from = p - b.t, x = b.x * side;
         float t = (e.x - dot(from, b.y) / dot(b.y, b.y)) / (e.x - e.y);
-        float bent = shin == 0 ? sstep(.35, -.20, dot(normalize(b.y), upright)) : 0., top = -.02 - .22 * bent * sstep(.1, .6, ahead);  // in front a raised thigh begins further up
+        float up = dot(normalize(b.y), upright), bent = shin == 0 ? sstep(.35, -.20, up) : 0., seated = shin == 0 ? sstep(-.28, -.44, up) : 0.;
+        float top = -.02 - .22 * max(bent * sstep(.1, .6, ahead), seated * sstep(-.7, -.1, ahead));  // in front a raised thigh begins further up, and at the sides when he sits
         if (t < top || t > 1.02) continue;
         float2 o = float2(dot(from, x) / dot(x, x), dot(from, b.z) / dot(b.z, b.z)) - mix(e.zw, f.xy, t);
         float away = max(length(o), 1e-4), k = legRadius(shape + shin * 96, t, atan2(o.x, o.y)) + .006 + room;
         if (away >= k) continue;
-        float w = sstep(0., .5, share) * (shin == 0 ? sstep(top, top + .12, t) * mix(sstep(-.3, .4, o.y / away), 1., sstep(-.02, .10, t)) : 1.);
+        float w = sstep(0., mix(.5, .2, seated), share) * (shin == 0 ? sstep(top, top + .12, t) * mix(sstep(-.3, .4, o.y / away), 1., sstep(-.02, .10, t)) : 1.);
         float3 d = (x * o.x + b.z * o.y) / away;
         p += d * ((k - away) * w);
         n = normalize(mix(n, normalize(d), clamp((k - away) / .03, 0., .5) * w));
     }
 }
+
+/// The lining of a kilt has a strip of the picture to itself, the same one on every man.
+static bool isLining(const device PersonVertex& v) { return v.part == kWear && v.uv[1] > 41300 && v.uv[1] < 43350; }
 
 struct Posed {
     float3 world, normal, across, up, lean, rest;
@@ -147,6 +151,7 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
             o.world += d * share;
             o.normal = normalize(o.normal - share * (gs * dot(ds, o.normal) + gh * dot(dh, o.normal)));
             pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, cos(a));
+            if (isLining(v)) o.world += o.normal * (.004 * share);  // where the cloth has folded over, "further in" is no longer the way it was cut
         }
     } else {
         o.world += (flesh[who.flesh + int(soft.x)].xyz * soft.z + flesh[who.flesh + int(soft.y)].xyz * soft.w) / 255.;
@@ -162,9 +167,9 @@ vertex PersonOut personVertex(uint vid [[vertex_id]], uint iid [[instance_id]], 
     const device PersonVertex& v = vertices[vid];
     Posed q = pose(v, int(vid), people[iid], bodies[iid], bones, moves, shapes, flesh);
     PersonOut o;
-    // cloth wins against skin that is less than a centimetre above it, and the outer cloth against the inner one
+    // cloth wins against skin that is less than a centimetre above it, and the outer cloth against the inner one, most of all against its own lining
     float3 shown = q.world;
-    if (v.part == kWear) shown += normalize(frame.camera - q.world) * (.007 + float(v.soft[3]) * 2e-5);
+    if (v.part == kWear && !isLining(v)) shown += normalize(frame.camera - q.world) * (.007 + float(v.soft[3]) * 2e-5);
     o.position = frame.viewProjection * float4(shown, 1.);
     o.world = q.world;
     o.normal = q.normal;
@@ -257,6 +262,10 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
     float2 e = environmentTerm(nv, rough);
     float sees = ao * ao * m.gleam * saturate(1.15 + 1.6 * dot(r, m.round_));  // nothing shines out of a fold
     float3 dim = mix(float3(ao), float3(sqrt(ao), ao, ao), m.depth);  // creases in skin are red, not grey
+    if (m.through.g > 0. && m.depth == 0.) {  // in the folds and under a kilt, linen is lit by linen, skin and sand instead of blue sky
+        dim = ao / (1. - min(m.colour, .85) * (1. - ao));
+        around = mix(around, dot(around, float3(.30, .59, .11)) * float3(1.22, .98, .70), max(1. - ao * ao, .8 * sstep(.1, -.6, m.round_.y)));
+    }
     float3 colour = (o.soft + o.gloss.diffuse) * m.colour * (1. - m.metal) * mix(float3(.45), float3(1.), dim);
     colour += o.gloss.specular * (ao * m.gleam / (1. + 2.4 * m.metal * o.gloss.specular.r));  // cloth of gold must not outshine the sun, or its glow turns the blue beside it purple
     colour += around * m.colour * (1. - m.metal) * dim * frame.ambient;
@@ -499,7 +508,8 @@ static void paintWear(PersonOut in, const device BodyData& body, float4 colour, 
     float brown = sstep(.06, .20, min(c.r - c.g, c.g - c.b) / max(c.r, .01)) * (1. - finish.g);  // leather, rope, linen; not what is dyed, glazed or golden
     m.colour = calm(c, 1. - .42 * brown) * mix(1. - .40 * sstep(.30, .85, c.g), 1., finish.g);   // and the whitest linen is no brighter than chalk
     m.n = turned(in, detail.xyz * 2. - 1.);
-    m.occlusion = min(in.occlusion, colour.a);
+    bool inside = in.uv.y > .6302 && in.uv.y < .6615;  // the lining: when he sits, most of it is no longer in the dark it was made in
+    m.occlusion = inside ? max(min(in.occlusion, colour.a), .62) : min(in.occlusion, colour.a);
     m.metal = finish.g * sstep(.03, .18, (min(c.r, c.g) - c.b) / max(c.r, .01));  // that picture is coarser: blue between gold threads is not gold
     m.film = (1. - m.metal) * sstep(.30, .15, finish.r) * .6;  // glaze and polished leather
     m.filmRough = .14;
@@ -507,7 +517,7 @@ static void paintWear(PersonOut in, const device BodyData& body, float4 colour, 
     float edge = 1. - saturate(dot(m.n, v));
     m.creep = float3(.12) * (1. - m.metal);
     m.through = float3(1., .85, .65) * (.45 * woven);
-    m.glow = m.colour * sky * (.35 * woven * edge * edge * edge * m.occlusion);  // the down on linen
+    m.glow = m.colour * sky * (.35 * woven * edge * edge * edge * m.occlusion * m.occlusion * sstep(-.35, .35, m.n.y));  // the down on linen, where the sky can see it
 }
 
 fragment float4 personFragment(PersonOut in [[stage_in]], bool isOutside [[front_facing]], const device PersonData* people [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],

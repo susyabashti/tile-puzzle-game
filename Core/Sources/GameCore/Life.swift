@@ -200,6 +200,8 @@ public final class Life {
             last.at.update(from: bones, count: Skeleton.boneCount)
             flesh.settle(bones)
             kilt?.settle(bones)
+            let scale = length(bones[0].y)
+            for _ in 0..<24 { kilt?.step(Self.longest, bones, wind * scale, ground, scale, time) }  // somebody may well be sitting
             for i in pendulums.indices { pendulums[i].settle(bones) }
             isFresh = false
         }
@@ -646,6 +648,8 @@ final class Kilt {
     private static let lap: SIMD4<Float> = [0, 6170, 2500, 1500], hold: SIMD4<Float> = [0, 0.9, 1, 1], spread: SIMD4<Float> = [0, 0.50, 0.70, 0.92]
     /// Between two bent thighs it hangs down from the belt like an apron: how far forward, and how far down.
     private static let ahead: SIMD4<Float> = [0, 0.09, 0.15, 0.19], falls: SIMD4<Float> = [0, 0.02, 0.10, 0.20]
+    /// When somebody sits down or squats low, the back goes under the thighs: how much of the thigh's way it takes, and how far towards the knee.
+    private static let seat: SIMD4<Float> = [0, 0.35, 1, 1], under: SIMD4<Float> = [0, -0.05, 0.10, 0.36]
     private static let gap: Float = 0.015
 
     /// One bone of one leg as it stands: the way back into the rest pose, where its shape is known.
@@ -653,8 +657,8 @@ final class Kilt {
         var bone = Bone.zero
         /// The bone's axes over their length squared.
         var x = Vec3.zero, y = Vec3.zero, z = Vec3.zero
-        /// How far this leg's thigh is raised, 1 when squatting or sitting.
-        var bent: Float = 0
+        /// How far this leg's thigh is raised, 1 when squatting or sitting, and whether the knee is higher than the hip.
+        var bent: Float = 0, low: Float = 0
     }
     private struct Shape {
         let y0: Float, y1: Float
@@ -710,7 +714,7 @@ final class Kilt {
         let n = Self.strands, m = Self.levels, p = at.at, v = speed.at, t = home.at, o = was.at, hips = bones[0]
         for q in 0..<4 {
             let thigh = 11 + (q >> 1) * 3, b = bones[thigh + (q & 1)], bent = smooth(0.35, -0.20, dot(unit(bones[thigh].y), unit(hips.y)))
-            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent)
+            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: smooth(-0.28, -0.44, unit(bones[thigh].y).y))
         }
         // where the knees point, on the level
         let knees = unit(bones[11].y) + unit(bones[14].y), forward = unit(Vec3(-knees.x, 0, -knees.z) + unit(hips.z) * 0.2)
@@ -724,7 +728,8 @@ final class Kilt {
             p[i] = t[i]
             // when somebody squats or sits, the front lies on the thighs and goes with them
             let round = Self.around[s], share = clamp(0.5 + round.x), side: Float = round.x > 0 ? 1 : -1, mine = side > 0 ? s : (n - s) % n
-            let on = mix(limbs.at[2].bent, limbs.at[0].bent, share) * smooth(-0.3, 0.5, round.y), still = exp(-60 * dt * on), cut = Self.cut + (Self.lap - Self.cut) * on, keep = cut * (dt * dt) / (cut * (dt * dt) + 1)
+            let lap = smooth(-0.3, 0.5, round.y), over = mix(limbs.at[2].bent, limbs.at[0].bent, share) * lap, below = mix(limbs.at[2].low, limbs.at[0].low, share) * (1 - lap)
+            let on = over + below, back = below / max(on, 1e-4), still = exp(-60 * dt * on), cut = Self.cut + (Self.lap - Self.cut) * on, keep = cut * (dt * dt) / (cut * (dt * dt) + 1)
             laid.at[s] = on
             for l in 1..<m {
                 let j = i + l
@@ -734,10 +739,11 @@ final class Kilt {
                     if s == 0 {
                         t[j] += (p[i] + (forward * Self.ahead[l] - Vec3(0, Self.falls[l], 0)) * scale - t[j]) * on
                     } else {
-                        // round the thigh, from its inside over the top to its outside
-                        let g = shapes.0, down = Self.spread[l], c = g.a + (g.b - g.a) * down, e = Self.lapped[mine], far = thickness(0, down, atan2(e.x, e.y) / (2 * .pi) * 12) + Self.gap
-                        let on = bones[side > 0 ? 11 : 14].point(Vec3((c.x + e.x * far) * side, g.y0 - (g.y0 - g.y1) * down, c.y + e.y * far))
-                        t[j] += (on - t[j]) * (laid.at[s] * Self.hold[l])
+                        // round the thigh: from its inside over the top to its outside, and below it
+                        let g = shapes.0, down = mix(Self.spread[l], Self.under[l], back), c = g.a + (g.b - g.a) * down, e = Self.lapped[mine]
+                        let far = thickness(0, clamp(down), atan2(e.x, e.y) / (2 * .pi) * 12) + Self.gap + (share == 0.5 ? 0.030 * back : 0), y = g.y0 - (g.y0 - g.y1) * down, x = c.x + e.x * far, z = c.y + e.y * far
+                        let on = share == 0.5 ? (bones[11].point(Vec3(x, y, z)) + bones[14].point(Vec3(-x, y, z))) * 0.5 : bones[side > 0 ? 11 : 14].point(Vec3(x * side, y, z))
+                        t[j] += (on - t[j]) * (laid.at[s] * mix(Self.hold[l], Self.seat[l], back))
                     }
                 }
                 o[j] = p[j]

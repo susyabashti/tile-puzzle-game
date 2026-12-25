@@ -323,7 +323,7 @@ public final class Crew {
         if mood == .strike, rescue == nil {
             rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge)
             for w in rescue?.bearers ?? [] { fit(w) }
-            if let rescue { faint(rescue.patient, head: rescue.head) }
+            if let rescue { faint(rescue.patient, dropsAt: rescue.dropsAt) }
         }
         let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
         for _ in 0..<n {
@@ -673,11 +673,13 @@ public final class Crew {
         events.append(.lifted(b))
     }
     /// Whoever faints lets go of the block, and it drops on the side to which they do not fall.
-    private func faint(_ w: Worker, head: Float) {
+    private func faint(_ w: Worker, dropsAt: Vec3) {
         if let b = w.load, b.isHeld {
             b.isHeld = false
             b.wake()
-            b.velocity = Vec3(-head * 2.2, 0.4, -0.5)  // clear of where the bearers walk
+            // as fast as it takes to fall for a quarter of a second and then slide as far as that
+            let way = Vec3(dropsAt.x - b.position.x, 0, dropsAt.z - b.position.z), l = length(way)
+            b.velocity = unit(way) * (11.8 * ((0.0625 + l / 5.9).squareRoot() - 0.25))
         }
         (w.load, w.task, w.setDown) = (nil, .rest, 0)
     }

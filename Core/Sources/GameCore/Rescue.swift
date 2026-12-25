@@ -36,6 +36,8 @@ final class Rescue {
     private static let high: Float = 0.64, low: Float = 0.17
     private static let faintsAt: Float = 0.7, falls: Float = 0.55, comeAt: Float = 0.85
     private static let gripAt: Float = 0.10
+    /// No stone is pushed further back than this, or it would go into the lowest step of the temple.
+    private static let step: Float = 1.42
 
     /// Picks whoever can be seen best and has room to lie down. Nobody down in front: no rescue.
     init?(among workers: [Crew.Worker], stones: [Body], ground: Float, edge: Float) {
@@ -50,7 +52,7 @@ final class Rescue {
                 if w.load?.isHeld == true, sin(w.turn) * s > 0 { cost += 3 }  // nobody falls onto the own block
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
-                    if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
+                    if abs(z - w.at.z) < 0.45, abs(x - middle) < 0.95, b !== w.load { cost += b.isHeld ? 6 : 3 }
                     if abs(z - lane) < 0.5, x > middle - 1.4 { cost += 2 }
                     if z < w.at.z - 0.1, z > w.at.z - 0.9, abs(x - middle) < Self.arm + 0.4 { cost += 1 }
                 }
@@ -190,11 +192,16 @@ final class Rescue {
 
     /// Stones that lie where the stretcher has to pass are pushed out of its way. Returns how fast a stone at `p` has to go, or nothing.
     func pushes(_ p: Vec3) -> Float? {
-        guard stage != .over, clock > Self.comeAt, p.y < ground + 0.6 else { return nil }
+        guard stage != .over, p.y < ground + 0.6 else { return nil }
+        // room for the fall, before it is over
+        if clock > 0.2, stage.rawValue < Stage.moving.rawValue, abs(p.x - spot.x) < Self.tall / 2 + 0.3, abs(p.z - feet.z) < 0.42 {
+            return p.z <= feet.z && (feet.z > Self.step + 0.45 || abs(p.x) > 6.4) ? -2.2 : 2.2
+        }
+        guard clock > Self.comeAt else { return nil }
         // the bearers have to get round behind whoever lies there
         let after = feet.z - p.z
-        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after >= 0, after < 1 {
-            return p.z > 0.75 || abs(p.x) > 5.6 ? -(1 + 0.8 * (1 - after)) : nil  // no further than the step of the temple
+        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.38, after >= 0, after < 1 {
+            return p.z > Self.step || abs(p.x) > 6.4 ? -(1 + 0.8 * (1 - after)) : nil
         }
         let reach = Self.arm + 0.72, wide: Float = 0.62, off = p.z - spot.z
         let from = stretcher.x - reach - (stage == .coming ? 1.6 : 0), to = stretcher.x + reach + (stage == .leaving ? 1.6 : 0)
@@ -203,6 +210,9 @@ final class Rescue {
         let isBehind = off < 0 && abs(p.x - spot.x) > Self.tall / 2 + 0.3
         return (isBehind ? -1 : 1) * (1 + 1.8 * (1 - abs(off) / wide))
     }
+
+    /// Where the block of whoever faints comes to rest: on the side to which they do not fall, outside the way of the bearers.
+    var dropsAt: Vec3 { Vec3(feet.x - head * (Self.arm + 0.72 - Self.tall / 2), ground, max(feet.z - 0.25, Self.step)) }
 
     /// Where somebody with a block should go before putting it down, or nothing when it is in nobody's way here.
     func keepsFree(_ p: Vec3) -> Vec3? {

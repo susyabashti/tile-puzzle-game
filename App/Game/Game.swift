@@ -1220,6 +1220,7 @@ final class Game {
     private func people(_ s: inout Scene) {
         if crew.figures.isEmpty { crew.figures = Crowd.figures }
         crew.isWatchedClosely = simd_distance(lens.position, site.centre) < 40
+        if crew.bones[0].y == .zero { crew.update(1 / 240, mood: .work) }  // the very first picture: nobody has taken their pose yet
         s.bones = crew.bones
         for i in 0..<crew.count {
             let at = crew.place(i)

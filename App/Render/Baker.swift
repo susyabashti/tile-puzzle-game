@@ -55,14 +55,15 @@ final class Baker {
         u.inkSize = Float(ink?.width ?? 1)
         let rough = texture(size, .rgba16Float, mips: false), relief = texture(size, .rgba16Float, mips: true)
         let albedo = texture(size, .rgba8Unorm, mips: true), finish = texture(size, .rgba8Unorm, mips: true)
-        let c = queue.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
-        e.setBytes(&u, length: MemoryLayout<BakeUniforms>.stride, index: 0)
-        run(e, height, [glyph ?? blank, ink ?? blank, rough], size, size)
-        run(e, occlusion, [rough, relief], size, size)
-        run(e, colour, [glyph ?? blank, ink ?? blank, albedo, finish], size, size)
-        e.endEncoding()
-        finishMips(c, [relief, albedo, finish])
-        c.commit()
+        submit { [self, u] c in
+            let e = c.makeComputeCommandEncoder()!
+            withUnsafeBytes(of: u) { e.setBytes($0.baseAddress!, length: MemoryLayout<BakeUniforms>.stride, index: 0) }
+            run(e, height, [glyph ?? blank, ink ?? blank, rough], size, size)
+            run(e, occlusion, [rough, relief], size, size)
+            run(e, colour, [glyph ?? blank, ink ?? blank, albedo, finish], size, size)
+            e.endEncoding()
+            finishMips(c, [relief, albedo, finish])
+        }
         return Carving(relief: relief, colour: albedo, finish: finish, domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)))
     }
 
@@ -72,22 +73,25 @@ final class Baker {
         u.domain = 2
         u.pixel = 1 / Float(size)
         let stone = texture(size, .rgba8Unorm, mips: true), metal = texture(size, .rgba8Unorm, mips: true)
-        let c = queue.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
-        e.setBytes(&u, length: MemoryLayout<BakeUniforms>.stride, index: 0)
-        run(e, detail, [stone, metal], size, size)
-        e.endEncoding()
-        finishMips(c, [stone, metal])
-        c.commit()
+        submit { [self, u] c in
+            let e = c.makeComputeCommandEncoder()!
+            withUnsafeBytes(of: u) { e.setBytes($0.baseAddress!, length: MemoryLayout<BakeUniforms>.stride, index: 0) }
+            run(e, detail, [stone, metal], size, size)
+            e.endEncoding()
+            finishMips(c, [stone, metal])
+        }
         return (stone, metal)
     }
 
     /// Wide, slow noise for sand and dust.
     func drift(size: Int = 1024) -> MTLTexture {
-        let t = texture(size, .r16Float, mips: true), c = queue.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
-        run(e, driftNoise, [t], size, size)
-        e.endEncoding()
-        finishMips(c, [t])
-        c.commit()
+        let t = texture(size, .r16Float, mips: true)
+        submit { [self] c in
+            let e = c.makeComputeCommandEncoder()!
+            run(e, driftNoise, [t], size, size)
+            e.endEncoding()
+            finishMips(c, [t])
+        }
         return t
     }
 
@@ -122,27 +126,39 @@ final class Baker {
         flat.usage = [.shaderRead, .shaderWrite]
         flat.storageMode = .private
         for hour in 0..<hours {
-            let map = device.makeTexture(descriptor: flat)!, c = queue.makeCommandBuffer()!
-            var h = UInt32(hour)
-            let e = c.makeComputeCommandEncoder()!
-            e.setBytes(&h, length: 4, index: 0)
-            run(e, room, [map], map.width, map.height)
-            e.endEncoding()
-            finishMips(c, [map])
-            let f = c.makeComputeCommandEncoder()!
-            for mip in 0..<d.mipmapLevelCount {
-                let size = face >> mip
-                var info = SIMD4<UInt32>(UInt32(size), h, UInt32(mip), UInt32(d.mipmapLevelCount))
-                let view = cube.makeTextureView(pixelFormat: .rgba16Float, textureType: .typeCubeArray, levels: mip..<mip + 1, slices: 0..<hours * 6)!
-                f.setBytes(&info, length: 16, index: 0)
-                run(f, prefilter, [map, view], size, size, 6)
+            let map = device.makeTexture(descriptor: flat)!, mips = d.mipmapLevelCount
+            submit { [self] c in
+                var h = UInt32(hour)
+                let e = c.makeComputeCommandEncoder()!
+                e.setBytes(&h, length: 4, index: 0)
+                run(e, room, [map], map.width, map.height)
+                e.endEncoding()
+                finishMips(c, [map])
+                let f = c.makeComputeCommandEncoder()!
+                for mip in 0..<mips {
+                    let size = face >> mip
+                    var info = SIMD4<UInt32>(UInt32(size), h, UInt32(mip), UInt32(mips))
+                    let view = cube.makeTextureView(pixelFormat: .rgba16Float, textureType: .typeCubeArray, levels: mip..<mip + 1, slices: 0..<hours * 6)!
+                    f.setBytes(&info, length: 16, index: 0)
+                    run(f, prefilter, [map, view], size, size, 6)
+                }
+                f.endEncoding()
             }
-            f.endEncoding()
-            c.commit()
         }
         return cube
     }
 
+    /// Everything is carved once, so what the GPU could not finish, because it was reset for example, is done again.
+    private func submit(tries: Int = 3, _ encode: @escaping (MTLCommandBuffer) -> Void) {
+        let c = queue.makeCommandBuffer()!
+        encode(c)
+        c.addCompletedHandler { [self] c in
+            guard let error = c.error else { return }
+            print("Carving failed:", error)
+            if tries > 1 { submit(tries: tries - 1, encode) }
+        }
+        c.commit()
+    }
     private func run(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int, _ depth: Int = 1) {
         e.setComputePipelineState(p)
         for (i, t) in textures.enumerated() { e.setTexture(t, index: i) }

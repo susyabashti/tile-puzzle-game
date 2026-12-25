@@ -305,20 +305,63 @@ private final class Puppet {
         return (0..<8).reduce(0) { $0 + (t.index[$1] == target ? t.weight[$1] : 0) }
     }
 
-    @Test func handsHoldTheStoneAndTheBellyStaysOutOfIt() {
+    private func at(_ b: Bone, _ p: Vec3) -> Vec3 { b.x * p.x + b.y * p.y + b.z * p.z + b.t }
+
+    @Test func handsReachTheLowerEdgesOfEveryStone() {
         var bones = [Bone](repeating: .zero, count: Skeleton.boneCount)
-        let root = Skeleton.Root(at: .zero, yaw: 0, scale: 1, tilt: 0), at = { (b: Bone, p: Vec3) in b.x * p.x + b.y * p.y + b.z * p.z + b.t }
-        // from the ground beside a stone, at arm's length, and off a ledge
-        for (height, reach) in [(Float(0.2175), Float(0.50)), (0.2175, 0.68), (0.2175, 0.86), (0.65, 0.72)] {
-            for i in 0...20 {
-                let u = 0.5 + Float(i) / 40, l = Acting.lift(u, height: height, reach: reach, wide: 0.528)
-                _ = bones.withUnsafeMutableBufferPointer { Skeleton.solve(l.pose, root, girth: 1, into: $0.baseAddress!) }
-                let short = [length(at(bones[7], Skeleton.wrist) - l.pose.leftHand.at), length(at(bones[10], Skeleton.mirrored(Skeleton.wrist)) - l.pose.rightHand.at)].max()!
-                #expect(short < 0.045, "\(short) out of reach at \(u) of \(height), \(reach)")
-                // the front of the belly is 0.17 before the hips, the stone's near side 0.239 behind its middle
-                #expect(i < 20 || l.z - 0.239 > 0.17)
+        let root = Skeleton.Root(at: .zero, yaw: 0, scale: 1, tilt: 0)
+        for half in [Acting.usual, Vec3(0.2175, 0.264, 0.239), Vec3(0.239, 0.2175, 0.272), Vec3(0.30, 0.25, 0.275), Vec3(0.297, 0.108, 0.297)] {
+            let home = Acting.carried(half)
+            // the front of the belly is 0.17 before the hips
+            #expect(home.z - half.z > 0.17)
+            // from the ground right before the feet and a little further off, crooked, and off another stone
+            for (from, crooked) in [(Vec3(0, half.y, home.z), Float(0)), (Vec3(0.03, half.y, home.z + 0.20), 0.1), (Vec3(0, half.y + 0.35, home.z + 0.09), -0.1)] {
+                for i in 0...20 {
+                    let k = Float(i) / 20, block = Acting.Block(at: mix(from, home, k), half: half, turn: Turn(axis: Vec3(0, 1, 0), angle: crooked * (1 - k))), p = Acting.stoop(to: block)
+                    _ = bones.withUnsafeMutableBufferPointer { Skeleton.solve(p, root, girth: 1, into: $0.baseAddress!) }
+                    let short = max(length(at(bones[7], Skeleton.wrist) - p.leftHand.at), length(at(bones[10], Skeleton.mirrored(Skeleton.wrist)) - p.rightHand.at))
+                    #expect(short < 0.008, "\(short) out of reach at \(k) of \(from), \(half)")
+                }
             }
         }
+    }
+
+    /// Once a stone is in somebody's hands they stay where they are on it, by its lower edges, until it lies in its place.
+    @Test func handsNeverSlideAlongAStoneOrLetItHang() {
+        let (stones, crew) = makeCrew(layer: 2)
+        (crew.site as? Worksite)?.begin(layer: 2, loads: 21)
+        for i in 0..<21 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
+        var first: [Int: (left: Vec3, right: Vec3)] = [:], last: [Int: Vec3] = [:], slid: Float = 0, off: Float = 0, jump: Float = 0, frames = 0, story = "", leap = ""
+        func look() {
+            for w in crew.workers {
+                guard let b = w.load, b.isHeld, w.setDown < 0.7 else { first[w.index] = nil; last[w.index] = nil; continue }
+                func seen(_ bone: Int, _ rest: Vec3) -> Vec3 { b.turn.undo(at(crew.bones[w.index * Skeleton.boneCount + bone], rest) - b.position) / w.scale }
+                let now = (left: seen(7, Skeleton.wrist), right: seen(10, Skeleton.mirrored(Skeleton.wrist)))
+                frames += 1
+                if let was = last[w.index], length(b.position - was) > jump { (jump, leap) = (length(b.position - was), "worker \(w.index) \(w.task) at \(w.clock), on strike \(w.setDown)") }
+                last[w.index] = b.position
+                guard let was = first[w.index] else {
+                    first[w.index] = now
+                    // each hand by a side of the stone, a palm's thickness from it, and both by opposite ones
+                    let half = b.half / w.scale
+                    for p in [now.left, now.right] {
+                        let out = [abs(p.x) - half.x, abs(p.y) - half.y, abs(p.z) - half.z].max()!
+                        off = max(off, abs(out - 0.030))
+                    }
+                    #expect(length(now.left - now.right) > 0.4)
+                    continue
+                }
+                let s = max(length(now.left - was.left), length(now.right - was.right))
+                if s > slid { (slid, story) = (s, "worker \(w.index) \(w.task) at \(w.clock), on strike \(w.setDown)") }
+            }
+        }
+        run(stones, crew, 45, each: look)
+        run(stones, crew, 6, .strike, each: look)
+        run(stones, crew, 45, each: look)
+        print("life: hands slid \(slid) m at the most (\(story)) in \(frames) frames, \(off) off the side, stones moved \(jump) m a frame at the most (\(leap))")
+        #expect(frames > 3000)
+        #expect(slid < 0.003 && off < 0.003)
+        #expect(jump < 0.05)
     }
 
     @Test func facesAndHandsFollowTheWork() {
@@ -331,8 +374,7 @@ private final class Puppet {
             for w in crew.workers {
                 let isHeld = w.load?.isHeld == true
                 since[w.index] = isHeld ? since[w.index] + 1 : 0
-                // in a lift the hands slide from the sides to the edges first
-                if since[w.index] > 12, w.task != .lay, w.task != .lift || w.clock > 0.97 {
+                if since[w.index] > 3, w.setDown == 0 {
                     held += 1
                     if min(weight(crew, w.index, 22), weight(crew, w.index, 23)) < 0.9 { open += 1 }
                 }
@@ -349,7 +391,7 @@ private final class Puppet {
             #expect(min(weight(crew, 0, 20), weight(crew, 0, 21)) > 0.9)  // crook and flail
         }
         print("life: strained for \(strained) of \(climbing) frames on the ramp, hands open for \(open) of \(held), \(slack) of \(dressed) at the chisel, the wettest \(wettest)")
-        #expect(held > 1000 && open * 100 < held)
+        #expect(held > 1000 && open == 0)
         #expect(climbing > 300 && strained * 10 > climbing * 8)
         #expect(dressed > 60 && slack == 0)
         #expect(wettest > 0.25)

@@ -88,8 +88,6 @@ public class Site {
     func isTradable(_ slot: Int) -> Bool { false }
     /// Where the block will sit: its middle, in the world. No slot means the golden stone.
     func seat(_ slot: Int?) -> Vec3 { centre }
-    /// The middle of a block that was set down, above the feet of whoever did it.
-    var seatHeight: Float { 0.25 }
     /// The block is out of somebody's hands. Returns whether the site keeps it as it is, for now.
     func lay(_ slot: Int, _ b: Body?) -> Bool { false }
     func setCapstone() {}

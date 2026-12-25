@@ -197,7 +197,8 @@ public final class Craneyard: Site {
         guard let b = berths[i], b.place == nil else { return true }
         return trays[b.tray].isDown && trays[b.tray].trip == b.trip
     }
-    override var seatHeight: Float { Self.floor + 0.17 }
+    /// The middle of a block on a tray, above the ground.
+    private var seatHeight: Float { Self.floor + 0.17 }
     override func seat(_ i: Int?) -> Vec3 {
         guard let i, let b = berths[i] else { return centre }
         if let n = b.place { return world(place(ofHonour: n) + Vec3(0, 0.29, 0)) }

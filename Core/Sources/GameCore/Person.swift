@@ -58,6 +58,8 @@ public struct Pose: Sendable {
         /// Which way fingers and palm face. Shorter than one: partly relaxed.
         var fingers = Vec3.zero
         var palm = Vec3.zero
+        /// How far the shoulder comes forward when the arm is too short, in metres.
+        var stretch: Float = 0
     }
     var hip = Vec3.zero
     var hipTurn = Vec3.zero
@@ -89,7 +91,8 @@ public struct Pose: Sendable {
     private static func between(_ a: Pose, _ b: Pose, _ k: Float, feet: (left: Float, right: Float)) -> Pose {
         func foot(_ a: Foot, _ b: Foot, _ k: Float) -> Foot { Foot(at: mix(a.at, b.at, k), pitch: mix(a.pitch, b.pitch, k), yaw: mix(a.yaw, b.yaw, k)) }
         func hand(_ a: Hand, _ b: Hand) -> Hand {
-            Hand(at: mix(a.at, b.at, k), elbow: mix(a.elbow, b.elbow, k), fingers: mix(a.fingers, b.fingers, k), palm: mix(a.palm, b.palm, k))
+            Hand(at: mix(a.at, b.at, k), elbow: mix(a.elbow, b.elbow, k), fingers: mix(a.fingers, b.fingers, k), palm: mix(a.palm, b.palm, k),
+                stretch: mix(a.stretch, b.stretch, k))
         }
         var p = Pose()
         p.hip = mix(a.hip, b.hip, k)
@@ -192,6 +195,10 @@ public enum Skeleton {
         func arm(_ q: Side, _ hand: Pose.Hand) -> Vec3 {
             var a = c0 + high * (q.shoulder - chest)
             a += high.y * (clamp((hand.at.y - a.y + 0.05) / 0.45) * 0.035)  // the shoulder rises with the arm
+            if hand.stretch > 0 {
+                let way = hand.at - a, far = length(way)
+                a += way / far * clamp(far - (upperArm + foreArm) * 0.985, 0, hand.stretch)
+            }
             let (e, w) = bend(a, hand.at, upperArm, foreArm, hand.elbow), u = unit(e - a), f = unit(w - e)
             var b = f - u * dot(f, u)
             b = length(b) < 0.02 ? square(-hand.elbow, to: u) : unit(b)

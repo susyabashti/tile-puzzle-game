@@ -16,7 +16,7 @@ enum Acting {
             let r = Gait.running(speed).pose(phase, speed: speed, load: load, style)
             p = run < 1 ? Pose.between(p, r, smooth(run)) : r
         }
-        if load >= 0.5 { hold(&p, wide: 0.70) }
+        if load >= 0.5 { hold(&p, Block(at: carried(usual), half: usual)) }
         return p
     }
     /// Small steps on the spot, while turning round.
@@ -43,62 +43,121 @@ enum Acting {
 
     // MARK: Lifting
 
-    /// Where a carried block sits, from the ground between the feet: against the belly without sinking into it.
-    static let carried = (y: Float(1.14), z: Float(0.437))
+    /// A block in front of somebody, as they see it from between their feet, in body metres.
+    struct Block {
+        var at: Vec3, half: Vec3
+        var turn = Turn.none
+        /// The turn it has when it lies square in the hands, and an earlier one, if it is on its way from that. `turned` is how far.
+        var way = Turn.none, lay = Turn.none, turned: Float = 1
 
-    /// Where the wrists are, seen from the block: `out` from its side, up and forward from its middle.
-    private struct Grasp {
-        let out, y, z: Float
-        let fingers, palm: Vec3
-        /// Flat against its sides, as long as it lies on the ground.
-        static let press = Grasp(out: 0.096, y: 0.105, z: -0.14, fingers: Vec3(-0.05, -0.62, 0.72), palm: Vec3(-0.97, 0.06, 0.05))
-        /// Hooked under its lower edges, where arms can bear a weight.
-        static let hook = Grasp(out: 0.096, y: -0.163, z: -0.155, fingers: Vec3(-0.35, -0.65, 0.67), palm: Vec3(-0.58, 0.81, 0.08))
-        /// Under somebody who lies on the ground.
-        static let cradle = Grasp(out: 0.012, y: -0.02, z: -0.10, fingers: Vec3(-0.05, -0.50, 0.80), palm: Vec3(-0.60, 0.75, 0))
-        /// Round the edge from the one to the other.
-        static func between(_ a: Grasp, _ b: Grasp, _ k: Float) -> Grasp {
-            Grasp(out: GameCore.mix(a.out, b.out, k) + 0.14 * k * (1 - k), y: GameCore.mix(a.y, b.y, k), z: GameCore.mix(a.z, b.z, k), fingers: a.fingers + (b.fingers - a.fingers) * k, palm: a.palm + (b.palm - a.palm) * k)
+        /// Half its width, height and depth when it lies that way.
+        static func size(_ half: Vec3, _ way: Turn) -> Vec3 {
+            let x = way.apply(Vec3(half.x, 0, 0)), y = way.apply(Vec3(0, half.y, 0)), z = way.apply(Vec3(0, 0, half.z))
+            return Vec3(abs(x.x) + abs(y.x) + abs(z.x), abs(x.y) + abs(y.y) + abs(z.y), abs(x.z) + abs(y.z) + abs(z.z))
         }
     }
 
+    /// Half the size of a block that came from the tiles.
+    static let usual = Vec3(0.264, 0.2175, 0.239)
+
+    /// Where a block is carried: resting against the belly, as low as the arms can hold it by its lower edges.
+    static func carried(_ half: Vec3) -> Vec3 { Vec3(0, 0.945 + half.y, 0.196 + half.z) }
     /// How far a carried block follows the hips up and down.
     static func give(_ p: Pose) -> Float { (p.hip.y + 0.045) * 0.8 }
+    /// How much higher a block is carried up a slope, so that it clears the ground ahead.
+    static func rise(_ slope: Float) -> Float { slope * 0.153 }
 
-    /// Both hands on a block whose middle is at `y` and `z`. `q` is how far they have come to it from hanging down.
-    private static func hands(_ p: inout Pose, _ g: Grasp, wide w: Float, y: Float, z: Float, _ q: Float = 1) {
+    /// The hand on a lower edge of a block: the palm flat on its side, the fingers round the edge and under it, near the middle,
+    /// where the weight is. The numbers are fitted to the hands of the crew when they are closed for it (`Doing.hold`).
+    static func grasp(_ b: Block, _ side: Float) -> Pose.Hand {
+        func hand(_ way: Turn) -> (at: Vec3, fingers: Vec3, palm: Vec3) {
+            let half = Block.size(b.half, way), turn = b.turn * Turn(v: -way.v, w: way.w), mirror = Vec3(side, 1, 1)
+            let wrist = Vec3(side * (half.x + 0.0304), 0.104 - half.y, -0.05 - 0.045 * clamp((half.z - 0.10) / 0.14))
+            return (b.at + turn.apply(wrist), turn.apply(Vec3(-0.020, -0.906, 0.423) * mirror), turn.apply(Vec3(-0.955, 0.297, 0) * mirror))
+        }
+        var (at, fingers, palm) = hand(b.way)
+        if b.turned < 1 {  // a slab that is set upright on the way: from its edges as it lay to its edges as it stands
+            let first = hand(b.lay)
+            (at, fingers, palm) = (mix(first.at, at, b.turned), mix(first.fingers, fingers, b.turned), mix(first.palm, palm, b.turned))
+        }
+        return Pose.Hand(at: at, elbow: Vec3(side, 0, -0.15), fingers: fingers, palm: palm, stretch: 0.045)
+    }
+    /// Both hands on a block that is carried.
+    static func hold(_ p: inout Pose, _ b: Block) { (p.leftHand, p.rightHand) = (grasp(b, 1), grasp(b, -1)) }
+
+    /// How far the fingers have closed round the edge when the hands are at `q` on their way to a block. They come to its
+    /// sides first and then slide down.
+    static func closed(_ q: Float) -> Float { smooth(0.66, 0.95, q) }
+
+    /// Down to a block with the chest low over it, and up with it: bent just as far as the arms need to reach its lower edges, so
+    /// that the legs and the back lift and the arms hang straight. `q` is how far the hands have come, 1 when they hold it.
+    /// What lies further off than a block is carried they step up to with one foot: `lunge` is how much further, and `step` how
+    /// far they are with that step.
+    static func stoop(to b: Block, _ q: Float = 1, lunge: Float = 0, step: Float = 1) -> Pose {
+        let grips = (grasp(b, 1), grasp(b, -1)), arm = (Skeleton.upperArm + Skeleton.foreArm) * 0.95, home = carried(b.turned < 1 ? Block.size(b.half, b.lay) : Block.size(b.half, b.way))
+        let out = clamp(b.at.z - home.z, 0, 0.45) * smooth(clamp(q / 0.92)), one = smooth(0, 0.6, step), two = smooth(0.5, 1, step), raise = min(1, lunge / 0.12) * 0.06
+        func body(_ k: Float) -> Pose {
+            var p = Pose()
+            p.leftFoot = Pose.Foot(at: Vec3(0.205, ankle + raise * sin(.pi * one), 0.95 * lunge * one), yaw: 0.5)
+            p.rightFoot = Pose.Foot(at: Vec3(-0.205, ankle + raise * 0.6 * sin(.pi * two), -0.065 + 0.40 * lunge * two), yaw: -0.5)
+            p.hip = Vec3(0, -0.03 - 0.49 * k, out - 0.30 * k)
+            p.hipTurn.x = 0.90 * k
+            p.chest.x = 0.72 * k - 0.12 * (1 - k)
+            p.head.x = 0.62 * k - 0.05
+            return p
+        }
+        /// How much too long the way from a shoulder to its hand is.
+        func short(_ k: Float) -> Float {
+            let p = body(k)
+            return max(length(grips.0.at - Skeleton.shoulder(p, 1)), length(grips.1.at - Skeleton.shoulder(p, -1))) - arm
+        }
+        // the first bend that will do, or the best there is
+        var bend: Float = 0, least = short(0)
+        for i in 1...16 where least > 0 {
+            let k = Float(i) / 16, s = short(k)
+            if s < 0 {
+                var low = k - 1 / 16, high = k
+                for _ in 0..<6 {
+                    let middle = (low + high) / 2
+                    if short(middle) < 0 { high = middle } else { low = middle }
+                }
+                (bend, least) = (high, s)
+            } else if s < least {
+                (bend, least) = (k, s)
+            }
+        }
+        var p = body(bend * smooth(clamp(q / 0.92)))
+        let open = 1 - closed(q), near = smooth(clamp(q / 0.72))
         for side in [Float(1), -1] {
-            let mirror = Vec3(side, 1, 1)
-            let hand = Pose.Hand(
-                at: Vec3(side * mix(0.30, w / 2 + g.out, q), mix(0.80, y + g.y, q), mix(0.06, z + g.z, q)), elbow: Vec3(side * mix(0.4, 0.75, q), -0.5 * q, -0.75),
-                fingers: g.fingers * mirror * q, palm: g.palm * mirror * q)
+            var hand = side > 0 ? grips.0 : grips.1
+            hand.at += Vec3(side * 0.10 * (1 - near), 0.075 * open, 0)
+            hand = Pose.Hand(
+                at: mix(Vec3(side * 0.30, 0.80, 0.06), hand.at, near), elbow: mix(Vec3(side * 0.4, 0, -1), hand.elbow, near), fingers: hand.fingers * near,
+                palm: hand.palm * near, stretch: hand.stretch * near)
             if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
         }
+        return p
     }
 
-    /// How much higher a block is carried up a slope, so that it clears the ground ahead.
-    static func rise(_ slope: Float) -> Float { slope * carried.z * 0.35 }
-
-    /// A block held against the belly, with the hands under its edges.
-    static func hold(_ p: inout Pose, wide w: Float, slope: Float = 0) { hands(&p, .hook, wide: w, y: carried.y + give(p) + rise(slope), z: carried.z) }
-
-    /// How far the hands have slid from the sides of a block to its lower edges, in a lift that has got to `u`.
-    static func hooked(_ u: Float) -> Float { smooth(0.39, 1, smooth(clamp((u - 0.50) / 0.50))) }
-
-    /// Down to a block and up with it. The hands close at u = 0.5. `height` is the block's centre above the feet and
-    /// `reach` its distance in front of them. The back stays bent until the block is past the knees.
-    static func lift(_ u: Float, height by: Float, reach: Float = 0.50, wide w: Float, cradles: Bool = false) -> (pose: Pose, y: Float, z: Float) {
+    /// Down to somebody who lies on the ground, with the hands under them, and up a little. They are taken at u = 0.5. Returns
+    /// where the middle of the hands is as well.
+    static func scoop(_ u: Float, height by: Float, reach: Float, wide w: Float) -> (pose: Pose, y: Float, z: Float) {
         var p = Pose()
         let up = smooth(clamp((u - 0.50) / 0.50)), down = u < 0.42 ? smooth(u / 0.42) : 1 - smooth(clamp((up - 0.35) / 0.65))
-        let q = smooth(0.10, 0.42, u), low = clamp((0.95 - by) / 0.75), far = clamp((reach - 0.50) / 0.40)
-        p.leftFoot = Pose.Foot(at: Vec3(0.21, ankle, 0.05 + 0.10 * far * down), yaw: 0.5)
-        p.rightFoot = Pose.Foot(at: Vec3(-0.21, ankle, -0.06 + 0.06 * far * down), yaw: -0.5)
-        p.hip = Vec3(0, -0.03 - 0.48 * down * low, (-0.15 * low + 0.26 * far) * down)
-        p.hipTurn = Vec3((0.46 * low + 0.20 * far) * down, 0, 0)
-        p.chest = Vec3((0.40 * mix(0.45, 1, low) + 0.25 * far) * down - 0.12 * up, 0, 0)
+        let q = smooth(0.10, 0.42, u), low = clamp((0.95 - by) / 0.75)
+        p.leftFoot = Pose.Foot(at: Vec3(0.21, ankle, 0.05), yaw: 0.5)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.21, ankle, -0.06), yaw: -0.5)
+        p.hip = Vec3(0, -0.03 - 0.48 * down * low, -0.15 * low * down)
+        p.hipTurn = Vec3(0.46 * low * down, 0, 0)
+        p.chest = Vec3(0.40 * mix(0.45, 1, low) * down - 0.12 * up, 0, 0)
         p.head = Vec3(0.30 * down - 0.05, 0, 0)
-        let y = mix(by, carried.y, up), z = mix(reach, carried.z, hooked(u))
-        hands(&p, cradles ? .cradle : .between(.press, .hook, hooked(u)), wide: w, y: y, z: z, q)
+        let y = mix(by, 1.14, up), z = mix(reach, 0.437, smooth(0.39, 1, up))
+        for side in [Float(1), -1] {
+            let hand = Pose.Hand(
+                at: Vec3(side * mix(0.30, w / 2 + 0.012, q), mix(0.80, y - 0.02, q), mix(0.06, z - 0.10, q)), elbow: Vec3(side * mix(0.4, 0.75, q), -0.5 * q, -0.75),
+                fingers: Vec3(-0.05 * side, -0.50, 0.80) * q, palm: Vec3(-0.60 * side, 0.75, 0) * q)
+            if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
+        }
         return (p, y, z)
     }
 

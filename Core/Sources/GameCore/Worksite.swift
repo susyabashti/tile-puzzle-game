@@ -217,7 +217,6 @@ public final class Worksite: Site {
     }
     override func isTradable(_ i: Int) -> Bool { slots[i].keystone == nil }
     override func seat(_ i: Int?) -> Vec3 { world(i.map { slots[$0].at } ?? Vec3(0, Float(Self.courses) * Self.courseHeight + 0.2, 0)) }
-    override var seatHeight: Float { Self.courseHeight / 2 }
 
     /// The next empty slot. A keystone is set into the front row.
     override func claim(keystone: Int?) -> Int? {

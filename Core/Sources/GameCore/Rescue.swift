@@ -42,7 +42,7 @@ final class Rescue {
             for s in [Float(1), -1] {
                 let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + 0.42
                 // the further to the left, the longer the way for everybody
-                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : 1.5)
+                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5)
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
@@ -136,7 +136,7 @@ final class Rescue {
         if u > 0.86 { return 0.5 * (1 - (u - 0.86) / 0.14) }
         return 0.5 + 0.20 * smooth(0.25, 0.42, u) * smooth(0.86, 0.68, u)
     }
-    private var lifted: (pose: Pose, y: Float, z: Float) { Acting.lift(liftAt, height: Self.gripAt, reach: 0.5, wide: 0.42, cradles: true) }
+    private var lifted: (pose: Pose, y: Float, z: Float) { Acting.scoop(liftAt, height: Self.gripAt, reach: 0.5, wide: 0.42) }
 
     private func faint() -> Bool {
         let t = (clock - Self.faintsAt) / Self.falls

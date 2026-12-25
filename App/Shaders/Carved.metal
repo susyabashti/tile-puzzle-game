@@ -69,7 +69,9 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float3 n = float3(carving.xy, sqrt(max(0., 1. - dot(carving.xy, carving.xy))));
     float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
     float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
-    if (onWall && m.glow == 3) colour = colourMap.sample(kLinear, in.uv, level(7.)).rgb;  // plain stone, or every speck at the edge would run down the side
+    // the sides of a keystone and its worn edges: too steep for a picture that was painted from the front
+    bool isSteep = m.glow == 3 && (onWall || abs(dot(normalize(cross(dfdx(in.world), dfdy(in.world))), in.axisZ)) < .55);
+    if (isSteep) colour = colourMap.sample(kLinear, in.uv, level(7.)).rgb;  // plain stone, or every speck at the edge would run down the side
     colour *= colour * m.tint;
     float deep = 0., embers = 0.;
     if (m.glow == 4) {  // what shines through the cracks of a tile, not a gem
@@ -93,7 +95,7 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
 
     if (m.fineFrequency > 0.) {  // grain you only see up close
         float vary = in.effect.z;
-        bool onSide = onWall && dot(in.wallNormal, in.axisZ) > -.5;  // and not on the back
+        bool onSide = (onWall && dot(in.wallNormal, in.axisZ) > -.5) || (isSteep && !onWall);  // and not on the back
         float2 dq = ((onSide ? float2(in.local.x + in.local.y, in.height * (m.glow == 3 ? 3. : 1.3)) : in.local) +
                      (vary > 0. ? .5 + fract(float2(vary * .713, vary * .371)) : float2(0.))) * .5 * m.fineFrequency;
         float4 ds = stoneGrain.sample(kMirror, dq), dm = metalGrain.sample(kMirror, dq);

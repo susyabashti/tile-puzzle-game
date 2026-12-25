@@ -40,15 +40,18 @@ final class Rescue {
     /// Picks whoever can be seen best and has room to lie down. Nobody down in front: no rescue.
     init?(among workers: [Crew.Worker], stones: [Body], ground: Float, edge: Float) {
         var best: (cost: Float, who: Crew.Worker, head: Float)?
-        for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.z > 2.2 && w.at.x > -2 {
+        for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.x > -4 && w.at.x < edge - 0.5 {
             for s in [Float(1), -1] {
                 let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + Self.beside
+                // before the temple there has to be room behind them for the bearers; beside it there is room everywhere
+                guard w.at.z > (middle - Self.arm > 5.9 ? -1.5 : 1.7) else { continue }
                 // the further to the left, the longer the way for everybody; and the stretcher has to be seen in front of them
-                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5) + max(0, lane - 5) * 4
+                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5) + max(0, lane - 5) * 4 + max(0, 2.2 - w.at.z) * 1.5
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }
                     if abs(z - lane) < 0.5, x > middle - 1.4 { cost += 2 }
+                    if z < w.at.z - 0.1, z > w.at.z - 0.9, abs(x - middle) < Self.arm + 0.4 { cost += 1 }
                 }
                 if cost < best?.cost ?? .infinity { best = (cost, w, s) }
             }
@@ -101,7 +104,7 @@ final class Rescue {
             let k = shift
             for (i, w) in bearers.enumerated() { w.at.z = behind(i).z + k * Self.across }
             patient.at.z = feet.z + k * Self.beside
-            patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * (Self.low - 0.03))
+            patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * (Self.low - 0.005))
             if u >= 1 { next() }
         case .walkingBack:
             let there = bearers.indices.map { walk(bearers[$0], to: [atPoles($0)], dt) }
@@ -120,7 +123,7 @@ final class Rescue {
             if stretcher.x > edge + 2 { next() }
         case .over: break
         }
-        if stage == .raising || stage == .leaving || stage == .over { patient.at.y = stretcher.y - 0.03 + 0.012 * abs(sin(bearers[0].phase * 2 * .pi)) * min(speed, 1) }
+        if stage == .raising || stage == .leaving || stage == .over { patient.at.y = stretcher.y - 0.005 + 0.012 * abs(sin(bearers[0].phase * 2 * .pi)) * min(speed, 1) }
         return landed ? feet + Vec3(head * 0.9, 0, 0) : nil
     }
     private func next() {
@@ -187,6 +190,9 @@ final class Rescue {
     /// Stones that lie where the stretcher has to pass are pushed out of its way. Returns how fast a stone at `p` has to go, or nothing.
     func pushes(_ p: Vec3) -> Float? {
         guard stage != .over, clock > Self.comeAt, p.y < ground + 0.6 else { return nil }
+        // the bearers have to get round behind whoever lies there
+        let after = feet.z - p.z
+        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after > 0.05, after < 0.95 { return -(0.5 + 1.2 * (1 - after / 0.95)) }
         let reach = Self.arm + 0.72, wide: Float = 0.62, off = p.z - spot.z
         let from = stretcher.x - reach - (stage == .coming ? 1.6 : 0), to = stretcher.x + reach + (stage == .leaving ? 1.6 : 0)
         guard p.x > from, p.x < to, abs(off) < wide else { return nil }

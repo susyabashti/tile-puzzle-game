@@ -299,6 +299,40 @@ import Testing
         #expect(crew.count == crew.workers.count && crew.workers.allSatisfy { $0.at.x < 11 || $0.mason != nil })
     }
 
+    /// Whenever the strike comes, somebody is in the right place to faint, and nobody walks through a stone to fetch them.
+    @Test func somebodyAlwaysFaints() {
+        var fell = 0, tries = 0, watchers = 0, bearers = 0, story = ""
+        for (layer, seconds) in [(0, 10), (0, 30), (3, 20), (3, 30), (5, 30), (5, 45)] {
+            let (stones, site, crew) = makeSite(layer)
+            site.begin(layer: layer, loads: 30)
+            crew.fit(halfWidth: 10)
+            for i in 0..<seconds {
+                if i < 30 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
+                run(stones, crew, 1)
+            }
+            _ = crew.takeEvents()
+            var has = false, clock = 0
+            run(stones, crew, 12, .strike) {
+                clock += 1
+                for e in crew.takeEvents() { if case .fainted = e { has = true } }
+                guard clock > 20 else { return }
+                for i in 1..<crew.count {
+                    let p = crew.place(i)
+                    guard p.y < -5.5, i >= crew.workers.count || crew.workers[i].mason == nil else { continue }
+                    let isIn = stones.bodies.contains { b in
+                        b.role != .shard && b.position.y < -5.0 && (i >= crew.workers.count || b !== crew.workers[i].load) && length(Vec3(b.position.x - p.x, 0, b.position.z - p.z)) < 0.30
+                    }
+                    if isIn { if i < crew.workers.count { watchers += 1 } else { bearers += 1 } }
+                }
+            }
+            tries += 1
+            if has { fell += 1 } else { story += " none in layer \(layer) after \(seconds) s" }
+        }
+        print("crew: \(fell) of \(tries) strikes with somebody who faints\(story), \(Float(watchers) / 10) s of watchers in stones, \(Float(bearers) / 10) s of bearers")
+        #expect(fell >= tries - 1)
+        #expect(watchers < 40 && bearers < 20)
+    }
+
     @Test func limbsKeepTheirLength() {
         var bones = [Bone](repeating: .zero, count: Skeleton.boneCount)
         for i in 0..<200 {

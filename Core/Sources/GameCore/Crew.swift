@@ -108,6 +108,8 @@ public final class Crew {
         var fade: Float = 1
         var fadeTime: Float = 0.4
         var doing = ""
+        /// Put in their place without walking there: they are found in their pose, and do not take it before everybody's eyes.
+        var isFresh = true
         var wasMoving = false
         /// How much they step on the spot, turning round.
         var shuffle: Float = 0
@@ -259,6 +261,7 @@ public final class Crew {
                 w.task = .rest
                 w.turn = stance(w, .work)
                 halt(w)
+                w.isFresh = true
                 lives[w.index].startFresh()
             } else if w.task == .rest {
                 go(w, .home, on ? wayHome(w) : [w.home])
@@ -302,6 +305,7 @@ public final class Crew {
             w.stuck = 0
             halt(w)
             w.isTreading = false
+            w.isFresh = true
         }
         settleMasons()
         for l in lives { l.startFresh() }
@@ -786,7 +790,10 @@ public final class Crew {
                     Acting.reign(&p, .points, beat: sin(own * 4.2))
                 } else {
                     p = idle(w, dt, own)
-                    (doing, fade) = ("idle\(w.way)", 0.75)
+                    doing = "idle\(w.way)"
+                    // down to the ground and up again takes longer than a hand to the hip
+                    let isLow = w.way == .sit || w.way == .squat || w.doing == "idle\(Acting.Idle.sit)" || w.doing == "idle\(Acting.Idle.squat)"
+                    fade = isLow ? 1.2 : 0.75
                 }
             }
         }
@@ -799,7 +806,8 @@ public final class Crew {
             w.fade = 0
             w.fadeTime = fade
         }
-        w.fade = min(1, w.fade + dt / w.fadeTime)
+        w.fade = w.isFresh ? 1 : min(1, w.fade + dt / w.fadeTime)
+        w.isFresh = false
         w.shown = w.fade >= 1 ? p : Pose.stepping(w.from, p, w.fade)
         w.pose = p
         w.wasMoving = w.isMoving

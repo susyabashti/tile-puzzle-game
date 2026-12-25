@@ -14,6 +14,7 @@ enum SoundFiles {
     /// The sheet that lies beside each sound.
     private struct Sheet: Decodable {
         let takes: [[Int]]?
+        let steps: [Int]?
         let loop: [Int]?
     }
     /// Silence before and after everything, for those who read a little past the ends.
@@ -27,9 +28,16 @@ enum SoundFiles {
         return nil
     }
 
-    static func takes(_ name: String) -> [Take] {
-        guard let places = sheet(name)?.takes, let whole = read(name, "flac") else { return [] }
-        return places.compactMap { cut(whole, $0) }
+    /// All takes of a sound. The burst of a match has some for every step of a chain; all others have one step.
+    static func takes(_ name: String) -> [[Take]] {
+        guard let found = sheet(name), let places = found.takes, let whole = read(name, "flac") else { return [] }
+        let all = places.compactMap { cut(whole, $0) }
+        guard let steps = found.steps, !steps.contains(where: { $0 < 1 }), steps.reduce(0, +) == all.count else { return all.isEmpty ? [] : [all] }
+        var from = 0
+        return steps.map { n -> [Take] in
+            defer { from += n }
+            return Array(all[from..<from + n])
+        }
     }
     static func loop(_ name: String) -> Take? {
         guard let place = sheet(name)?.loop, let whole = read(name, "m4a") else { return nil }

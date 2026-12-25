@@ -232,8 +232,10 @@ def write(path, x, *options):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(channels), "-i", "-", *options, str(path)], input=x.tobytes(), check=True)
 
 
-def save(name, takes, to=SOUNDS):
-    """All takes of one sound behind each other in one lossless file, and where each begins and how long it is in a small sheet beside it."""
+def save(name, takes, to=SOUNDS, steps=None):
+    """All takes of one sound behind each other in one lossless file, and where each begins and how long it is in a small sheet beside it.
+    `steps` says how many of them belong to each step of a chain, for a sound that has steps."""
+    assert steps is None or sum(steps) == len(takes), name
     wide = any(t.ndim == 2 for t in takes)
     takes = [np.stack([t, t], axis=1) if wide and t.ndim == 1 else t for t in takes]
     peak = max(np.abs(t).max() for t in takes)
@@ -244,7 +246,7 @@ def save(name, takes, to=SOUNDS):
     for t in takes:
         sheet.append([at, len(t)])
         at += len(t)
-    (Path(to) / f"{name}.json").write_text(json.dumps({"channels": 2 if wide else 1, "takes": sheet}) + "\n")
+    (Path(to) / f"{name}.json").write_text(json.dumps({"channels": 2 if wide else 1, "takes": sheet} | ({"steps": steps} if steps else {})) + "\n")
 
 
 # ---- measuring ----

@@ -129,6 +129,7 @@ final class Game {
     private var hinted: Rune?
     private var charge = 0
     private var starAt: Float = -100
+    private var matchAt: Float = -100
     /// When the last tile broke, the golden stone was set, and somebody in the crew was last heard.
     private var lastTileAt: Float = -100
     private var capstoneAt: Float = -100
@@ -514,12 +515,12 @@ final class Game {
     // MARK: What is heard
 
     /// Lets something be heard from where it happens: to the left or to the right, and softer the farther it is away.
-    private func ring(_ name: Sound.Name, at p: SIMD3<Float>? = nil, volume: Float = 1, pitch: Float = 1, after: Float = 0) {
+    private func ring(_ name: Sound.Name, step: Int = 0, at p: SIMD3<Float>? = nil, volume: Float = 1, pitch: Float = 1, after: Float = 0) {
         guard let sound, !isSkipping else { return }
         if let p {
-            sound.play(name, volume: volume * nearness(p), side: lens.project(p).x, pitch: pitch, after: after)
+            sound.play(name, step: step, volume: volume * nearness(p), side: lens.project(p).x, pitch: pitch, after: after)
         } else {
-            sound.play(name, volume: volume, pitch: pitch, after: after)
+            sound.play(name, step: step, volume: volume, pitch: pitch, after: after)
         }
     }
     /// 1 for whatever happens on the board, seen from where the camera stands while playing. The work at the wonder is about half as loud from there.
@@ -600,8 +601,9 @@ final class Game {
         switch event {
         case .swapped: ring(.slide, at: moved.map { world($0) })
         case .refused: ring(.refuse, at: moved.map { world($0) })
-        case .matched(let combo, let runes):
-            ring(.match(combo - 1))
+        case .matched(let kind, let combo, let runes):
+            ring(.match(kind), step: combo - 1, volume: matchAt == time ? 0.7 : 1)  // two at once share the moment
+            matchAt = time
             if runes > 3 { ring(.flourish, volume: runes > 4 ? 1 : 0.8) }
         case .chained(let combo, let at):
             if combo > 3 { cheer(0.6 + 0.1 * Float(min(combo, 7) - 3)) }

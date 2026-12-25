@@ -4,15 +4,15 @@ import GameCore
 extension Sound {
     enum Name: Int, CaseIterable {
         case crack, shatter, rubble, pebble, stoneFall, stoneSet, lift, boulder, keystoneFree, chisel, slide, refuse, land, shuffle, bodyFall, step, creak
-        case match0, match1, match2, match3, match4, match5, match6, match7, match8, match9, match10, flourish
+        case matchSun, matchEye, matchScarab, matchAnkh, matchLotus, matchMoon, flourish
         case popSun, popEye, popScarab, popAnkh, popLotus, popMoon
         case born, bornStar, beam, star, arc, gem1, gem2, gem3, gem4, wrath, bolt, lastTile, hint
         case levelStart, levelClear, capstone, wonderDone, warning, walkout
         case press, back, hover, opens, closes, turnsOn, turnsOff, tick
         case cheer, cheerBig, gasp, grumble, effort
 
-        /// The burst for a step of a chain, 0 for the first match.
-        static func match(_ step: Int) -> Name { Name(rawValue: Name.match0.rawValue + min(max(step, 0), 10)) ?? .match0 }
+        /// The burst when runes of one kind meet, in the voice of that kind. A star that meets a star is as bright as the sun.
+        static func match(_ kind: RuneKind) -> Name { (kind.isPlain ? Name(rawValue: Name.matchSun.rawValue + kind.rawValue) : nil) ?? .matchSun }
         /// What one kind of rune adds as it bursts.
         static func pop(_ kind: RuneKind) -> Name? { kind.isPlain ? Name(rawValue: Name.popSun.rawValue + kind.rawValue) : nil }
         /// The ruby that has just filled up, 1 to 4.
@@ -64,6 +64,12 @@ extension Sound {
         let release: Float
     }
 
+    /// What every further step of a chain adds, in dB: to the sound itself, and to the room that the music makes for it.
+    struct Growth {
+        var level: Float = 0
+        var music: Float = 0
+    }
+
     struct Entry {
         let file: String
         let bus: Bus
@@ -75,6 +81,7 @@ extension Sound {
         /// How many a second are enough. None: as many as there are.
         var most: Float = 0
         var dip: Dip?
+        var growth = Growth()
 
         /// How many may come at once after a quiet moment.
         var reserve: Float { max(3, most * 0.4) }
@@ -85,10 +92,9 @@ extension Sound {
     }
 
     /// A match and the stone that breaks under it are two layers of one blow, and equally strong. With every step of a chain it grows, and the music makes more room.
-    private static func match(_ step: Int) -> Entry {
+    private static func match(_ kind: String) -> Entry {
         Entry(
-            file: "match_\(step)", bus: .magic, level: -17.5 + 0.2 * Float(min(step, 8)), manner: .merges, isTuned: true,
-            dip: Dip(music: 2.2 + 0.3 * Float(step), rest: 0, release: 0.35))
+            file: "match_" + kind, bus: .magic, level: -17.5, manner: .merges, isTuned: true, dip: Dip(music: 2.2, rest: 0, release: 0.35), growth: Growth(level: 0.2, music: 0.3))
     }
 
     static func entry(_ n: Name) -> Entry {
@@ -117,7 +123,12 @@ extension Sound {
         case .grumble: Entry(file: "grumble", bus: .crew, level: -31, manner: .merges)
         case .effort: Entry(file: "effort", bus: .crew, level: -38, most: 3)
 
-        case .match0, .match1, .match2, .match3, .match4, .match5, .match6, .match7, .match8, .match9, .match10: match(n.rawValue - Name.match0.rawValue)
+        case .matchSun: match("sun")
+        case .matchEye: match("eye")
+        case .matchScarab: match("scarab")
+        case .matchAnkh: match("ankh")
+        case .matchLotus: match("lotus")
+        case .matchMoon: match("moon")
         case .flourish: Entry(file: "flourish", bus: .magic, level: -19, manner: .merges, isTuned: true, dip: Dip(music: 3.5, rest: 0, release: 0.4))
         case .popSun: Entry(file: "pop_sun", bus: .magic, level: -21, manner: .sparse, isTuned: true)
         case .popEye: Entry(file: "pop_eye", bus: .magic, level: -21, manner: .sparse, isTuned: true)

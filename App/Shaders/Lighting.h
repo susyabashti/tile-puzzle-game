@@ -61,21 +61,26 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
     float z = s.z - .0004, texel = c.frame.shadowTexel;
     float j = fract(52.9829189 * fract(dot(pixel, float2(.06711056, .00583715)))) * 6.2831853;
     float2x2 turn = float2x2(cos(j), sin(j), -sin(j), cos(j));
+    const float widest = 14.;
     float blocker = 0., hits = 0.;
     for (int i = 0; i < 8; i++) {
         float2 o = turn * (sqrt((float(i) + .5) / 8.) * float2(cos(float(i) * 2.399963), sin(float(i) * 2.399963)));
-        float d = c.shadowMap.sample(kNearest, s.xy + o * texel * 9., map);
+        float d = c.shadowMap.sample(kNearest, s.xy + o * texel * widest, map);
         if (d < z) { blocker += d; hits += 1.; }
     }
     if (hits < .5) return 1.;
-    float spread = clamp((z - blocker / hits) * softness, 1.2, 14.), lit = 0.;
-    for (int i = 0; i < 16; i++) {
-        float k = float((i * 5 + 15) & 15);  // the outermost first, so deep shadow is known after a few looks
-        float2 o = turn * (sqrt((k + .5) / 16.) * float2(cos(k * 2.399963), sin(k * 2.399963)));
+    float spread = clamp((z - blocker / hits) * softness, 1.2, widest), lit = 0.;
+    // The first few looks go all over the disc, so they are enough in deep shadow. Not where the edge of a wide shadow passes:
+    // there they would leave dots, and it takes twice as many looks as anywhere else.
+    bool isPlain = spread < 4. || hits > 7.5;
+    for (int i = 0; i < 32; i++) {
+        float k = float(i < 16 ? 2 * ((i * 5 + 15) & 15) + 1 : 2 * (i - 16));
+        float2 o = turn * (sqrt((k + .5) / 32.) * float2(cos(k * 2.399963), sin(k * 2.399963)));
         lit += c.shadowMap.sample_compare(kShadow, s.xy + o * texel * spread, map, z);
-        if (i == 4 && (lit < .01 || lit > 4.99)) return lit * .2;
+        if (i == 4 && isPlain && (lit < .01 || lit > 4.99)) return lit * .2;
+        if (i == 15 && (spread < 4. || lit < .01 || lit > 15.99)) return lit / 16.;
     }
-    return lit / 16.;
+    return lit / 32.;
 }
 
 struct Lobe {

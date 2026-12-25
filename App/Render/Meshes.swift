@@ -75,6 +75,18 @@ struct Outline {
         buildWalls(edges)
     }
 
+    /// The same with a flat back, for a plate that comes off the board and can be seen from all sides.
+    func backed() -> Outline {
+        var out = self, behind: [UInt32: UInt32] = [:]
+        for t in stride(from: 0, to: indices.count, by: 3) where indices[t..<t + 3].allSatisfy({ walls[Int($0)] == 0 }) {
+            for i in [indices[t], indices[t + 2], indices[t + 1]] {
+                if behind[i] == nil { behind[i] = out.add(SIMD3(positions[Int(i)].x, positions[Int(i)].y, 0), [0, 0, -1], wall: true) }
+                out.indices.append(behind[i]!)
+            }
+        }
+        return out
+    }
+
     /// One convex piece of a broken plate: a face, a back and rough sides.
     init(convex ring: [SIMD2<Float>]) {
         let middle = ring.reduce(SIMD2<Float>.zero, +) / Float(ring.count)

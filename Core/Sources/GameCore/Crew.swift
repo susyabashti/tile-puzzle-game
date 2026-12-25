@@ -145,7 +145,7 @@ public final class Crew {
     private(set) var isGathered = false
     /// Who faints and who carries them off, once everybody is on strike.
     private var rescue: Rescue?
-    private var edge: Float = 10.6
+    private(set) var edge: Float = 10.6
     /// How much faster than usual time runs for everyone.
     public var rush: Float = 1
     /// The last stones: whoever has empty hands runs.
@@ -384,7 +384,9 @@ public final class Crew {
                         }
                     }
                     if isBlocked(0.28) || workers.contains(where: { $0 !== w && isTaken(spot, by: $0) }) { continue }
-                    let cost = length(Vec3(spot.x - w.at.x, 0, spot.z - w.at.z)) + gap * 4 + a * 0.5 + (isBlocked(0.36) ? 2 : 0)
+                    var cost = length(Vec3(spot.x - w.at.x, 0, spot.z - w.at.z)) + gap * 4 + a * 0.5 + (isBlocked(0.36) ? 2 : 0)
+                    // rather not turn round with a block right before the pharaoh
+                    if let king = workers.first, king.isForeman, length(Vec3(spot.x - king.at.x, 0, spot.z - king.at.z)) < 0.95 { cost += 4 }
                     if cost < best?.cost ?? .infinity { best = (cost, b, spot, atan2(-n.x, -n.z)) }
                 }
             }
@@ -445,7 +447,7 @@ public final class Crew {
         return [clearOfHomes(out, w), clearOfHomes(there, w), b]
     }
 
-    private func go(_ w: Worker, _ task: Task, _ path: [Vec3]) {
+    func go(_ w: Worker, _ task: Task, _ path: [Vec3]) {
         w.task = task
         w.path = path
         w.step = 0
@@ -523,12 +525,11 @@ public final class Crew {
 
         switch w.task {
         case .rest, .home:
-            if !w.isForeman {
-                w.pause -= dt
-                if w.pause < 0 {
-                    if findStone(w) { return }
-                    w.pause = dice.range(0.15, 0.5)
-                }
+            w.pause -= dt
+            if w.pause < 0 {
+                if !w.isForeman, findStone(w) { return }
+                w.pause = dice.range(0.15, 0.5)
+                if w.task == .rest, makeWay(w) { return }
             }
             if w.task == .home, walk(w, isGathered ? 2.8 : 1.1, dt) { w.task = .rest }
 

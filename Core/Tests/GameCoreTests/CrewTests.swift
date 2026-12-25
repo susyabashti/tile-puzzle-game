@@ -322,7 +322,12 @@ import Testing
                     let isIn = stones.bodies.contains { b in
                         b.role != .shard && b.position.y < -5.0 && (i >= crew.workers.count || b !== crew.workers[i].load) && length(Vec3(b.position.x - p.x, 0, b.position.z - p.z)) < 0.30
                     }
-                    if isIn { if i < crew.workers.count { watchers += 1 } else { bearers += 1 } }
+                    if isIn {
+                        if i < crew.workers.count { watchers += 1 } else {
+                            bearers += 1
+                            if bearers % 3 == 1 { story += " [\(layer)/\(seconds) s: \(clock) \(crew.rescue!.stage) bearer \(i - crew.workers.count) at \(p.x), \(p.z)]" }
+                        }
+                    }
                 }
             }
             tries += 1

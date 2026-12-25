@@ -70,7 +70,8 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
     float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
     // the sides of a keystone and its worn edges: too steep for a picture that was painted from the front
-    bool isSteep = m.glow == 3 && (onWall || abs(dot(normalize(cross(dfdx(in.world), dfdy(in.world))), in.axisZ)) < .55);
+    float3 facet = cross(dfdx(in.world), dfdy(in.world));
+    bool isSteep = m.glow == 3 && (onWall || abs(dot(facet, in.axisZ)) < .55 * length(facet));
     if (isSteep) colour = colourMap.sample(kLinear, in.uv, level(7.)).rgb;  // plain stone, or every speck at the edge would run down the side
     colour *= colour * m.tint;
     float deep = 0., embers = 0.;

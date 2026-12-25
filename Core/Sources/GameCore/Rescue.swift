@@ -104,7 +104,7 @@ final class Rescue {
             let k = shift
             for (i, w) in bearers.enumerated() { w.at.z = behind(i).z + k * Self.across }
             patient.at.z = feet.z + k * Self.beside
-            patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * (Self.low - 0.005))
+            patient.at.y = max(ground + (lifted.y - Self.gripAt) * patient.scale * grip, ground + k * Self.low)
             if u >= 1 { next() }
         case .walkingBack:
             let there = bearers.indices.map { walk(bearers[$0], to: [atPoles($0)], dt) }
@@ -123,7 +123,7 @@ final class Rescue {
             if stretcher.x > edge + 2 { next() }
         case .over: break
         }
-        if stage == .raising || stage == .leaving || stage == .over { patient.at.y = stretcher.y - 0.005 + 0.012 * abs(sin(bearers[0].phase * 2 * .pi)) * min(speed, 1) }
+        if stage == .raising || stage == .leaving || stage == .over { patient.at.y = stretcher.y + 0.012 * abs(sin(bearers[0].phase * 2 * .pi)) * min(speed, 1) }
         return landed ? feet + Vec3(head * 0.9, 0, 0) : nil
     }
     private func next() {
@@ -204,7 +204,9 @@ final class Rescue {
     /// Where somebody with a block should go before putting it down, or nothing when it is in nobody's way here.
     func keepsFree(_ p: Vec3) -> Vec3? {
         let off = p.z - spot.z
-        guard stage.rawValue < Stage.leaving.rawValue, p.x > spot.x - Self.arm - 0.7, abs(off) < 0.85 else { return nil }
+        // the bearers walk round both ends to get behind whoever lies there
+        let isBehind = off < 0 && off > -1.5 && abs(p.x - spot.x) < Self.arm + 0.9
+        guard stage.rawValue < Stage.leaving.rawValue, isBehind || (p.x > spot.x - Self.arm - 0.7 && abs(off) < 0.85) else { return nil }
         return Vec3(0, 0, off < 0 ? -1 : 1)
     }
     /// Where somebody at `p` should go to be out of the way, or nothing.

@@ -1,21 +1,5 @@
 import Foundation
 
-/// How one worker looks. Kinds are numbers because the shader paints them.
-public struct WorkerLook: Sendable {
-    /// 0 light ... 2 dark
-    public var skin: Float
-    /// 0 cropped, 1 wig, 2 headcloth
-    public var hair: Float
-    /// 0 blue, 1 red, 2 ochre, 3 teal, 4 purple
-    public var accent: Float
-    /// 0 none, 1 beads, 2 collar and bands
-    public var extra: Float
-    /// 0...1; below zero: striped cloth and a trimmed hem
-    public var beard: Float
-    public var grey: Float
-    public var girth: Float
-}
-
 /// The people who build. Blocks exist only because a tile broke on the board: they fall, lie about, get carried up the ramp
 /// and are laid on the wonder one by one; masons then dress each stone. With no block to carry, the crew rests.
 public final class Crew {
@@ -32,7 +16,7 @@ public final class Crew {
         case fainted(Vec3)
     }
 
-    public enum Tool: Int, Sendable { case staff, chisel, mallet, sign, stretcher }
+    public enum Tool: Int, Sendable { case chisel, mallet, sign, stretcher }
     public struct Prop: Sendable {
         public var tool: Tool
         public var at: Vec3
@@ -46,10 +30,11 @@ public final class Crew {
         let isForeman: Bool
         /// Which mason this is, or nothing for those who carry.
         let mason: Int?
-        let look: WorkerLook
         /// A number of their own, 0...1.
         let own: Float
-        let scale: Float
+        /// World units to their metre, and how wide they are against the others.
+        var scale: Float
+        var girth: Float = 1
         var home: Vec3
         var homeTurn: Float = 0
 
@@ -95,7 +80,7 @@ public final class Crew {
         var slot: Int?
         /// Whether it is settled where the block goes.
         var isBound = false
-        var reach: Float = 0.44
+        var reach: Float = 0.50
         var grabbedAt = Vec3.zero
         var grabbedTurn = Turn.none
         /// The way the block is turned in the hands.
@@ -117,18 +102,16 @@ public final class Crew {
         var fadeTime: Float = 0.4
         var doing = ""
         var wasMoving = false
-        var blink: Float
         /// How much they step on the spot, turning round.
         var shuffle: Float = 0
         var beat: Float = 0
         var hits = false
         var mallet: Float = 1
 
-        init(_ i: Int, mason: Int?, look: WorkerLook, home: Vec3) {
+        init(_ i: Int, mason: Int?, home: Vec3) {
             index = i
             isForeman = i == 0
             self.mason = mason
-            self.look = look
             self.home = home
             at = home
             let mine = (Float(i) * 0.618).truncatingRemainder(dividingBy: 1)
@@ -138,7 +121,6 @@ public final class Crew {
             pause = Float(i) * 0.12
             wayFor = 5 + Float(i) * 1.3
             phase = Float(i) * 0.37
-            blink = 1 + Float(i) * 0.5
         }
     }
 
@@ -163,19 +145,28 @@ public final class Crew {
     public var isLate = false
     public private(set) var events: [Event] = []
 
+    /// The bodies, by number, with the two bearers last. Until they are known, nobody has a face to pull or clothes that swing.
+    public var figures: [Figure] = [] {
+        didSet {
+            for i in lives.indices { lives[i] = Life(i < figures.count ? figures[i] : nil) }
+            for w in workers + (rescue?.bearers ?? []) { fit(w) }
+        }
+    }
+    private var lives: [Life]
+    /// Whether everybody is alive in every detail, and not only those in front, for a camera that goes close to the building site.
+    public var isWatchedClosely = false
+
     // what to draw
     public private(set) var bones: [Bone]
     public private(set) var props: [Prop] = []
     public var count: Int { workers.count + (rescue == nil ? 0 : 2) }
-    public func look(_ i: Int) -> WorkerLook { person(i).look }
-    public func eyes(_ i: Int) -> (gaze: SIMD2<Float>, closed: Bool) { (person(i).shown.gaze, person(i).blink < 0) }
     public func place(_ i: Int) -> Vec3 { person(i).at }
+    /// World units to one metre of this person.
+    public func scale(_ i: Int) -> Float { person(i).scale }
+    /// Face, sweat, flesh, clothes and hands of this person, for as long as `figures` stays the same.
+    public func life(_ i: Int) -> Life { lives[i] }
     private func person(_ i: Int) -> Worker { i < workers.count ? workers[i] : rescue!.bearers[i - workers.count] }
 
-    private static let looks: [WorkerLook] = [
-        (0.55, 2, 3, 2, -1, 0, 1.06), (0.8, 0, 0, 0, 0.55, 0, 1), (1.25, 1, 1, 1, 0, 0, 1.03), (1.6, 0, 2, 1, 0, 0, 1.05), (0.35, 2, 0, 0, 0.7, 0, 0.98), (1.0, 1, 3, 0, 0, 0, 1),
-        (1.8, 2, 1, 0, 0, 0, 1.02), (0.6, 0, 1, 1, 0.9, 0.7, 0.97), (1.4, 0, 0, 0, 0.35, 0, 1.08), (0.9, 2, 2, 0, 0, 0, 1), (1.1, 1, 4, 1, 0, 0, 0.98), (0.45, 0, 3, 0, 0.6, 0, 1.04),
-    ].map { WorkerLook(skin: $0.0, hair: $0.1, accent: $0.2, extra: $0.3, beard: $0.4, grey: $0.5, girth: $0.6) }
     private static let ways: [Acting.Idle] = [.hips, .shade, .squat, .talk, .arms, .brow, .squat, .hips, .stretch, .talk, .sit, .shade]
     /// Resting places: beside the plinth and along the front, clear of where stone lands.
     private static let homes: [(Float, Float)] = [
@@ -188,18 +179,12 @@ public final class Crew {
         self.stones = stones
         ground = stones.ground
         workers = (0..<carriers + masons).map { i in
-            var l = Self.looks[i % 12]
-            if i >= 12 {  // the same faces, dressed differently
-                l.hair = Float((Int(l.hair) + 1) % 3)
-                l.accent = Float((Int(l.accent) + 2) % 5)
-                l.beard = 0.6 - l.beard * 0.4
-            }
-            if i == 13 { l.grey = 0.8 }
             let h = Self.homes[i % Self.homes.count]
-            return Worker(i, mason: i >= carriers ? i - carriers : nil, look: l, home: Vec3(h.0, stones.ground, h.1))
+            return Worker(i, mason: i >= carriers ? i - carriers : nil, home: Vec3(h.0, stones.ground, h.1))
         }
         for w in workers { w.way = Self.ways[w.index % 12] }
         bones = Array(repeating: .zero, count: (workers.count + 2) * Skeleton.boneCount)
+        lives = (0..<workers.count + 2).map { _ in Life(nil) }
         settleMasons()
     }
 
@@ -215,6 +200,11 @@ public final class Crew {
             spread = k
         }
         settleMasons()
+    }
+    private func fit(_ w: Worker) {
+        guard w.index < figures.count else { return }
+        w.scale = 0.80 * figures[w.index].scale
+        w.girth = figures[w.index].girth
     }
     private func settleMasons() {
         for w in workers {
@@ -262,6 +252,7 @@ public final class Crew {
                 w.task = .rest
                 w.turn = stance(w, .work)
                 halt(w)
+                lives[w.index].startFresh()
             } else if w.task == .rest {
                 go(w, .home, on ? wayHome(w) : [w.home])
             }
@@ -306,6 +297,7 @@ public final class Crew {
             w.isTreading = false
         }
         settleMasons()
+        for l in lives { l.startFresh() }
     }
 
     // MARK: Time
@@ -317,7 +309,10 @@ public final class Crew {
             events.append(.laid(a.body, slot: nil, at: a.at))
             stones.remove(a.body)
         }
-        if mood == .strike, rescue == nil { rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge) }
+        if mood == .strike, rescue == nil {
+            rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge)
+            for w in rescue?.bearers ?? [] { fit(w) }
+        }
         let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
         for _ in 0..<n {
             time += part
@@ -350,6 +345,8 @@ public final class Crew {
         for w in workers + (rescue?.bearers ?? []) {
             choosePose(w, dt * rush, mood)
             show(w, mood)
+            let now = doing(w, mood)
+            bones.withUnsafeBufferPointer { lives[w.index].step(dt * rush, $0.baseAddress! + w.index * Skeleton.boneCount, now) }
         }
         if let rescue, !rescue.isOver { props.append(Prop(tool: .stretcher, at: rescue.stretcher, turn: .none)) }
     }
@@ -689,6 +686,8 @@ public final class Crew {
         return abs(w.grip.apply(Vec3(b.half.x, 0, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, b.half.y, 0)).x) * 2 / w.scale + abs(w.grip.apply(Vec3(0, 0, b.half.z)).x) * 2 / w.scale
     }
 
+    private func holdsSign(_ w: Worker) -> Bool { w.index % 2 == 0 && !w.isForeman }
+
     /// Decides what the body is doing, then eases into it from whatever it did last.
     private func choosePose(_ w: Worker, _ dt: Float, _ mood: Mood) {
         let own = time + w.own * 40
@@ -700,15 +699,16 @@ public final class Crew {
         } else if let part = rescue?.act(w, dt) {
             (p, doing, fade) = part
         } else if mood == .strike, !w.isMoving {
-            let a = Acting.protest(time, w.own, sign: w.index % 2 == 0)
+            let a = Acting.protest(time, w.own, sign: holdsSign(w))
             (p, doing, fade) = (a.pose, "strike", 0.35)
+            if w.isForeman { p = Acting.wait(.hips, own, w.own); Acting.reign(&p, .raised, beat: a.beat) }
             w.beat = a.beat
         } else if w.isMoving {
             let load: Float = w.task == .haul && w.setDown == 0 ? 1 : 0, speed = w.speed / w.scale
             p = stride(w, speed, load, dt)
             if abs(w.slope) > 0.02 { Acting.climb(&p, w.slope) }
-            if load > 0 { Acting.hold(&p, wide: width(w)) }
-            if w.isForeman { Acting.staff(&p) }
+            if load > 0 { Acting.hold(&p, wide: width(w), slope: w.slope) }
+            if w.isForeman { Acting.reign(&p, walks: true) }
             doing = load > 0 ? "haul" : "walk"
         } else {
             switch w.task {
@@ -719,7 +719,7 @@ public final class Crew {
                 (p, doing) = (Acting.lift(1 - w.clock, height: site.seatHeight / w.scale, reach: 0.6 / w.scale, wide: width(w)).pose, "lay")
             case .haul:  // waiting on the ramp, block in hand
                 p = Pose()
-                Acting.hold(&p, wide: width(w))
+                Acting.hold(&p, wide: width(w), slope: w.slope)
                 doing = "hold"
             case .dress:
                 let a = Acting.chisel(time + w.own, clamp(1 - (w.clock - w.dressing + 0.1) * 3))
@@ -729,13 +729,15 @@ public final class Crew {
                 w.hits = a.hit
             case .fetch, .back, .home, .toStone:  // about to go, or letting somebody pass
                 p = Pose()
-                if w.isForeman { Acting.staff(&p) }
+                if w.isForeman { Acting.reign(&p) }
                 doing = "stand"
             default:
                 if resting, mood == .cheer {
                     (p, doing) = (Acting.cheer(time, w.own), "cheer")
+                    if w.isForeman { p = Acting.wait(.hips, own, w.own); Acting.reign(&p, .raised) }
                 } else if w.isForeman, isBusy {
                     (p, doing, fade) = (Acting.order(own), "order", 0.5)
+                    Acting.reign(&p, .points, beat: sin(own * 4.2))
                 } else {
                     p = idle(w, dt, own)
                     (doing, fade) = ("idle\(w.way)", 0.75)
@@ -765,8 +767,6 @@ public final class Crew {
         } else {
             turn(w, to: w.facing, dt)
         }
-        if rescue?.tilt ?? 0 < 1.5 || w !== rescue?.patient { w.blink -= dt }
-        if w.blink < -0.13 { w.blink = dice.range(1.5, 5.5) }
         if w.isMoving, !w.isTreading, dice.unit() < dt * 3 { events.append(.stepped(w.at)) }
     }
 
@@ -806,7 +806,7 @@ public final class Crew {
         }
         if w.isForeman, w.way == .squat || w.way == .sit || w.way == .stretch { w.way = .shade }
         var p = Acting.wait(w.way, own, w.own)
-        if w.isForeman { Acting.staff(&p) }
+        if w.isForeman { Acting.reign(&p, w.way == .talk ? .free : .hangs) }
         if alert > 0, w.mason == nil {
             let k = clamp(alert * 2)
             p.head.x = mix(p.head.x, -0.42, k)
@@ -818,7 +818,7 @@ public final class Crew {
         if w.mason != nil { return w.homeTurn }
         let x = w.home.x
         if isGathered { return site.turn - (Float(w.index) - 8) * 0.03 }
-        if w.isForeman, isBusy, mood != .strike { return 0.35 }
+        if w.isForeman, isBusy, mood != .strike { return 0.8 }  // the way is on his left
         if mood == .cheer { return -x * 0.05 }
         switch w.way {
         case .talk: return x > 0 ? -0.75 : 0.75
@@ -833,9 +833,9 @@ public final class Crew {
     private func show(_ w: Worker, _ mood: Mood) {
         let tilt = w === rescue?.patient ? rescue!.tilt : 0
         // lying down, the back rests on the ground and not the middle of the body
-        let root = Skeleton.Root(at: w.at + Vec3(0, 0.012 + 0.125 * w.look.girth * w.scale * sin(tilt), 0), yaw: w.turn, scale: w.scale, tilt: tilt)
+        let root = Skeleton.Root(at: w.at + Vec3(0, 0.012 + 0.125 * w.girth * w.scale * sin(tilt), 0), yaw: w.turn, scale: w.scale, tilt: tilt)
         let hands = bones.withUnsafeMutableBufferPointer {
-            Skeleton.solve(w.shown, root, girth: w.look.girth, into: $0.baseAddress! + w.index * Skeleton.boneCount)
+            Skeleton.solve(w.shown, root, girth: w.girth, into: $0.baseAddress! + w.index * Skeleton.boneCount)
         }
         carry(w)
 
@@ -845,11 +845,7 @@ public final class Crew {
         func off(_ p: Vec3) -> Vec3 { root.turned(p) * w.scale }
         let strike = mood == .strike
         if w.index >= workers.count || w === rescue?.patient { return }
-        if w.isForeman {
-            var at = hands.right
-            if !strike { at.y = w.at.y + 0.975 * w.scale }
-            props.append(Prop(tool: .staff, at: at, turn: turned(strike ? 0 : -0.06)))
-        } else if strike, w.index % 2 == 0, w.fade > 0.6, !w.isMoving, w.setDown == 0 || w.setDown >= 1 {
+        if strike, holdsSign(w), w.fade > 0.6, !w.isMoving, w.setDown == 0 || w.setDown >= 1 {
             props.append(Prop(tool: .sign, at: hands.right + off(Vec3(0, 0.05, 0.04)), turn: turned(0.05, 0.16 * w.beat)))
         }
         if w.mason != nil, !w.isTreading {
@@ -880,7 +876,7 @@ public final class Crew {
             }
         }
         var at = w.at + ahead * (z * k), turn = Turn(axis: Vec3(0, 1, 0), angle: w.turn) * w.grip
-        at.y += y * k + (w.task == .haul ? w.slope * z * k * 0.35 : 0)
+        at.y += y * k + (w.task == .haul ? Acting.rise(w.slope) * k : 0)
         if w.task == .lift {
             let u = smooth(clamp((w.clock - 0.5) / 0.3))
             at.x = mix(w.grabbedAt.x, at.x, u)
@@ -897,5 +893,99 @@ public final class Crew {
         b.turn = turn
         b.lastPosition = at
         b.lastTurn = turn
+    }
+    // MARK: How they feel
+
+    /// What the pose in `w.doing` means for the face, the breath and the hands.
+    private func doing(_ w: Worker, _ mood: Mood) -> Doing {
+        let isClimbing = w.slope > 0.02 || w.at.y > ground + 0.1
+        var d = Doing(isNear: w.at.z > -8 || isWatchedClosely, ground: w.at.y)
+        switch w.doing {
+        case "haul": (d.effort, d.load) = (isClimbing ? 0.75 : 0.66, 1)
+        case "hold": (d.effort, d.load) = (0.62, 1)
+        case "lift", "lay":
+            // the bearers have no clock for it, and share the weight of the one they lift
+            let u = w.task == .lay ? 1 - w.clock : w.clock, isBearer = w.index >= workers.count
+            d.hold = isBearer ? 0.5 : max(0.25 * smooth(0.34, 0.46, u), Acting.hooked(u))
+            d.load = isBearer ? 0.6 : smooth(0.44, 0.56, u)
+            d.effort = mix(0.45, 0.95, d.load)
+            if d.load > 0.5 { d.mood = .teeth }
+            d.sight = w.load?.position ?? (w.task == .lay ? site.seat(w.slot) : rescue?.stretcher)
+        case "set" where w.index < workers.count: (d.effort, d.load) = (0.6, 1 - w.setDown)
+        case "bear", "set", "raise":
+            (d.effort, d.load, d.grip) = (w.run > 0.5 ? 0.5 : 0.65, 0.5, .one)
+            d.sight = rescue?.stretcher
+        case "dress":
+            (d.effort, d.load, d.mood) = (0.42, 0.2, .concentrating)
+            d.sight = w.slot.map { site.chiselPoint($0) }
+        case "walk": d.effort = w.isTreading ? 0.55 : w.run > 0.5 ? 0.5 : 0.28
+        case "strike", "cheer": d.effort = w.isForeman ? 0.1 : 0.32
+        case "sway", "lie", "carried":
+            (d.effort, d.mood) = (0.12, .exhausted)
+            d.isUnconscious = (rescue?.tilt ?? 0) > 0.3
+            return d
+        default: rest(w, &d)
+        }
+        if let b = w.load, b.isHeld, w.setDown < 1, w.task != .lift, w.task != .lay { d.hold = 1 }
+        if w.isForeman || w.mason != nil && !w.isTreading { d.grip = .one }
+
+        guard w.index < workers.count else { return d }
+        if mood == .strike {
+            d.mood = .stern
+            if w.doing == "strike" {
+                if holdsSign(w) { d.grip = .one } else { d.grip.y = 1 }
+                if !w.isForeman { d.voice = max(0, w.beat) }
+                d.sight = rescue?.lying?.head ?? Self.player
+            }
+        } else if mood == .cheer {
+            d.mood = w.isForeman ? .content : .joy
+            if w.doing == "cheer", !w.isForeman { d.voice = 0.6 * max(0, sin(time * 2.6 + w.own * 6)) }
+        } else if w.isForeman, w.doing == "order" {
+            d.mood = .pride
+            d.voice = 0.4 * smooth(0.2, 0.6, sin(time * 0.7))
+        }
+        return d
+    }
+    /// Whoever waits looks about, talks, and sees what happens on the board.
+    private func rest(_ w: Worker, _ d: inout Doing) {
+        guard w.task == .rest else { return }
+        if alert > 0, w.mason == nil {
+            d.sight = Self.board
+            // the pharaoh has seen it all before
+            d.mood = alert > 0.7 && !w.isForeman ? .surprise : .content
+            return
+        }
+        guard w.doing != "order" else { return }
+        switch w.way {
+        case .talk:
+            let near = workers.filter { $0 !== w && $0.task == .rest && length($0.at - w.at) < 3 }.min { length($0.at - w.at) < length($1.at - w.at) }
+            d.sight = near.map { $0.at + Vec3(0, 1.6 * $0.scale, 0) }
+            // while the hand moves
+            if sin((time + w.own * 40) * 0.55 + w.own * 6) > 0 { d.voice = 0.45 }
+        case .hips, .arms: d.sight = Self.player
+        case .shade, .brow, .squat, .sit, .stretch: d.sight = Self.board
+        }
+    }
+    private static let board = Vec3(0, -1, 0.4), player = Vec3(0, -0.5, 31)
+}
+
+extension Acting {
+    enum Flail { case hangs, points, raised, free }
+
+    /// The arms of the pharaoh: his left fist holds the crook before the chest, the right one the flail. Both go with the shoulders.
+    static func reign(_ p: inout Pose, _ flail: Flail = .hangs, beat: Float = 0, walks: Bool = false) {
+        let left = Skeleton.shoulder(p, 1), right = Skeleton.shoulder(p, -1)
+        p.leftHand = Pose.Hand(at: left + Vec3(-0.224, -0.182, 0.222), elbow: Vec3(1, -0.55, -0.1), fingers: Vec3(-0.882, -0.461, 0.088), palm: Vec3(-0.15, 0, -1))
+        switch flail {
+        case .hangs:
+            // walking, a little of the swing is left
+            let swing = walks ? (p.rightHand.at - right - Vec3(-0.12, -0.46, 0.06)) * 0.3 : .zero
+            p.rightHand = Pose.Hand(at: right + Vec3(-0.141, -0.437, 0.172) + swing, elbow: Vec3(-0.75, 0.1, -1), fingers: Vec3(-0.042, -0.621, 0.419), palm: Vec3(0.8, 0, 0))
+        case .points:
+            p.rightHand = Pose.Hand(at: right + Vec3(0.16, 0.03 + 0.03 * beat, 0.45), elbow: Vec3(-0.6, -0.9, -0.1), fingers: Vec3(0.33, 0.08, 0.92), palm: Vec3(0.9, 0, -0.2))
+        case .raised:
+            p.rightHand = Pose.Hand(at: right + Vec3(-0.13, 0.30 + 0.05 * beat, 0.20), elbow: Vec3(-1, -0.5, -0.1), fingers: Vec3(0, 0.80, 0.45), palm: Vec3(0.75, 0, -0.3))
+        case .free: break
+        }
     }
 }

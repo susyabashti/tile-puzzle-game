@@ -27,9 +27,9 @@ struct Scene {
     /// The same under things that lie on the ground: x, z, half width and strength.
     var groundContacts: [SIMD4<Float>] = []
     var particles: [ParticleData] = []
-    /// Everybody's skeletons, one after the other, and how they look.
+    /// Everybody's skeletons, one after the other, where they are, and what faces, flesh and clothes are doing.
     var bones: [Bone] = []
-    var people: [(isNear: Bool, data: PersonData)] = []
+    var people: [(at: SIMD3<Float>, life: Life)] = []
     var tools: [Crew.Tool: [InstanceData]] = [:]
     /// The pyramid and its ramp, or one of the other wonders and its crane.
     var site = SiteScene()

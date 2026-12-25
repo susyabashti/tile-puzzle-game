@@ -216,10 +216,44 @@ struct StoneMaterial {
     float pad2;
 };
 
-// How one worker looks. The painting itself is in People.metal.
+// What stays the same about one person, read from People.pack.
+struct BodyData {
+    vector_float4 legPlaces[4];  // thigh: height of its upper and lower end, its middle (x, z) at the upper one; the middle at the lower one; then the shin
+    vector_float4 legShape[48];  // how far the skin is from there: 8 heights of 12 directions for the thigh, then for the shin
+    vector_float4 eyes[2];       // middle of each eyeball, its size
+    vector_float3 skin;
+    float kiltStep;              // rows of the hanging cloth to the metre
+    vector_float3 dye;
+    float lidWidth;              // half of it
+    vector_float3 linen;
+    int32_t first;               // the first of this person's points
+    int32_t head;                // slices of the pictures
+    int32_t body;
+    int32_t wear;
+    int32_t pad0;
+};
+
+// How one person is at this moment.
 struct PersonData {
-    vector_float4 dress;     // skin, hair, accent, extras
-    vector_float4 face;      // beard, grey, eyes closed, girth
-    vector_float4 gaze;      // where the eyes look (x, y), scale, which bones
+    vector_float4 gaze;      // where the left and the right eye turn: down and to the person's left, in radians
+    vector_float4 lids;      // edges above and below the left and the right eye, from the middle of the eyeball
+    vector_float4 folds;     // forehead, between the brows, smile lines, blood in the cheeks
+    vector_float4 sweat;     // how wet, how far it has run
+    int32_t bones;           // where this person's bones, soft points with the cloth behind them, and shapes start
+    int32_t flesh;
+    int32_t shapes;
+    int32_t shapeCount;
+};
+
+// One shape of face or body at work: a run of points that it moves.
+struct ShapeData {
+    int32_t first;
+    int32_t count;
+    int32_t entry;           // of its first point in the list of moves
+    float amount;            // metres to the step
+    float turn;              // the same for normals
+    int32_t pad0;
+    int32_t pad1;
+    int32_t pad2;
 };
 #endif

@@ -43,13 +43,6 @@ enum Props {
 
     // MARK: Tools
 
-    static func staff() -> Painted {
-        var p = Painted()
-        p.add(.drum(top: 0.017, foot: 0.021, height: 1.95, sides: 12), wood, rough: 0.6)
-        p.add(.ring(radius: 0.055, bar: 0.016, arc: 4.2), .place([0.035, 1.0, 0], turn: [0, 0, -0.5]), wood, rough: 0.6)
-        p.add(.drum(top: 0.026, foot: 0.026, height: 0.07), .place([0, 0.55, 0]), [0.80, 0.50, 0.18], rough: 0.35, metal: 0.9)
-        return p
-    }
     static func chisel() -> Painted {
         var p = Painted()
         p.add(.drum(top: 0.015, foot: 0.013, height: 0.30, sides: 10), [0.58, 0.30, 0.12], rough: 0.35, metal: 0.8)

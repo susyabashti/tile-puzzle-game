@@ -61,8 +61,7 @@ final class Rescue {
         stretcher = Vec3(self.edge + Self.arm, ground + Self.high, spot.z)
         let start = self.edge, lane = spot.z
         bearers = (0..<2).map { i in
-            let look = WorkerLook(skin: i == 0 ? 1.15 : 0.7, hair: 2, accent: 1, extra: 0, beard: i == 0 ? 0 : 0.6, grey: 0, girth: i == 0 ? 1.04 : 0.99)
-            let w = Crew.Worker(workers.count + i, mason: nil, look: look, home: Vec3(start + Float(i) * 2 * Self.arm, ground, lane))
+            let w = Crew.Worker(workers.count + i, mason: nil, home: Vec3(start + Float(i) * 2 * Self.arm, ground, lane))
             w.turn = -.pi / 2
             w.facing = w.turn
             return w
@@ -137,7 +136,7 @@ final class Rescue {
         if u > 0.86 { return 0.5 * (1 - (u - 0.86) / 0.14) }
         return 0.5 + 0.20 * smooth(0.25, 0.42, u) * smooth(0.86, 0.68, u)
     }
-    private var lifted: (pose: Pose, y: Float, z: Float) { Acting.lift(liftAt, height: Self.gripAt, reach: 0.5, wide: 0.42) }
+    private var lifted: (pose: Pose, y: Float, z: Float) { Acting.lift(liftAt, height: Self.gripAt, reach: 0.5, wide: 0.42, cradles: true) }
 
     private func faint() -> Bool {
         let t = (clock - Self.faintsAt) / Self.falls
@@ -147,7 +146,6 @@ final class Rescue {
         }
         let b = clamp((t - 1) * 2.4)
         tilt = .pi / 2 - 0.36 * b * (1 - b) * (1 - b)
-        patient.blink = -0.05
         defer { hasLanded = true }
         return !hasLanded
     }

@@ -673,7 +673,7 @@ final class Renderer {
 
     private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena) -> DrawList {
         var out = DrawList()
-        out.crowd = crowd.load(scene, arena)
+        out.crowd = crowd.load(scene, arena, tall: size.y)
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
         if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
         out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.42 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)

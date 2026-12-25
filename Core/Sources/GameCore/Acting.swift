@@ -43,44 +43,62 @@ enum Acting {
 
     // MARK: Lifting
 
-    /// Where a carried block sits, from the ground between the feet.
-    static let carried = (y: Float(1.0), z: Float(0.352))
-    /// From the middle of the block to the hands: low on its sides and close to the body, where arms can bear a weight.
-    private static let grasp = (y: Float(-0.115), z: Float(-0.127))
+    /// Where a carried block sits, from the ground between the feet: against the belly without sinking into it.
+    static let carried = (y: Float(1.14), z: Float(0.437))
+
+    /// Where the wrists are, seen from the block: `out` from its side, up and forward from its middle.
+    private struct Grasp {
+        let out, y, z: Float
+        let fingers, palm: Vec3
+        /// Flat against its sides, as long as it lies on the ground.
+        static let press = Grasp(out: 0.096, y: 0.105, z: -0.14, fingers: Vec3(-0.05, -0.62, 0.72), palm: Vec3(-0.97, 0.06, 0.05))
+        /// Hooked under its lower edges, where arms can bear a weight.
+        static let hook = Grasp(out: 0.096, y: -0.163, z: -0.155, fingers: Vec3(-0.35, -0.65, 0.67), palm: Vec3(-0.58, 0.81, 0.08))
+        /// Under somebody who lies on the ground.
+        static let cradle = Grasp(out: 0.012, y: -0.02, z: -0.10, fingers: Vec3(-0.05, -0.50, 0.80), palm: Vec3(-0.60, 0.75, 0))
+        /// Round the edge from the one to the other.
+        static func between(_ a: Grasp, _ b: Grasp, _ k: Float) -> Grasp {
+            Grasp(out: GameCore.mix(a.out, b.out, k) + 0.14 * k * (1 - k), y: GameCore.mix(a.y, b.y, k), z: GameCore.mix(a.z, b.z, k), fingers: a.fingers + (b.fingers - a.fingers) * k, palm: a.palm + (b.palm - a.palm) * k)
+        }
+    }
 
     /// How far a carried block follows the hips up and down.
     static func give(_ p: Pose) -> Float { (p.hip.y + 0.045) * 0.8 }
 
-    /// A block held against the belly, gripped from both sides.
-    static func hold(_ p: inout Pose, wide w: Float) {
+    /// Both hands on a block whose middle is at `y` and `z`. `q` is how far they have come to it from hanging down.
+    private static func hands(_ p: inout Pose, _ g: Grasp, wide w: Float, y: Float, z: Float, _ q: Float = 1) {
         for side in [Float(1), -1] {
+            let mirror = Vec3(side, 1, 1)
             let hand = Pose.Hand(
-                at: Vec3(side * (w / 2 + 0.012), carried.y + grasp.y + give(p), carried.z + grasp.z), elbow: Vec3(side * 0.75, -0.50, -0.75),
-                fingers: Vec3(-side * 0.05, -0.22, 0.96), palm: Vec3(-side * 0.95, 0.15, 0))
+                at: Vec3(side * mix(0.30, w / 2 + g.out, q), mix(0.80, y + g.y, q), mix(0.06, z + g.z, q)), elbow: Vec3(side * mix(0.4, 0.75, q), -0.5 * q, -0.75),
+                fingers: g.fingers * mirror * q, palm: g.palm * mirror * q)
             if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
         }
     }
 
+    /// How much higher a block is carried up a slope, so that it clears the ground ahead.
+    static func rise(_ slope: Float) -> Float { slope * carried.z * 0.35 }
+
+    /// A block held against the belly, with the hands under its edges.
+    static func hold(_ p: inout Pose, wide w: Float, slope: Float = 0) { hands(&p, .hook, wide: w, y: carried.y + give(p) + rise(slope), z: carried.z) }
+
+    /// How far the hands have slid from the sides of a block to its lower edges, in a lift that has got to `u`.
+    static func hooked(_ u: Float) -> Float { smooth(0.39, 1, smooth(clamp((u - 0.50) / 0.50))) }
+
     /// Down to a block and up with it. The hands close at u = 0.5. `height` is the block's centre above the feet and
-    /// `reach` its distance in front of them.
-    static func lift(_ u: Float, height by: Float, reach: Float = 0.44, wide w: Float) -> (pose: Pose, y: Float, z: Float) {
+    /// `reach` its distance in front of them. The back stays bent until the block is past the knees.
+    static func lift(_ u: Float, height by: Float, reach: Float = 0.50, wide w: Float, cradles: Bool = false) -> (pose: Pose, y: Float, z: Float) {
         var p = Pose()
-        let up = smooth(clamp((u - 0.50) / 0.50)), down = u < 0.42 ? smooth(u / 0.42) : 1 - up
-        let q = smooth(0.10, 0.42, u), low = clamp((0.95 - by) / 0.75), far = clamp((reach - 0.44) / 0.5)
-        p.leftFoot = Pose.Foot(at: Vec3(0.165, ankle, 0.05 + 0.10 * far * down), yaw: 0.42)
-        p.rightFoot = Pose.Foot(at: Vec3(-0.165, ankle, -0.06), yaw: -0.42)
-        p.hip = Vec3(0, -0.03 - 0.43 * down * low, (-0.17 * low + 0.10 * far) * down)
-        p.hipTurn = Vec3((0.30 * low + 0.25 * far) * down, 0, 0)
-        p.chest = Vec3((0.62 * mix(0.45, 1, low) + 0.35 * far) * down - 0.12 * up, 0, 0)
+        let up = smooth(clamp((u - 0.50) / 0.50)), down = u < 0.42 ? smooth(u / 0.42) : 1 - smooth(clamp((up - 0.35) / 0.65))
+        let q = smooth(0.10, 0.42, u), low = clamp((0.95 - by) / 0.75), far = clamp((reach - 0.50) / 0.40)
+        p.leftFoot = Pose.Foot(at: Vec3(0.21, ankle, 0.05 + 0.10 * far * down), yaw: 0.5)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.21, ankle, -0.06 + 0.06 * far * down), yaw: -0.5)
+        p.hip = Vec3(0, -0.03 - 0.48 * down * low, (-0.15 * low + 0.26 * far) * down)
+        p.hipTurn = Vec3((0.46 * low + 0.20 * far) * down, 0, 0)
+        p.chest = Vec3((0.40 * mix(0.45, 1, low) + 0.25 * far) * down - 0.12 * up, 0, 0)
         p.head = Vec3(0.30 * down - 0.05, 0, 0)
-        let y = mix(by, carried.y, up), z = mix(reach, carried.z, up)
-        for side in [Float(1), -1] {
-            let at = Vec3(side * mix(0.30, w / 2 + 0.012, q), mix(0.80, y + grasp.y * up - 0.02 * (1 - up), q), mix(0.06, z + grasp.z, q))
-            let hand = Pose.Hand(
-                at: at, elbow: Vec3(side * mix(0.4, 0.75, q), -0.5 * q, mix(-0.6, -0.75, up)),
-                fingers: Vec3(-side * 0.05 * q * up, mix(-0.75, -0.22, up) * q, mix(0.55, 0.96, up) * q), palm: Vec3(-side * 0.95 * q, 0.15 * q * up, 0))
-            if side > 0 { p.leftHand = hand } else { p.rightHand = hand }
-        }
+        let y = mix(by, carried.y, up), z = mix(reach, carried.z, hooked(u))
+        hands(&p, cradles ? .cradle : .between(.press, .hook, hooked(u)), wide: w, y: y, z: z, q)
         return (p, y, z)
     }
 

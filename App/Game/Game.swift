@@ -1216,14 +1216,12 @@ final class Game {
         }
     }
     private func people(_ s: inout Scene) {
+        if crew.figures.isEmpty { crew.figures = Crowd.figures }
+        crew.isWatchedClosely = simd_distance(lens.position, site.centre) < 40
         s.bones = crew.bones
         for i in 0..<crew.count {
-            let l = crew.look(i), e = crew.eyes(i), at = crew.place(i)
-            var p = PersonData()
-            p.dress = [l.skin, l.hair, l.accent, l.extra]
-            p.face = [l.beard, l.grey, e.closed ? 1 : 0, l.girth]
-            p.gaze = [e.gaze.x, e.gaze.y, 0.8, Float(i)]
-            s.people.append((at.z > -8, p))
+            let at = crew.place(i)
+            s.people.append((at, crew.life(i)))
             if at.y < Place.ground + 0.05 { s.groundContacts.append(SIMD4(at.x, at.z, 0.27, 0.95)) }
         }
         if let l = crew.lying {

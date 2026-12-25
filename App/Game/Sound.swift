@@ -352,7 +352,7 @@ final class Sound {
     private func slideAfterRuin(_ now: Int) {
         guard ruin.count >= 3, now - ruin.last > Self.frames(0.12) || now - ruin.first > Self.frames(0.5) else { return }
         let n = Float(ruin.count)
-        begin(Request(name: .rubble, volume: min(0.62 + 0.06 * n, 1.2), side: ruin.side / n, pitch: 1, after: 0), now)
+        begin(Request(name: .rubble, step: 0, volume: min(0.62 + 0.06 * n, 1.2), side: ruin.side / n, pitch: 1, after: 0), now)
         ruin = Ruin()
     }
 

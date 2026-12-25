@@ -258,11 +258,18 @@ import Testing
         crew.fit(halfWidth: 10)
         for i in 0..<14 { stones.add(.block, at: Vec3(Float(i % 7) - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
         run(stones, crew, 7)
-        var fell = 0, met = 0, inTheWay = 0, story = "", seconds = 0, nearest: Float = .infinity
+        var fell = 0, met = 0, inTheWay = 0, inStones = 0, story = "", seconds = 0, nearest: Float = .infinity
         for _ in 0..<16 {
             run(stones, crew, 1, .strike) {
                 for e in crew.takeEvents() { if case .fainted = e { fell += 1 } }
                 guard crew.count == crew.workers.count + 2 else { return }
+                if seconds > 2 {
+                    for w in crew.workers where w.mason == nil && w.at.y < -5.5 && w.at.x < 11 {
+                        inStones += stones.bodies.filter { b in
+                            b.role != .shard && b !== w.load && b.position.y < -5.0 && length(Vec3(b.position.x - w.at.x, 0, b.position.z - w.at.z)) < 0.33
+                        }.count
+                    }
+                }
                 if let s = crew.props.first(where: { $0.tool == .stretcher })?.at, s.y < -5.3 {
                     inTheWay += stones.bodies.filter { $0.role != .shard && abs($0.position.x - s.x) < 1.55 && abs($0.position.z - s.z) < 0.40 && $0.position.y < -5.0 }.count
                 }
@@ -278,7 +285,8 @@ import Testing
             seconds += 1
             if let p = crew.props.first(where: { $0.tool == .stretcher }) { story += " \(seconds)s:\(p.at.x)" }
         }
-        print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay), no closer than \(nearest) to whoever lies there")
+        print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay), no closer than \(nearest) to whoever lies there, \(Float(inStones) / 10) s of somebody standing in a stone")
+        #expect(inStones < 20)
         #expect(nearest > 0.55)
         #expect(fell == 1)
         #expect(!crew.props.contains { $0.tool == .stretcher })

@@ -506,10 +506,17 @@ public final class Crew {
                 w.setDown = min(1, w.setDown + dt / 0.9)
             }
             guard let rescue, isFree else { return }
-            let away = first ?? rescue.clears(w.at, w.stepsAside ? 0.98 : 0.80) ?? elbowRoom(w)
+            var away = first ?? rescue.clears(w.at, w.stepsAside ? 1.04 : 0.90), pace: Float = 1.1
+            if let stone = stoneRoom(w) {
+                pace = stone.isNear ? 1.9 : 1.1
+                let both = (away ?? .zero) + stone.away
+                // between the two there is only the way along
+                away = length(both) > 0.4 ? unit(both) : Vec3(stone.away.z, 0, -stone.away.x) * (stone.away.z * w.at.x < 0 ? -1 : 1)
+            }
+            away = away ?? elbowRoom(w)
             w.stepsAside = away != nil
             if let away {
-                w.at += away * (1.1 * dt)
+                w.at += away * (pace * dt)
                 w.facing = atan2(away.x, away.z)
             }
             return
@@ -624,6 +631,18 @@ public final class Crew {
             }
         case .toStone, .dress: break
         }
+    }
+    /// On strike nobody stands in a stone, though many lie about and the stretcher pushes some of them aside.
+    private func stoneRoom(_ w: Worker) -> (away: Vec3, isNear: Bool)? {
+        let need: Float = w.stepsAside ? 0.60 : 0.48
+        var away = Vec3.zero, isNear = false
+        for b in stones.bodies where b.role != .shard && b !== w.load && b.position.y - ground < 0.6 {
+            let d = Vec3(w.at.x - b.position.x, 0, w.at.z - b.position.z), l = length(d)
+            guard l < need else { continue }
+            away += (l > 0.05 ? d / l : Vec3(0, 0, 1)) * (need - l + 0.01)
+            if l < 0.36 { isNear = true }
+        }
+        return length(away) > 0.001 ? (unit(away), isNear) : nil
     }
     /// On strike nobody stands in front of somebody else: the later one of two steps aside, unless a stone lies there.
     private func elbowRoom(_ w: Worker) -> Vec3? {

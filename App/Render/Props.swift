@@ -81,7 +81,7 @@ enum Props {
         func linen(_ side: Float) -> Solid {
             Solid.sheet(20, 8) { u, v in
                 let z = (v * 2 - 1) * side, x = (u * 2 - 1) * 0.98
-                return SIMD3(x, 0.024 * side - 0.052 * (1 - z * z) * (0.75 + 0.25 * cos(x * 5)), z * w)
+                return SIMD3(x, 0.024 * side * (1 - z * z) - 0.052 * (1 - z * z) * (0.75 + 0.25 * cos(x * 5)), z * w)
             }
         }
         for side in [Float(1), -1] { p.add(linen(side), rough: 0.95) { q in abs(abs(q.x) - 0.86) < 0.03 ? SIMD3(0.50, 0.07, 0.04) : SIMD3(0.84, 0.76, 0.60) } }

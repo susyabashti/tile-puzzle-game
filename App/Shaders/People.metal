@@ -67,6 +67,24 @@ static float legRadius(const device float* shape, float t, float angle) {
     const device float* r = shape + row * 12;
     return mix(mix(r[a], r[b], fract(around)), mix(r[12 + a], r[12 + b], fract(around)), down - float(row));
 }
+/// Over a raised thigh the cloth goes from the belt back into the fold of the hip and out over the thigh, not straight through it.
+static void drape(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float strand, float height) {
+    float a = strand / float(kStrands) * 2. * M_PI_F, side = strand < 6. ? 1. : -1., own = side > 0. ? strand : float(kStrands) - strand;
+    float over = sstep(0., .4, share) * sstep(1.15, .75, height) * sstep(.05, .55, own) * sstep(-.60, -.05, cos(a));
+    if (over <= 0.) return;
+    const device Bone& b = bones[side > 0. ? 11 : 14];
+    // only when he bends so low that the belly lies on the thighs: up to there the cloth finds its own way
+    over *= sstep(-.42, -.66, dot(normalize(b.y), normalize(bones[0].y)));
+    if (over <= 0.) return;
+    const device float* shape = (const device float*)body.legShape;
+    float4 e = body.legPlaces[0], f = body.legPlaces[1];
+    // the same turn round the thigh as in Kilt.lapped, and as far down it at the first knot
+    float turn = own < 1. ? mix(-1.55, -.80, own) : own < 2. ? mix(-.80, .25, own - 1.) : own < 3. ? mix(.25, 1.05, own - 2.) : mix(1.05, 2.09, own - 3.);
+    float t = mix(-.06, .50, height), k = legRadius(shape, t, turn) + .012 + room - .022 * sstep(.45, .1, height);  // it comes up out of the fold
+    float2 o = mix(e.zw, f.xy, t) + float2(sin(turn), cos(turn)) * k;
+    p = mix(p, b.t + b.y * mix(e.x, e.y, t) + b.x * (side * o.x) + b.z * o.y, over);
+    n = normalize(mix(n, normalize(b.x * (side * sin(turn)) + b.z * cos(turn)), .7 * over));
+}
 /// Thighs and shins push cloth out of their way.
 static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float ahead) {
     const device float* shape = (const device float*)body.legShape;
@@ -150,6 +168,7 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
             float3 gs = (b.x * cos(a) - b.z * sin(a)) * (across / size), gh = b.y * (-body.kiltStep / size);
             o.world += d * share;
             o.normal = normalize(o.normal - share * (gs * dot(ds, o.normal) + gh * dot(dh, o.normal)));
+            drape(o.world, o.normal, bones, body, share, soft.w * 1e-4, strand, soft.y / 80.);
             pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, cos(a));
             if (isLining(v)) o.world += o.normal * (.004 * share);  // where the cloth has folded over, "further in" is no longer the way it was cut
         }
@@ -158,6 +177,14 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
     }
     o.lean = v.part == kEye ? p - body.eyes[rest.x < 0. ? 1 : 0].xyz : o.normal - normalize(was);
     return o;
+}
+
+/// Where a raised thigh meets the belly, the cloth from the belt to the lap lies deep in the fold. Hip and thigh make way for it there: how far.
+static float yields(const device PersonVertex& v, const device Bone* bones) {
+    if (v.part != kSkin || (v.section != 2 && v.section != 4)) return 0.;
+    float3 rest = float3(short3(v.position)) / 16000. + float3(0., .9, 0.);
+    float covered = sstep(.62, .72, rest.y) * sstep(.955, .935, rest.y) * sstep(.02, .07, abs(rest.x));
+    return covered * sstep(.35, -.20, dot(normalize(bones[rest.x > 0. ? 11 : 14].y), normalize(bones[0].y))) * .09;
 }
 
 vertex PersonOut personVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PersonVertex* vertices [[buffer(0)]],
@@ -170,6 +197,7 @@ vertex PersonOut personVertex(uint vid [[vertex_id]], uint iid [[instance_id]], 
     // cloth wins against skin that is less than a centimetre above it, and the outer cloth against the inner one, most of all against its own lining
     float3 shown = q.world;
     if (v.part == kWear && !isLining(v)) shown += normalize(frame.camera - q.world) * (.007 + float(v.soft[3]) * 2e-5);
+    shown -= normalize(frame.camera - q.world) * yields(v, bones + people[iid].bones);
     o.position = frame.viewProjection * float4(shown, 1.);
     o.world = q.world;
     o.normal = q.normal;
@@ -187,7 +215,8 @@ vertex float4 personShadow(uint vid [[vertex_id]], uint iid [[instance_id]], con
                            const device PersonData* people [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]], const device Bone* bones [[buffer(3)]],
                            constant uint& which [[buffer(4)]], const device BodyData* bodies [[buffer(5)]], const device Move* moves [[buffer(6)]],
                            const device ShapeData* shapes [[buffer(7)]], const device float4* flesh [[buffer(8)]]) {
-    float4 s = frame.shadow[which] * float4(pose(vertices[vid], int(vid), people[iid], bodies[iid], bones, moves, shapes, flesh).world, 1.);
+    float3 world = pose(vertices[vid], int(vid), people[iid], bodies[iid], bones, moves, shapes, flesh).world - frame.lightDirection * yields(vertices[vid], bones + people[iid].bones);
+    float4 s = frame.shadow[which] * float4(world, 1.);
     return float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.);
 }
 

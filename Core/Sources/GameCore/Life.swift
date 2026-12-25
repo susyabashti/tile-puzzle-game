@@ -657,7 +657,7 @@ final class Kilt {
         var bone = Bone.zero
         /// The bone's axes over their length squared.
         var x = Vec3.zero, y = Vec3.zero, z = Vec3.zero
-        /// How far this leg's thigh is raised, 1 when squatting or sitting, and whether the knee is higher than the hip.
+        /// How far this leg's thigh is raised, 1 when squatting or sitting, and how far the back of the cloth is under it when they sit.
         var bent: Float = 0, low: Float = 0
     }
     private struct Shape {
@@ -691,7 +691,7 @@ final class Kilt {
 
     func settle(_ bones: UnsafePointer<Bone>) {
         let n = Self.strands, m = Self.levels
-        for i in 0..<Self.count { (at.at[i], speed.at[i]) = (bones[0].point(rest.at[i]), .zero) }
+        for i in 0..<Self.count { (at.at[i], home.at[i], speed.at[i]) = (bones[0].point(rest.at[i]), bones[0].point(rest.at[i]), .zero) }
         for s in 0..<n {
             for l in 0..<m {
                 let i = s * m + l
@@ -704,17 +704,20 @@ final class Kilt {
     /// The hips have moved on and took it along.
     func follow(_ from: UnsafePointer<Bone>, _ to: UnsafePointer<Bone>) {
         let a = from[0], x = a.x / dot(a.x, a.x), y = a.y / dot(a.y, a.y), z = a.z / dot(a.z, a.z)
-        for i in 0..<Self.count {
-            let d = at.at[i] - a.t
-            at.at[i] = to[0].point(Vec3(dot(x, d), dot(y, d), dot(z, d)))
+        func moved(_ p: Vec3) -> Vec3 {
+            let d = p - a.t
+            return to[0].point(Vec3(dot(x, d), dot(y, d), dot(z, d)))
         }
+        for i in 0..<Self.count { (at.at[i], home.at[i]) = (moved(at.at[i]), moved(home.at[i])) }
     }
 
     func step(_ dt: Float, _ bones: UnsafePointer<Bone>, _ wind: Vec3, _ ground: Float, _ scale: Float, _ time: Float) {
         let n = Self.strands, m = Self.levels, p = at.at, v = speed.at, t = home.at, o = was.at, hips = bones[0]
+        // whoever bends over a stone lets the back hang, however low they get
+        let sits = smooth(0.70, 0.90, unit(hips.y).y)
         for q in 0..<4 {
             let thigh = 11 + (q >> 1) * 3, b = bones[thigh + (q & 1)], bent = smooth(0.35, -0.20, dot(unit(bones[thigh].y), unit(hips.y)))
-            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: smooth(-0.28, -0.44, unit(bones[thigh].y).y))
+            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: smooth(0.10, -0.42, unit(bones[thigh].y).y) * sits)
         }
         // where the knees point, on the level
         let knees = unit(bones[11].y) + unit(bones[14].y), forward = unit(Vec3(-knees.x, 0, -knees.z) + unit(hips.z) * 0.2)
@@ -733,7 +736,7 @@ final class Kilt {
             laid.at[s] = on
             for l in 1..<m {
                 let j = i + l
-                let r = rest.at[j]
+                let r = rest.at[j], before = t[j]
                 t[j] = hips.point(r)
                 if on > 0 {
                     if s == 0 {
@@ -746,6 +749,8 @@ final class Kilt {
                         t[j] += (on - t[j]) * (laid.at[s] * mix(Self.hold[l], Self.seat[l], back))
                     }
                 }
+                // what lies on a leg goes where the leg goes, and is not dragged behind
+                p[j] += (t[j] - before) * on
                 o[j] = p[j]
                 v[j] = v[j] * still + (air - v[j]) * Vec3(drag, drag * 0.5, drag) + fall
                 p[j] += v[j] * dt

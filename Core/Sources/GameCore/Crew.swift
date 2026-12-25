@@ -147,6 +147,8 @@ public final class Crew {
     private(set) var isGathered = false
     /// Who faints and who carries them off, once everybody is on strike.
     private(set) var rescue: Rescue?
+    /// The block that fell out of the hands of whoever fainted.
+    private var dropped: Body?
     private(set) var edge: Float = 10.6
     /// How much faster than usual time runs for everyone.
     public var rush: Float = 1
@@ -282,7 +284,7 @@ public final class Crew {
     /// A new level: everyone back to their places, hands empty.
     public func reset() {
         isGathered = false
-        rescue = nil
+        (rescue, dropped) = (nil, nil)
         rush = 1
         isLate = false
         for w in workers {
@@ -347,13 +349,22 @@ public final class Crew {
         if mood == .strike {
             if let at = rescue?.update(dt) { events.append(.fainted(at)) }
             for b in stones.bodies where b.role != .shard && !b.isHeld {
+                if b === dropped, let rescue, rescue.isDropping {  // it slides on until it is out of the way, and then lies still
+                    let way = Vec3(rescue.dropsAt.x - b.position.x, 0, rescue.dropsAt.z - b.position.z), l = length(way)
+                    guard l > 0.08 else { continue }
+                    let v = unit(way) * min(2.8, (20 * l).squareRoot()), k = min(1, 30 * dt)
+                    b.wake()
+                    b.velocity.x += (v.x - b.velocity.x) * k
+                    b.velocity.z += (v.z - b.velocity.z) * k
+                    continue
+                }
                 guard let speed = rescue?.pushes(b.position) else { continue }
                 b.wake()
                 // firmly enough for the ground not to hold it back
                 b.velocity.z += (speed - b.velocity.z) * min(1, 30 * dt)
             }
         } else {
-            rescue = nil
+            (rescue, dropped) = (nil, nil)
         }
         for w in workers + (rescue?.bearers ?? []) {
             choosePose(w, dt * rush, mood)
@@ -677,6 +688,7 @@ public final class Crew {
         if let b = w.load, b.isHeld {
             b.isHeld = false
             b.wake()
+            dropped = b
             // as fast as it takes to fall for a quarter of a second and then slide as far as that
             let way = Vec3(dropsAt.x - b.position.x, 0, dropsAt.z - b.position.z), l = length(way)
             b.velocity = unit(way) * (11.8 * ((0.0625 + l / 5.9).squareRoot() - 0.25))

@@ -211,7 +211,9 @@ final class Rescue {
         return (isBehind ? -1 : 1) * (1 + 1.8 * (1 - abs(off) / wide))
     }
 
-    /// Where the block of whoever faints comes to rest: on the side to which they do not fall, outside the way of the bearers.
+    /// As long as the block of whoever faints may still be on its way.
+    var isDropping: Bool { clock < 1.5 }
+    /// Where it comes to rest: on the side to which they do not fall, outside the way of the bearers.
     var dropsAt: Vec3 { Vec3(feet.x - head * (Self.arm + 0.72 - Self.tall / 2), ground, max(feet.z - 0.25, Self.step)) }
 
     /// Where somebody with a block should go before putting it down, or nothing when it is in nobody's way here.

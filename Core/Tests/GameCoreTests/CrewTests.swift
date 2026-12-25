@@ -267,7 +267,8 @@ import Testing
                     inTheWay += stones.bodies.filter { $0.role != .shard && abs($0.position.x - s.x) < 1.55 && abs($0.position.z - s.z) < 0.40 && $0.position.y < -5.0 }.count
                 }
                 for i in crew.workers.count..<crew.count {
-                    if let lies = crew.lying {
+                    // while they come with the stretcher, one of them passes all along the body
+                    if let lies = crew.lying, let s = crew.props.first(where: { $0.tool == .stretcher })?.at, s.y > -4.95 {
                         let p = crew.place(i), x = min(max(p.x, min(lies.feet.x, lies.head.x)), max(lies.feet.x, lies.head.x))
                         nearest = min(nearest, length(Vec3(p.x - x, 0, p.z - lies.feet.z)))
                     }
@@ -278,7 +279,7 @@ import Testing
             if let p = crew.props.first(where: { $0.tool == .stretcher }) { story += " \(seconds)s:\(p.at.x)" }
         }
         print("crew: the stretcher" + story + ", bearers ran into \(met), stones under it \(inTheWay), no closer than \(nearest) to whoever lies there")
-        #expect(nearest > 0.38)
+        #expect(nearest > 0.55)
         #expect(fell == 1)
         #expect(!crew.props.contains { $0.tool == .stretcher })
         #expect(met < 12)

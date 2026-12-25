@@ -119,7 +119,26 @@ final class Game {
     var autoplay = false
     private var nextMove: Float = 1.2
     private let fractures: [Fracture]
+    /// Chance, for whatever stones do: with the same seed a level goes, and sounds, the same again.
+    private var dice: Dice
     var sound: Sound?
+    /// Time is only being skipped: nobody hears what happens in it.
+    private var isSkipping = false
+    /// The rune that was moved last.
+    private var moved: SIMD2<Float>?
+    private var hinted: Rune?
+    private var charge = 0
+    private var starAt: Float = -100
+    /// When the last tile broke, the golden stone was set, and somebody in the crew was last heard.
+    private var lastTileAt: Float = -100
+    private var capstoneAt: Float = -100
+    private var voiceAt: Float = -100
+    /// Seconds until the crew grumbles again, and until the crane creaks.
+    private var grumbleIn: Float = 1
+    private var creakIn: Float = 2
+    /// How far the wheel of the crane had turned, and how fast it goes: 0...1.
+    private var wheelTurn: Float = 0
+    private var wheelSpeed: Float = 0
 
     static let colours: [SIMD3<Float>] = [
         [1, 0.42, 0.05], [0.06, 0.25, 1], [0.05, 0.8, 0.32], [1, 0.06, 0.08], [0.55, 0.15, 1], [0.85, 0.92, 1], [1, 0.75, 0.3], [0.9, 0.7, 0.45],
@@ -129,10 +148,11 @@ final class Game {
     private static let dust = SIMD3<Float>(0.78, 0.56, 0.34)
     private static let limestone = SIMD3<Float>(0.95, 0.74, 0.51)
 
-    init(number: Int = 0, fractures: [Fracture]) {
+    init(number: Int = 0, fractures: [Fracture], seed: UInt64 = .random(in: 0...UInt64.max)) {
         level = Journey.level(number)
         board = Board(level: level)
         self.fractures = fractures
+        dice = Dice(seed: seed)
         self.number = number
         model = Self.model(for: number)
         site = model.site
@@ -153,6 +173,7 @@ final class Game {
         model = Self.model(for: number)
         site = model.site
         crew = Crew(site: site, stones: stones)
+        wheelTurn = 0
         settleDown()
     }
 
@@ -216,6 +237,7 @@ final class Game {
         sinceWrath += dt
         turned = min(1, turned + dt / turning)
         followTheDay(dt)
+        murmur(dt)
     }
 
     // MARK: The course of a level
@@ -241,7 +263,7 @@ final class Game {
                 patience = 0
                 board.isLocked = true
                 stage = .strike(since: time)
-                sound?.play(.strike)
+                ring(.walkout)
             }
         case .strike(let since):
             goal = hour
@@ -257,8 +279,8 @@ final class Game {
             crew.rush = 1
             crew.isLate = false
             crew.celebrate(true)
-            sound?.play(.win)
             stage = .celebration(since: time)
+            rejoice()
         case .celebration(let since):
             goal = 1
             pace = dt * 0.06
@@ -281,7 +303,7 @@ final class Game {
         if patience > 0.30 { isWarned = false }
         if t > 0, patience < 0.20, !isWarned {
             isWarned = true
-            sound.play(.horn, volume: 0.8)
+            ring(.warning)
         }
     }
     private var isWarned = false
@@ -327,6 +349,8 @@ final class Game {
         joy = 0
         sinceWrath = 100
         hour = 0.05
+        (moved, hinted, charge) = (nil, nil, 0)
+        (lastTileAt, capstoneAt) = (-100, -100)
     }
     /// The wonder that begins with this level, finished, in the peace of the night.
     func showFinished(_ first: Int, lap: Int) {
@@ -341,22 +365,31 @@ final class Game {
         crew.celebrate(true, atOnce: true)
     }
     /// Lets some time pass at once.
-    func skip(_ seconds: Float) { for _ in 0..<Int(seconds * 60) { update(1 / 60) } }
+    func skip(_ seconds: Float) {
+        isSkipping = true
+        for _ in 0..<Int(seconds * 60) { update(1 / 60) }
+        isSkipping = false
+    }
     /// The crew brings up everything that is still lying about, all at once.
     func skipToEnd() {
+        isSkipping = true
         for _ in 0..<120 * 60 {
-            guard case .building = phase else { return }
+            guard case .building = phase else { break }
             update(1 / 60)
         }
+        isSkipping = false
+        if case .cheering = phase { rejoice() }
     }
     /// Plays by itself to the end of the level, for pictures. Nobody loses patience.
     func playToEnd() {
         autoplay = true
+        isSkipping = true
         for _ in 0..<400 * 60 {
             if case .cheering = phase { break }
             patience = max(patience, 0.3)
             update(1 / 60)
         }
+        isSkipping = false
         autoplay = false
     }
     /// The crew goes back to work and has all its patience again.
@@ -424,6 +457,7 @@ final class Game {
     }
     func press(_ screen: SIMD2<Float>, _ camera: Camera) {
         guard !isWaiting, !board.isLocked, view == .board, let r = rune(under: screen, camera), r.kind != .keystone else { return }
+        moved = r.place
         if let s = board.selected, s !== r, board.isSettled, abs(s.column - r.column) + abs(s.row - r.row) == 1 {
             board.swap(s, r)
             board.selected = nil
@@ -473,42 +507,128 @@ final class Game {
         nextMove -= dt
         guard nextMove <= 0, board.isSettled, !board.isLocked, let m = board.possibleMove() else { return }
         nextMove = 0.4
+        moved = m.0.place
         board.swap(m.0, m.1)
+    }
+
+    // MARK: What is heard
+
+    /// Lets something be heard from where it happens: to the left or to the right, and softer the farther it is away.
+    private func ring(_ name: Sound.Name, at p: SIMD3<Float>? = nil, volume: Float = 1, pitch: Float = 1, after: Float = 0) {
+        guard let sound, !isSkipping else { return }
+        if let p {
+            sound.play(name, volume: volume * nearness(p), side: lens.project(p).x, pitch: pitch, after: after)
+        } else {
+            sound.play(name, volume: volume, pitch: pitch, after: after)
+        }
+    }
+    /// 1 for whatever happens on the board, seen from where the camera stands while playing. The work at the wonder is about half as loud from there.
+    private func nearness(_ p: SIMD3<Float>) -> Float { clamp(powf(30.8 / max(simd_distance(p, lens.position), 1), 1.5), 0.15, 1.15) }
+
+    /// A star is spent. It is heard once, however many bridges it throws.
+    private func ringStar(_ p: SIMD3<Float>) {
+        guard time - starAt > 0.6 else { return }
+        starAt = time
+        ring(.star, at: p)
+    }
+    /// The crew is glad about something on the board, but not all the time.
+    private func cheer(_ volume: Float, after: Float = 0.2) {
+        guard time - voiceAt > 7 else { return }
+        voiceAt = time
+        ring(.cheer, volume: volume, after: after)
+    }
+    private func gasp() {
+        guard time - voiceAt > 7 else { return }
+        voiceAt = time
+        ring(.gasp, at: SIMD3<Float>(any(-6, 6), Place.ground + 1, 3), after: any(0.15, 0.35))
+    }
+    /// The level is built, or the whole wonder.
+    private func rejoice() {
+        voiceAt = time
+        guard site.isTopLayer else { return ring(.cheer) }
+        let wait = max(0, 2.6 - (time - capstoneAt))  // the gong of the golden stone first
+        ring(.wonderDone, after: wait)
+        ring(.cheerBig, after: wait + 1.2)
+    }
+    /// What is heard because something goes on, and not because something happened.
+    private func murmur(_ dt: Float) {
+        if let h = board.hint {
+            if h.0 !== hinted { ring(.hint, at: world(h.0.place)) }
+            hinted = h.0
+        } else {
+            hinted = nil
+        }
+        if board.charge > charge { ring(.gem(board.charge), at: Place.sockets[min(board.charge, 4) - 1], after: 0.12) }
+        charge = board.charge
+
+        var speed: Float = 0
+        if case .wonder(let yard, _) = model {
+            speed = clamp(abs(yard.wheelTurn - wheelTurn) / dt / 0.9)
+            wheelTurn = yard.wheelTurn
+        }
+        ease(&wheelSpeed, to: speed, rate: 6, dt)
+        creakIn -= dt * wheelSpeed
+        if creakIn < 0 {
+            creakIn = any(1.5, 4.5)
+            ring(.creak, at: site.world(SIMD3<Float>(2.2, 3.2, site.extent.front + 1)))
+        }
+        grumbleIn = mood == .grumble && !isWaiting ? grumbleIn - dt : max(grumbleIn, 1)
+        if grumbleIn < 0 {
+            grumbleIn = any(6, 11)
+            ring(.grumble, at: SIMD3<Float>(any(-6, 7), Place.ground + 1, 3))
+        }
+    }
+    /// Where we are and what goes on there, for the air and the music.
+    var surroundings: Surroundings {
+        let now = heldHour ?? hour, fire = clamp(Hour.at(now).hour.fire / 4.2)
+        let mood: Surroundings.Mood = switch stage {
+        case .playing: isWaiting ? .viewing : .playing
+        case .lastStones: .building
+        case .celebration: .feast
+        case .strike: .strike
+        }
+        return Surroundings(place: wonder, hour: now, fire: fire, wheel: wheelSpeed * nearness(site.centre), mood: mood)
     }
 
     // MARK: What the board does to the world
 
     private func world(_ p: SIMD2<Float>, _ z: Float = 0.5) -> SIMD3<Float> { SIMD3(p.x - Place.half, p.y - Place.half, z) }
-    private func any(_ a: Float, _ b: Float) -> Float { Float.random(in: a...b) }
+    private func any(_ a: Float, _ b: Float) -> Float { dice.range(a, b) }
     private func around(_ a: Float) -> SIMD2<Float> { SIMD2(cos(a), sin(a)) }
 
     private func answer(_ event: BoardEvent) {
         switch event {
-        case .swapped: sound?.play(.swap)
-        case .refused: sound?.play(.refuse)
-        case .matched(let combo): sound?.play(.match(combo - 1))
+        case .swapped: ring(.slide, at: moved.map { world($0) })
+        case .refused: ring(.refuse, at: moved.map { world($0) })
+        case .matched(let combo): ring(.note(combo - 1))
         case .chained(let combo, let at):
+            if combo > 3 { cheer(0.6 + 0.1 * Float(min(combo, 7) - 3)) }
             let k = Float(min(combo, 6))
             particles.chain(combo, at: world(at, 0.62))
             flares.add(Flare(at: world(at, 1.1), colour: Radiance.gold, strength: 4 + 1.6 * k, reach: 2.6 + 0.5 * k, life: 0.5))
             if combo > 3 { lightTemple(Radiance.gold, 2 + 0.8 * k) }
-        case .popped(let kind, let at, let combo): burst(kind, world(at), combo)
+        case .popped(let kind, let at, let combo):
+            burst(kind, world(at), combo)
+            if let name = Sound.Name.pop(kind) { ring(name, at: world(at)) }
+            if kind == .star { ringStar(world(at)) }  // two stars at once throw no bridges
         case .tileBroken(let c, let r, let isBare, let isLast):
             patience = min(1, patience + level.grace / level.patience)
             broken += 1
             crew.lookUp()
+            if any(0, 1) < 0.03 { gasp() }
             breakTile(c, r, isBare: isBare)
             if isLast { lastTile(world(SIMD2(Float(c), Float(r)), 0)) }
         case .bareMatch: break
         case .born(let kind, let at):
             particles.birth(kind, at: world(at, 0.7))
             flares.add(Flare(at: world(at, 0.95), colour: Radiance.of(kind), strength: 6, reach: 2.4, life: 0.5))
+            ring(kind == .star ? .bornStar : .born, at: world(at))
         case .landed(let kind, let at, let speed):
-            sound?.play(.land, volume: clamp(speed / 16))
+            ring(.land, at: world(at), volume: clamp(speed / 15))
             if speed > 4 { particles.landing(at: world(at, 0.42), hard: clamp((speed - 3) / 12)) }
             if kind == .keystone, speed > 4 {
                 shake = max(shake, 0.35)
-                sound?.play(.thud)
+                ring(.boulder, at: world(at), volume: clamp(speed / 15, 0.3, 0.9))
                 puff(world(at + SIMD2(0, -0.4)), 5, 0.4)
             }
         case .beam(let kind, let at): beam(kind, world(at, 0.62))
@@ -519,23 +639,25 @@ final class Game {
             flares.add(Flare(at: Particles.ra + [0, 0, 0.35], colour: Radiance.gold, strength: 14, reach: 6, life: 1.6, fadeIn: 0.4))
             lightTemple(Radiance.molten, 7)
             shake = max(shake, 0.4)
-            sound?.play(.blast)
+            ring(.wrath)
         case .struck(let at):
             particles.strike(at: world(at, 0.6))
             flares.add(Flare(at: world(at, 1.0), colour: Radiance.gold, strength: 7, reach: 2.2, delay: 0.08, life: 0.36))
             shake = max(shake, 0.25)
-            sound?.play(.tink)
+            ring(.bolt, at: world(at))
         case .keystoneOut(let seed, let at, _):
             keystones.append(Leaving(at: world(at, 0.02), seed: seed))
             particles.keystoneLeaves(at: world(at, 0))
             flares.add(Flare(at: world(at, 1.4), colour: Radiance.gold, strength: 13, reach: 5, life: 1.0, fadeIn: 0.08))
             patience = min(1, patience + 20 / level.patience)
             joy = 2.2
+            ring(.keystoneFree, at: world(at))
+            cheer(0.7, after: 0.5)
         case .redrawn:
-            sound?.play(.swap)
+            ring(.shuffle)
             sweep([0.75, 0.88, 1], 7, from: 4.4, to: -4.4)
         case .cleared:
-            sound?.play(.win)
+            ring(.levelClear, after: max(0, 1.2 - (time - lastTileAt)))  // the breath after the last tile is held first
             particles.triumph()
             sweep(Radiance.gold, 13, from: -4.8, to: 5.2)
             lightTemple(Radiance.gold, 9)
@@ -548,16 +670,20 @@ final class Game {
     private func answer(_ event: Crew.Event) {
         switch event {
         case .lifted(let b):
+            ring(.lift, at: b.position)
+            if b.role != .block || any(0, 1) < 0.25 { ring(.effort, at: b.position, after: 0.08) }
             puff(b.position - [0, b.half.y, 0], 2, 0.6, tint: 0.9)
         case .handedOver(let b):
-            sound?.play(.drop, volume: 0.25)
+            ring(.stoneSet, at: b.position, volume: 0.9)
             puff(b.position - [0, b.half.y, 0], 1, 0.4, tint: 0.95)
         case .laid(let b, let slot, let at):
-            sound?.play(.drop, volume: 0.35)
+            ring(.stoneSet, at: at)
             puff(at + [0, 0.1, 0.3], 3, 0.6, tint: 0.95)
             if b === golden {
                 golden = nil
                 shake = max(shake, 0.5)
+                capstoneAt = time
+                ring(.capstone)
                 for _ in 0..<26 {
                     let a = around(any(0, 6.28)), v = any(1, 5)
                     particles.add(Particle(at: at + [0, 0.5, 0.3], velocity: SIMD3(a.x * v, a.y * v + 1, 0), gravity: 1.5, drag: 1.5, size: 0.30, endSize: 0.03, colour: Self.spark, life: any(1, 2)))
@@ -571,12 +697,13 @@ final class Game {
             keystones.removeAll { $0.body === b }
             blocks.removeAll { $0.body === b }
         case .tapped(let at):
-            sound?.play(.tink, volume: 0.12)
+            ring(.chisel, at: at)
             for _ in 0..<3 {
                 particles.add(Particle(kind: .dust, at: at, velocity: [any(-0.7, 0.7), any(0.7, 1.7), any(0, 1)], gravity: 5, size: 0.05, endSize: 0.02, colour: light(on: Self.dust), opacity: 0.9, life: 0.4, fadeIn: 0.01))
             }
         case .fainted(let at):
-            sound?.play(.thud, volume: 0.5)
+            ring(.gasp, at: at)
+            ring(.bodyFall, at: at)
             for _ in 0..<14 {
                 let a = any(0, 2 * .pi), v = any(0.3, 1.1)
                 particles.add(Particle(
@@ -584,6 +711,7 @@ final class Game {
                     colour: light(on: Self.dust), opacity: 0.4, life: any(0.8, 1.6)))
             }
         case .stepped(let at):
+            if nearness(at) > 0.75 { ring(.step, at: at) }
             particles.add(Particle(kind: .dust, at: at + [0, 0.05, 0], velocity: [0, 0.15, 0], size: 0.10, endSize: 0.35, colour: light(on: Self.dust), opacity: 0.28, life: 0.8))
         }
     }
@@ -601,6 +729,8 @@ final class Game {
         }
     }
     private func lastTile(_ p: SIMD3<Float>) {
+        lastTileAt = time
+        ring(.lastTile)
         particles.lastTile(at: p)
         flares.add(Flare(at: p + [0, 0, 1.5], colour: Radiance.water, strength: 16, reach: 8.5, delay: 0.08, life: 1.0, fadeIn: 0.12))
         lightTemple(Radiance.water, 9, delay: 0.25)
@@ -640,7 +770,7 @@ final class Game {
     private func breakTile(_ c: Int, _ r: Int, isBare: Bool) {
         let look = turnOf(c, r), centre = world(SIMD2(Float(c), Float(r)), Place.floor)
         let q = simd_quatf(angle: Float(look.quarter) * .pi / 2, axis: [0, 0, 1])
-        let pattern = Int.random(in: 0..<fractures.count)
+        let pattern = dice.below(fractures.count)
         for (i, piece) in fractures[pattern].pieces.enumerated() {
             let from = q.act(SIMD3(piece.centre, 0.05)), out = simd_length(SIMD2(from.x, from.y)) > 0.01 ? simd_normalize(SIMD2(from.x, from.y)) : .zero
             let small = 1 - min(1, piece.area / 0.16), v = SIMD3(out * any(0.6, 2.6), 0) + [any(-0.5, 0.5), any(-0.6, 1.4), any(3.2, 5.6) + small * 1.6]
@@ -673,25 +803,27 @@ final class Game {
             flares.add(Flare(at: centre + [0, 0, 0.6], colour: Radiance.water, strength: 6, reach: 2.0, delay: 0.10, life: 0.8, fadeIn: 0.12))
         }
         shake = max(shake, 0.10)
-        sound?.play(isBare ? .crumble : .crack)
+        ring(isBare ? .shatter : .crack, at: centre)
     }
 
     private func landed(_ i: Impact) {
         switch i.role {
         case .block where i.speed > 2.2:
-            sound?.play(.drop, volume: clamp(i.speed / 11))
+            ring(.stoneFall, at: i.at, volume: clamp(i.speed / 11))
             if i.onGround, i.speed > 3.5 { puff(i.at, 3, 0.9, tint: 0.9) }
         case .keystone where i.speed > 2.5:
-            sound?.play(.thud, volume: clamp(i.speed / 9))
+            ring(.boulder, at: i.at, volume: clamp(i.speed / 9))
             shake = max(shake, clamp(i.speed / 11))
             puff(i.at, 14, 1.8, tint: 0.95)
-        case .shard where i.speed > 4 && Int.random(in: 0..<3) == 0: sound?.play(.tink, volume: 0.5)
+        case .capstone where i.speed > 2: ring(.stoneFall, at: i.at, volume: clamp(i.speed / 8), pitch: 1.12)
+        // a small piece rings higher than a big one
+        case .shard where i.speed > 2: ring(.pebble, at: i.at, volume: clamp(i.speed / 9), pitch: clamp(powf(0.21 / max(i.size, 0.05), 0.6), 0.82, 1.28))
         default: break
         }
     }
 
     private func beam(_ kind: RuneKind, _ p: SIMD3<Float>) {
-        sound?.play(.blast)
+        ring(.beam, at: p)
         shake = max(shake, 0.45)
         particles.beams(kind, at: p)
         let c = Radiance.of(kind), z: Float = 1.0, half: Float = 4.4
@@ -702,6 +834,8 @@ final class Game {
         let isFirst = arcs.from != a || time - arcs.at > 0.4
         arcs = (from: a, count: isFirst ? 0 : arcs.count + 1, at: isFirst ? time : arcs.at)
         particles.arc(kind, from: a, to: b, order: arcs.count)
+        ring(.arc, at: b, after: 0.018 * Float(arcs.count))
+        if isFirst { ringStar(a) }
         if isFirst { flares.add(Flare(at: a + [0, 0, 0.6], colour: [1, 0.88, 0.70], strength: 9, reach: 3.2, life: 0.6)) }
         flares.add(Flare(at: b + [0, 0, 0.5], colour: Radiance.of(kind), strength: 5, reach: 2.0, delay: 0.10 + 0.018 * Float(arcs.count), life: 0.4))
         shake = max(shake, 0.3)

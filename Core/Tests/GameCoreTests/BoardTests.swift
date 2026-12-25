@@ -118,12 +118,13 @@ private func stripes() -> [[RuneKind]] {
         let b = Board(level: .preview)
         settle(b)
         for _ in 0..<30 {
-            guard let m = b.possibleMove() else { break }
+            guard !b.isCleared, let m = b.possibleMove() else { break }
+            let first = m.0.kind == .star || m.1.kind == .star ? 3 : 1  // a star counts for three
             _ = b.takeEvents()
             b.swap(m.0, m.1)
             settle(b)
             let combos = b.takeEvents().compactMap { if case .matched(let combo) = $0 { combo } else { nil } }
-            #expect(combos.first == 1 || combos.first == 3, "a turn began with a chain of \(combos.first ?? 0)")  // a star counts for three
+            #expect(combos.first == first, "a turn began with a chain of \(combos.first ?? 0)")
         }
     }
 

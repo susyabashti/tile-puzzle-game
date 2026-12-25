@@ -108,6 +108,8 @@ public struct Impact: Sendable {
     public var speed: Float
     public var role: Body.Role
     public var onGround: Bool
+    /// The edge of a cube with as much stone in it.
+    public var size: Float
 }
 
 /// Falling, tumbling and stacking stone. Soft contacts solved in small steps, so piles come to rest without a shiver.
@@ -486,7 +488,7 @@ public final class RigidWorld {
                 push(a, b, p, c.normal * impulse)
                 contacts[i].points[j] = p
             }
-            if hardest > 1.2 { impacts.append(Impact(at: at, speed: hardest, role: a.role, onGround: c.onGround)) }
+            if hardest > 1.2 { impacts.append(Impact(at: at, speed: hardest, role: a.role, onGround: c.onGround, size: 2 * powf(a.half.x * a.half.y * a.half.z, 1 / 3))) }
             if c.onGround { a.touchedGround = true }
         }
     }

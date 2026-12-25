@@ -83,8 +83,9 @@ final class Canvas {
 
     private struct Feel { var hover: Float = 0, press: Float = 0, on: Float = -1 }
     private var feels: [String: Feel] = [:]
-    var onHover: (() -> Void)?
-    var onPress: (() -> Void)?
+    /// What a hand has just done, for whoever answers with a sound.
+    enum Touch { case hover, press(String), turn(isOn: Bool), slide(String) }
+    var onTouch: ((Touch) -> Void)?
     private var hovering: String?
     /// Nothing slides or grows for people who prefer it that way.
     var isStill = false
@@ -125,7 +126,7 @@ final class Canvas {
         let over = pointer.flatMap { p in items.last { $0.isEnabled && $0.box.contains(p) } }?.id
         if over != hovering {
             hovering = over
-            if over != nil { onHover?() }
+            if over != nil { onTouch?(.hover) }
         }
         if let f = focus, !items.contains(where: { $0.id == f }) { focus = nil }
         if feels.count > 80 { feels = feels.filter { f in items.contains { $0.id == f.key } } }
@@ -177,7 +178,7 @@ final class Canvas {
             guard let i else { return }
             focus = i.id
             showsFocus = true
-            onHover?()
+            onTouch?(.hover)
         }
         func towards(_ d: SIMD2<Float>) {
             guard let here, showsFocus else { return go(to: usable.first(where: \.isDefault) ?? usable.first) }
@@ -215,14 +216,13 @@ final class Canvas {
         if inside, wentDown {
             active = id
             focus = id
-            onPress?()
         }
         var clicked = false
         if fired == id, isEnabled {
             clicked = true
             f.press = 1
-            onPress?()
         }
+        if case .button = role, isEnabled, fired == id || (inside && wentDown) { onTouch?(.press(id)) }
         if wentUp, active == id, inside { clicked = true }
         ease(&f.hover, to: inside && (active == nil || active == id) ? 1 : 0, rate: 16, dt)
         ease(&f.press, to: active == id && inside ? 1 : 0, rate: active == id ? 40 : 14, dt)
@@ -375,7 +375,10 @@ final class Canvas {
     }
     func toggle(_ id: String, _ label: String, _ x: Float, _ y: Float, _ on: inout Bool) -> Bool {
         let b = Box(x, y, 92, 46), (f, clicked) = touch(id, label, b, role: .toggle(on))
-        if clicked { on.toggle() }
+        if clicked {
+            on.toggle()
+            onTouch?(.turn(isOn: on))
+        }
         var u = feels[id]?.on ?? -1
         if u < 0 || isStill { u = on ? 1 : 0 } else { ease(&u, to: on ? 1 : 0, rate: 18, dt) }
         if isLive { feels[id, default: Feel()].on = u } else { u = on ? 1 : 0 }
@@ -401,6 +404,7 @@ final class Canvas {
         shape(Box(k + 3, y + 6, 34, 36), Ink(0x000000, 0.6), corner: 18, soft: 5)
         picture(kit.texture(.knob), Box(k, y + 2, 40, 40), bright: 1 + 0.14 * f.hover)
         ring(id, b, 22)
+        if (value * 20).rounded() != (before * 20).rounded() { onTouch?(.slide(id)) }
         return value != before
     }
 

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GameCore
 
@@ -43,5 +44,16 @@ import Testing
         w.remove(low)
         for _ in 0..<300 { w.step(1 / 120) }
         #expect(abs(high.position.y - 0.23) < 0.03)
+    }
+
+    @Test func anImpactKnowsHowBigTheStoneWas() {
+        for half in [Vec3(repeating: 0.23), Vec3(0.16, 0.16, 0.05)] {
+            let w = RigidWorld(ground: 0), size = 2 * powf(half.x * half.y * half.z, 1 / 3)
+            w.add(.shard, at: Vec3(0, 2, 3), half: half)
+            for _ in 0..<120 { w.step(1 / 120) }
+            let hits = w.takeImpacts()
+            #expect(!hits.isEmpty)
+            #expect(hits.allSatisfy { abs($0.size - size) < 0.001 && $0.role == .shard })
+        }
     }
 }

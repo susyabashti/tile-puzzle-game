@@ -16,6 +16,9 @@ import Foundation
 ///   --rehearse          play every level (or the one of `--level`) to its end without a picture, say what went wrong, and quit
 ///   --lap 1             the second journey, for `--rehearse`
 ///   --window            stay in a window instead of filling the screen
+///   --record-sound a.wav 60   let the level of `--level` play itself for this many seconds, write what one hears, print every sound, and quit
+///   --no-music          leave the music out of that recording
+///   --list-sounds <folder>    write every sound of the game alone, through the real mix, say how loud each is, and quit
 struct LaunchOptions {
     var framesFolder: URL?
     var times: [Float] = [2]
@@ -32,6 +35,10 @@ struct LaunchOptions {
     var staysInWindow = false
     var rehearses = false
     var lap = 0
+    var recording: URL?
+    var recordedSeconds: Double = 60
+    var hasMusic = true
+    var soundsFolder: URL?
 
     init(_ arguments: [String]) {
         var rest = arguments.dropFirst()
@@ -56,6 +63,14 @@ struct LaunchOptions {
             case "--rehearse": rehearses = true
             case "--lap": lap = max(rest.popFirst().flatMap { Int($0) } ?? 0, 0)
             case "--window": staysInWindow = true
+            case "--record-sound":
+                recording = rest.popFirst().map { URL(fileURLWithPath: $0) }
+                if let seconds = rest.first.flatMap({ Double($0) }) {
+                    recordedSeconds = seconds
+                    rest = rest.dropFirst()
+                }
+            case "--no-music": hasMusic = false
+            case "--list-sounds": soundsFolder = rest.popFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }
             default: break
             }
         }

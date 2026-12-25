@@ -397,7 +397,7 @@ extension Director {
         }
         func slider(_ id: String, _ hy: Float, _ t: String, _ v: inout Float) {
             words(r, hy, t, "")
-            if canvas.slider(id, t, r + 184, y + hy - 6, &v), id == "effects" { sound?.play(.tink, volume: 0.8, isNear: true) }
+            _ = canvas.slider(id, t, r + 184, y + hy - 6, &v)
         }
         head(l, 150, "Picture")
         toggle("full", l, 212, "Full screen", "", &s.isFullScreen)

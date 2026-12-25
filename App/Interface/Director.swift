@@ -29,6 +29,7 @@ final class Director {
             guard settings != oldValue else { return }
             if keeps { Store.write(settings, "settings") }
             settle()
+            if oldValue.isMuted, !settings.isMuted { sound?.play(.turnsOn) }
         }
     }
     /// The window does what the settings ask of it.
@@ -72,7 +73,7 @@ final class Director {
         settings = keeps ? Store.read("settings", as: Settings.self) ?? Settings() : Settings()
         progress = keeps ? Store.read("progress", as: Progress.self) ?? Progress() : Progress()
         game.sound = sound
-        canvas.onPress = { sound?.play(.press, isNear: true) }
+        canvas.onTouch = { [weak self] in self?.answer($0) }
         settle()
     }
 
@@ -96,8 +97,18 @@ final class Director {
         pending = then
         isDark = dark
     }
-    func open(_ s: Sheet) { turn { self.sheets.append(s) } }
-    func close() { turn { _ = self.sheets.popLast() } }
+    func open(_ s: Sheet) {
+        turn {
+            self.sheets.append(s)
+            self.sound?.play(.opens)
+        }
+    }
+    func close() {
+        turn {
+            _ = self.sheets.popLast()
+            self.sound?.play(.closes)
+        }
+    }
 
     func begin() {
         for p in Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
@@ -147,6 +158,7 @@ final class Director {
         game.look(at: .board)
         (hud, score, isRecorded) = (0, 0, false)
         sound?.isAway = false
+        isAnnounced = false
     }
     func startOver() {
         progress = Progress()
@@ -169,6 +181,7 @@ final class Director {
         guard screen == .play, sheets.isEmpty, pending == nil, case .playing = game.phase, !game.autoplay else { return }
         sheets = [.paused]
         shown = 0
+        listen(0)  // this may be the last thing that happens before the window is hidden
     }
     /// The crew has brought up what was still lying about: straight on to the celebration.
     func hurry() { turn(dark: true) { self.game.skipToEnd() } }
@@ -194,6 +207,7 @@ final class Director {
         canvas.begin(width: width, height: height, calm)
         write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
         canvas.end()
+        listen(calm)
         s.flats = canvas.flats
         s.soften = soft
         s.isHidden = hidesWorld || veil >= 1
@@ -235,7 +249,12 @@ final class Director {
             if isSeen { turn { self.screen = self.game.site.isTopLayer ? .wonderDone : .levelDone } }
         case .striking(let t):
             fly(.crew, over: 2)
-            if t > 2.4 { turn { self.sheets = [.strike] } }
+            if t > 2.4 {
+                turn {
+                    self.sheets = [.strike]
+                    self.sound?.play(.opens)
+                }
+            }
         }
     }
     private func fly(_ v: Game.View, over seconds: Float) {
@@ -249,6 +268,39 @@ final class Director {
         result = Outcome(number: n, stone: game.board.score, seconds: game.secondsLeft, isNew: !progress.isBuilt(n))
         result.isBest = progress.finish(n, score: result.total)
         save()
+    }
+
+    // MARK: What is heard
+
+    /// Buttons that lead back to where one came from.
+    private static let waysBack: Set<String> = ["back", "done", "keep", "resume", "leave"]
+    private func answer(_ touch: Canvas.Touch) {
+        guard let sound else { return }
+        switch touch {
+        case .hover: sound.play(.hover)
+        case .press(let id): sound.play(Self.waysBack.contains(id) ? .back : .press)
+        case .turn(let isOn): sound.play(isOn ? .turnsOn : .turnsOff)
+        case .slide(let id):
+            sound.play(.tick)
+            if id == "effects" { sound.play(.stoneFall, volume: 0.7, isNear: true) }  // so loud will it be
+        }
+    }
+    /// Whether the call at the beginning of a level has been heard. It waits until there is something to see.
+    private var isAnnounced = true
+    private func listen(_ dt: Float) {
+        guard let sound else { return }
+        if !isAnnounced, screen == .play, veil < 0.6 {
+            isAnnounced = true
+            sound.play(.levelStart)
+        }
+        var s = game.surroundings
+        switch screen {
+        case .title, .map, .journeyDone: s.mood = .menu
+        case .stages, .levelDone, .wonderDone: s.mood = .viewing
+        case .play: if !sheets.isEmpty, sheets.last != .strike { s.mood = .paused }
+        }
+        sound.surroundings = s
+        sound.update(dt)
     }
 
     // MARK: Pictures of every screen

@@ -23,7 +23,7 @@ final class Crowd {
             var head: Int32, body: Int32, wear: Int32
             var skin: SIMD3<Float>, dye: SIMD3<Float>, linen: SIMD3<Float>
             var scale: Float, girth: Float, ball: Float
-            /// First point, how many, its first entry in the list of moves, and metres to the step.
+            /// For every section of the body that a shape touches: first point, how many, its first entry in the list of moves, metres to the step, and the section.
             var targets: [[Double]?]
             var eyes: [SIMD3<Float>]
             /// Edges of the lids above and below the middle of the eye, and half their width.
@@ -128,12 +128,20 @@ final class Crowd {
         }
     }
 
+    /// How hard a man works, 0...1, as his swollen muscles tell it: whichever is more, arms and back or legs. At rest they are at a tenth.
+    private static func strain(_ targets: Life.Targets) -> Float {
+        var most: Float = 0.1
+        for k in 0..<8 where targets.index[k] == 18 || targets.index[k] == 19 { most = max(most, targets.weight[k]) }
+        return clamp((most - 0.1) / 0.75)
+    }
+
     /// `tall`: the height of the picture in pixels.
     func load(_ scene: Scene, _ arena: Arena, tall: Int) -> Load {
         var out = Load()
         guard !scene.people.isEmpty else { return out }
         let all = Self.file.contents.people, view = scene.camera.view, wide = tan(scene.camera.fov / 2)
         var people: [PersonData] = [], bones: [Bone] = [], shapes: [ShapeData] = [], flesh: [SIMD4<Float>] = []
+        var parts = [[ShapeData]](repeating: [], count: 12), helpers = [Bone](repeating: .zero, count: Skeleton.helperCount)
         for (i, one) in scene.people.enumerated() {
             let who = all[i], life = one.life, p = view * SIMD4(one.at + SIMD3(0, 0.75, 0), 1), half = -p.z * wide
             let pixels = 0.72 * who.scale / max(half, 0.01) * Float(tall), isInside = half > 0 && abs(p.x) < half * scene.camera.aspect + 1.3 && abs(p.y) < half + 1.3
@@ -143,7 +151,8 @@ final class Crowd {
             var d = PersonData()
             d.gaze = life.eyes
             d.folds = life.folds
-            d.sweat = SIMD4(life.wet, scene.time, 0, 0)
+            // how wet, the time for what runs down, how hard he strains, how much dust lies on him: a king is washed every morning
+            d.sweat = SIMD4(life.wet, scene.time, Self.strain(life.targets), who.life.king ? 0.12 : 1)
             d.bones = Int32(bones.count)
             bones += scene.bones[i * Skeleton.boneCount..<(i + 1) * Skeleton.boneCount]
             // what dangles; before the first step in life it just follows
@@ -151,6 +160,10 @@ final class Crowd {
                 let parent = k < who.life.swings.count ? who.life.swings[k].parent : 0
                 bones.append(k < life.swingCount && life.swings[k].y != .zero ? life.swings[k] : bones[Int(d.bones) + parent])
             }
+            helpers.withUnsafeMutableBufferPointer { to in
+                scene.bones.withUnsafeBufferPointer { Skeleton.helpers($0.baseAddress! + i * Skeleton.boneCount, into: to.baseAddress!) }
+            }
+            bones += helpers
             d.flesh = Int32(flesh.count)
             flesh += UnsafeBufferPointer(start: life.jiggle, count: Life.jiggleCount)
             if life.cloth[3] != .zero {
@@ -158,8 +171,18 @@ final class Crowd {
             } else {
                 Self.drape(Self.kilts[i], bones[Int(d.bones)], bones[Int(d.bones) + 11], bones[Int(d.bones) + 14], into: &flesh)
             }
-            d.shapes = Int32(shapes.count)
             var lids = SIMD2(who.lids.x, who.lids.y + 0.0028 * life.folds.z)
+            /// A point looks only at the shapes of its own section, so they are kept apart.
+            func add(_ n: Int, _ w: Float) {
+                guard let t = who.targets[n] else { return }
+                for at in stride(from: 0, to: t.count, by: 5) {
+                    var s = ShapeData()
+                    (s.first, s.count, s.entry) = (Int32(t[at]), Int32(t[at + 1]), Int32(t[at + 2]))
+                    (s.amount, s.turn) = (Float(t[at + 3]) * w, w / 100)
+                    parts[Int(t[at + 4])].append(s)
+                }
+            }
+            for k in parts.indices { parts[k].removeAll(keepingCapacity: true) }
             for k in 0..<8 where life.targets.weight[k] > 0 {
                 let n = Int(life.targets.index[k]), w = life.targets.weight[k]
                 switch n {  // where that leaves the lids, for the shade they throw
@@ -168,14 +191,17 @@ final class Crowd {
                 case 4: lids.x -= 0.0031 * w
                 default: break
                 }
-                guard let t = who.targets[n] else { continue }
-                var s = ShapeData()
-                (s.first, s.count, s.entry) = (Int32(t[0]), Int32(t[1]), Int32(t[2]))
-                (s.amount, s.turn) = (Float(t[3]) * w, w / 100)
-                shapes.append(s)
+                add(n, w)
             }
+            for k in 0..<who.targets.count - Life.firstOfBody where life.body[k] > 0.004 { add(Life.firstOfBody + k, life.body[k]) }
             d.lids = SIMD4(lowHalf: lids, highHalf: lids)
-            d.shapeCount = Int32(shapes.count) - d.shapes
+            withUnsafeMutableBytes(of: &d.shapeStarts) { to in
+                let starts = to.bindMemory(to: Int32.self)
+                for k in starts.indices {
+                    starts[k] = Int32(shapes.count)
+                    if k < parts.count { shapes += parts[k] }
+                }
+            }
             people.append(d)
         }
         out.people = arena.push(people)

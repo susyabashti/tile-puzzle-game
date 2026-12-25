@@ -216,8 +216,8 @@ enum Acting {
         case .arms:  // folded, one foot tapping
             lean(&p, 1)
             breathe(&p, t)
-            p.leftHand = Pose.Hand(at: Vec3(-0.135, 1.180, 0.205), elbow: Vec3(0.8, -0.8, 0.15), fingers: Vec3(-0.9, 0.22, -0.05), palm: Vec3(0, 0, -0.9))
-            p.rightHand = Pose.Hand(at: Vec3(0.125, 1.135, 0.215), elbow: Vec3(-0.8, -0.8, 0.15), fingers: Vec3(0.9, 0.20, -0.05), palm: Vec3(0, 0, -0.9))
+            p.leftHand = Pose.Hand(at: Vec3(-0.035, 1.185, 0.215), elbow: Vec3(0.8, -0.8, 0.15), fingers: Vec3(-0.92, 0.16, -0.26), palm: Vec3(-0.25, 0, -0.9))
+            p.rightHand = Pose.Hand(at: Vec3(0.045, 1.115, 0.185), elbow: Vec3(-0.8, -0.8, 0.15), fingers: Vec3(0.93, 0.12, -0.24), palm: Vec3(0.25, 0, -0.9))
             let k = max(0, sin(t * 7.5)) * smooth(-0.25, 0.05, sin(t * 0.7 + m * 5))
             p.rightFoot.pitch = -0.30 * k
             p.rightFoot.at.y += 0.010 * k

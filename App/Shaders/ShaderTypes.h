@@ -238,11 +238,10 @@ struct PersonData {
     vector_float4 gaze;      // where the left and the right eye turn: down and to the person's left, in radians
     vector_float4 lids;      // edges above and below the left and the right eye, from the middle of the eyeball
     vector_float4 folds;     // forehead, between the brows, smile lines, blood in the cheeks
-    vector_float4 sweat;     // how wet, how far it has run
-    int32_t bones;           // where this person's bones, soft points with the cloth behind them, and shapes start
+    vector_float4 sweat;     // how wet, how far it has run, how hard the muscles work, how much dust lies on the skin
+    int32_t bones;           // where this person's bones, and soft points with the cloth behind them, start
     int32_t flesh;
-    int32_t shapes;
-    int32_t shapeCount;
+    int32_t shapeStarts[16]; // the shapes that touch each section of the body, one list after the other: where they begin, and in the end where the last one ends
 };
 
 // One shape of face or body at work: a run of points that it moves.

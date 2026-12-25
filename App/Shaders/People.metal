@@ -4,7 +4,8 @@
 
 struct PersonVertex {
     packed_short3 position;  // 16000 to the metre, from the height of the hips
-    short part;
+    uchar part;
+    uchar section;           // head, hands, trunk, arms, legs, cloth that hangs, other clothes: each has a list of the shapes that touch it
     packed_char3 normal;
     char occlusion;
     packed_uchar4 joints;
@@ -96,9 +97,10 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
     bones += who.bones;
     float3 rest = float3(short3(v.position)) / 16000. + float3(0., .9, 0.), n = float3(char3(v.normal)) / 127. + float3(0., 1e-3, 0.), p = rest, turn = float3(0.);
     o.rest = rest;
-    for (int i = 0; i < who.shapeCount; i++) {
-        ShapeData s = shapes[who.shapes + i];
-        uint k = uint(number - body.first - s.first);
+    number -= body.first;
+    for (int i = who.shapeStarts[v.section]; i < who.shapeStarts[v.section + 1]; i++) {
+        ShapeData s = shapes[i];
+        uint k = uint(number - s.first);
         if (k >= uint(s.count)) continue;
         const device Move& m = moves[s.entry + int(k)];
         p += float3(char3(m.offset)) * s.amount;
@@ -196,6 +198,7 @@ struct Matter {
     float3 through;   // what comes through from behind
     float film;       // sweat, oil or glaze on top
     float filmRough;
+    float gleam;      // how much of what shines finds its way out: little from the hollows between muscles
     float hair;       // the light lies in stripes across the strands
     float3 strand;    // which way they run
     float3 glow;
@@ -208,7 +211,8 @@ struct Falling {
 /// One light on it. `lit` is the share that no shadow takes, for red, green and blue.
 static void fall(thread Falling& o, thread const Matter& m, thread const Finish& f, float3 l, float3 light, float3 lit, float3 v, float nv, float alpha, float3 f0) {
     float a = dot(m.n, l), b = dot(m.round_, l);
-    float3 nl = mix(float3(a), float3(b), float3(.72, .38, .12) * m.depth), k = 1. + m.creep;
+    // red light evens out pores and small folds below the surface, but not whole muscles
+    float3 nl = mix(float3(a), float3(b), float3(.45, .22, .07) * m.depth), k = 1. + m.creep;
     o.soft += light * lit * saturate((nl + m.creep) / (k * k)) / M_PI_F;
     o.soft += light * lit * m.through * (saturate(.12 - .8 * b) / M_PI_F);
     if (m.hair < 1.) addLight(o.gloss, l, light * lit.b * (1. - m.hair), m.n, v, nv, alpha, f0, f);
@@ -246,18 +250,18 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
     addFlares(o.gloss, frame, world, m.n, v, nv, alpha, f0, f);
 
     // sky and sand, and what they look like in something shiny
-    float3 s = normalize(mix(m.n, m.round_, .5 * m.depth)), wide = reflected(c, s, 1.) * .8;
+    float3 s = normalize(mix(m.n, m.round_, .3 * m.depth)), wide = reflected(c, s, 1.) * .8;
     float3 around = mix(frame.groundColour, frame.skyColour, .5 * s.y + .5) / M_PI_F + wide, r = reflect(-v, m.n);
     float2 e = environmentTerm(nv, rough);
-    float sees = ao * ao * saturate(1.15 + 1.6 * dot(r, m.round_));  // nothing shines out of a fold
+    float sees = ao * ao * m.gleam * saturate(1.15 + 1.6 * dot(r, m.round_));  // nothing shines out of a fold
     float3 dim = mix(float3(ao), float3(sqrt(ao), ao, ao), m.depth);  // creases in skin are red, not grey
     float3 colour = (o.soft + o.gloss.diffuse) * m.colour * (1. - m.metal) * mix(float3(.45), float3(1.), dim);
-    colour += o.gloss.specular * (ao / (1. + 2.4 * m.metal * o.gloss.specular.r));  // cloth of gold must not outshine the sun, or its glow turns the blue beside it purple
+    colour += o.gloss.specular * (ao * m.gleam / (1. + 2.4 * m.metal * o.gloss.specular.r));  // cloth of gold must not outshine the sun, or its glow turns the blue beside it purple
     colour += around * m.colour * (1. - m.metal) * dim * frame.ambient;
     colour += reflected(c, normalize(mix(r, m.n, alpha)), rough) * (f0 * e.x + e.y) * sees * mix(frame.ambient * (1. - .85 * m.hair), .6, m.metal);
     if (m.film > 0.) {
         float2 ce = environmentTerm(nv, m.filmRough);
-        float3 coat = o.gloss.coat * ao + reflected(c, r, m.filmRough) * (.04 * ce.x + ce.y) * sees * mix(frame.ambient, 1., .5 * m.film) * (1. - .5 * m.depth);  // more sun than sky, which makes skin look cold
+        float3 coat = o.gloss.coat * (ao * m.gleam) + reflected(c, r, m.filmRough) * (.04 * ce.x + ce.y) * sees * mix(frame.ambient, 1., .5 * m.film) * (1. - .5 * m.depth);  // more sun than sky, which makes skin look cold
         colour = colour * (1. - m.film * schlick(float3(.04), nv)) + coat * m.film;
     }
     return colour + m.glow;
@@ -276,45 +280,184 @@ static float3 turned(PersonOut in, float3 n) {
 static float3 calm(float3 c, float k) {
     return mix(float3(dot(c, float3(.2126, .7152, .0722))), c, k);
 }
-/// Sweat lies on the skin as a film, thicker where a man sweats most. A few streaks have run down, and beads, which are hardly
-/// larger than a pixel, catch the sun each in its own way. Neither is looked for where nobody could see it.
-static void sweat(PersonOut in, float wet, float runs, float zone, float pixel, thread Matter& m) {
-    float a = atan2(in.rest.x, in.rest.z), patchy = vn(float2(a * 7., in.rest.y * 60.));
-    float film = sstep(0., .75, wet * (.45 + .75 * zone) + (patchy - .5) * .35) * sstep(0., .12, wet) * mix(.35, 1., zone);
-    float seen = sstep(.0075, .0030, pixel) * sstep(.45, .9, wet) * zone;
-    m.colour *= 1. - .24 * film;
-    m.n = normalize(mix(m.n, m.round_, .4 * film));
-    m.film = max(m.film, film);
-    m.filmRough = mix(m.filmRough, .23, film);
-    if (seen > 0.) {
-        float streak = sstep(.72, .80, vn(float2(a * 26., in.rest.y * 7. + runs * .6))) * seen;
-        float2 cell = floor(float2(a * 60., in.rest.y * 240.)), way = h22(cell) - .5;
-        m.film = max(m.film, streak);
-        m.filmRough = mix(m.filmRough, .13, streak);
-        m.n = normalize(m.n + (in.across * way.x + in.up * way.y) * (seen * step(.88, h21(cell + 7.))));
+// ---- skin ----
+// All of it is worked out in space, from where a point is on the resting body: pictures would be stretched at their seams, and
+// this way it stays on the skin when a man moves. `pixel` is how many metres of him one pixel covers; whatever is finer than
+// that is not painted but makes the skin duller, so that nothing shimmers and a man looks the same from near and far.
+
+/// Two soft noises at once, 0...1, and which way each of them rises.
+struct Grain {
+    float2 value;
+    float3 rise, riseToo;
+};
+static Grain grain(float3 p) {
+    p = float3(p.x * .80 + p.y * .60, p.y * .64 - p.x * .48 + p.z * .60, p.z * .80 - p.y * .48 + p.x * .36);  // askew, so that no edge of a cell lies along the body
+    float3 i = floor(p), f = p - i, k = f * f * (3. - 2. * f), dk = 6. * f * (1. - f);
+    float4 x = fract((i.x + float4(0., 1., 0., 1.)) * .1031), y = fract((i.y + float4(0., 0., 1., 1.)) * .1130);
+    float2 z = fract((i.z + float2(0., 1.)) * .0973);
+    float4 a[2], b[2];
+    for (int n = 0; n < 2; n++) {  // the four corners in front, then the four behind
+        float4 q = x * (y + 33.33) + y * (z[n] + 33.33) + z[n] * (x + 33.33), u = x + q, v = y + q, w = z[n] + q;
+        a[n] = fract((u + v) * w);
+        b[n] = fract((u + w) * v);
     }
+    Grain o;
+    float4 c = mix(a[0], a[1], k.z), d = mix(b[0], b[1], k.z), dc = a[1] - a[0], dd = b[1] - b[0];
+    float2 e = mix(c.xz, c.yw, k.x), g = mix(d.xz, d.yw, k.x), de = mix(dc.xz, dc.yw, k.x), dg = mix(dd.xz, dd.yw, k.x);
+    o.value = float2(mix(e.x, e.y, k.y), mix(g.x, g.y, k.y));
+    float3 s = dk * float3(mix(c.y - c.x, c.w - c.z, k.y), e.y - e.x, mix(de.x, de.y, k.y)), t = dk * float3(mix(d.y - d.x, d.w - d.z, k.y), g.y - g.x, mix(dg.x, dg.y, k.y));
+    o.rise = float3(s.x * .80 - s.y * .48 + s.z * .36, s.x * .60 + s.y * .64 - s.z * .48, s.y * .60 + s.z * .80);
+    o.riseToo = float3(t.x * .80 - t.y * .48 + t.z * .36, t.x * .60 + t.y * .64 - t.z * .48, t.y * .60 + t.z * .80);
+    return o;
 }
+/// A slope of the rest pose, leaned into the normal: what the pictures say about the shape below stays as it is.
+static float3 leanInto(PersonOut in, float3 n, float3 slope) {
+    float3 x = normalize(in.across), y = normalize(in.up), s = x * slope.x + y * slope.y + cross(x, y) * slope.z;
+    return normalize(n - (s - n * dot(n, s)));
+}
+/// 1 in the middle of a ball, 0 outside.
+static float nearTo(float3 p, float3 middle, float size) {
+    float3 d = p - middle;
+    return sq(saturate(1. - dot(d, d) / (size * size)));
+}
+
+/// What work and weather have made of the skin, by where it is: 1 as brown as it gets, below 0 where the sun never comes.
+struct Region {
+    float tanned, worn, oily;  // worn: elbows, knees and knuckles, thick and creased; oily: shoulders and collarbones
+};
+static Region region(float3 p) {
+    float3 q = float3(abs(p.x), p.y, p.z);
+    float3 a = q - float3(.194, 1.352, -.022);
+    float along = saturate(dot(a, float3(1.215, -1.599, .130)));  // from the shoulder to the wrist
+    float outside = clamp(dot(a - along * float3(.300, -.395, .032), float3(16., 12., -5.)), -1., 1.), arm = sstep(.19, .25, q.x) * step(.80, q.y);
+    float flank = sstep(.08, .15, q.x) * sstep(1.32, 1.18, q.y) * sstep(.80, .95, q.y);
+    float body = .9 * sstep(1.24, 1.42, q.y) * sstep(1.56, 1.45, q.y) - .7 * flank;  // the face keeps the colour it has
+    Region r;
+    r.tanned = mix(body, .30 + .45 * outside + .35 * sstep(.45, .75, along), arm);
+    r.worn = saturate(nearTo(q, float3(.360, 1.140, -.062), .060) + nearTo(q, float3(.116, .478, .055), .068) + nearTo(q, float3(.545, .885, .025), .055));
+    r.oily = nearTo(q, float3(.200, 1.400, -.015), .11) + nearTo(q, float3(.085, 1.385, .040), .075);
+    return r;
+}
+
+/// The fine structure of skin: a net of creases with pores where they cross, over a softer unevenness that still breaks up the
+/// shine when the net is long too small to see. Adds what it cannot show to `lost`, as the spread of the slopes.
+static void structure(PersonOut in, float much, float pixel, Grain uneven, float seen, thread Matter& m, thread float& lost) {
+    float net = sstep(.0014, .0006, pixel);
+    float3 slope = (uneven.rise * .075 + uneven.riseToo * .045) * seen;
+    lost += .002 * much * (1. - seen) + .008 * much * much * (1. - net);
+    if (net > 0.) {
+        float3 p = in.rest;
+        // the lines run in two slanting families, each a noise drawn out along itself
+        Grain a = grain(float3(p.x + p.y * .8 + p.z * .3, (p.y - p.x * .8) * .36, (p.z - p.x * .3) * .7) * 560.);
+        Grain b = grain(float3(p.x - p.y * .8 - p.z * .3, (p.y + p.x * .8) * .36, (p.z + p.x * .3) * .7) * 560. + 31.7);
+        float2 e = float2(a.value.x, b.value.x) - .5, w = saturate(1. - abs(e) * 5.) * saturate(1.7 * float2(a.value.y, b.value.y));  // no line goes on for ever
+        float3 da = float3(a.rise.x - .29 * a.rise.y - .21 * a.rise.z, .8 * a.rise.x + .36 * a.rise.y, .3 * a.rise.x + .7 * a.rise.z);
+        float3 db = float3(b.rise.x + .29 * b.rise.y + .21 * b.rise.z, -.8 * b.rise.x + .36 * b.rise.y, -.3 * b.rise.x + .7 * b.rise.z);
+        slope += (da * (sign(e.x) * w.x) + db * (sign(e.y) * w.y) + a.riseToo * .12) * (.46 * net);
+        float deep = max(w.x, w.y) * .5 + w.x * w.y * .9;
+        m.colour *= 1. - float3(.07, .11, .12) * (deep * net * min(much, 1.5));
+        m.gleam *= 1. - .55 * saturate(deep) * net * min(much, 1.);
+    }
+    m.n = leanInto(in, m.n, slope * much);
+}
+
+/// Sweat: a thin film where a man sweats most, never even; from close by also beads, and runs that find their way down.
+static float sweat(PersonOut in, float wet, float time, float zone, float patch_, float pixel, thread Matter& m) {
+    float film = sstep(.05, .85, wet * (.40 + .75 * zone) + (patch_ - .5) * .55) * sstep(0., .12, wet) * mix(.35, 1., zone);
+    m.colour *= 1. - .20 * film;
+    m.film = mix(m.film, max(m.film, .85), film);
+    m.filmRough = mix(m.filmRough, .27, film);
+    float seen = sstep(.0060, .0025, pixel) * sstep(.40, .85, wet) * saturate(zone * 1.4);
+    if (seen <= 0.) return film;
+    float3 p = in.rest;
+    Grain way = grain(float3(p.x * 74., p.y * 8. + time * .25, p.z * 74.));
+    float run = sstep(.70, .80, way.value.x) * seen;
+    m.n = leanInto(in, m.n, way.rise * (-.35 * run));
+    m.film = max(m.film, .95 * run);
+    m.filmRough = mix(m.filmRough, .15, run);
+    float close = sstep(.0030, .0012, pixel) * seen;
+    if (close > 0.) {  // each cell holds one bead or none, somewhere in its middle, so that no other cell need be asked
+        float3 at = p * 165., cell = floor(at);
+        float2 h = h22(cell.xy + cell.z * 17.3), g = h22(cell.yx + cell.z * 5.7 + 11.);
+        float3 d = at - cell - .5 - .22 * (float3(h, g.x) * 2. - 1.);
+        float size = .07 + .15 * g.y * g.y, t = dot(d, d) / (size * size), is = step(t, 1.) * step(.45, fract(h.x * 7.3 + g.y * 3.1)) * close;
+        m.n = leanInto(in, m.n, d * (-1.1 * is / size));
+        m.film = mix(m.film, 1., is);
+        m.filmRough = mix(m.filmRough, .12, is);
+        m.rough = mix(m.rough, .3, is);
+    }
+    return max(film, run);
+}
+
 static void paintSkin(PersonOut in, const device PersonData& who, const device BodyData& body, float4 colour, float4 detail, float4 finish, float4 fold, float3 v,
-                      float pixel, float3 warmth, thread Matter& m) {
+                      float pixel, float3 warmth, float3 dust, thread Matter& m) {
     float skin = colour.a, crease = saturate(dot(fold.rgb, who.folds.xyz)) * skin, blood = saturate(fold.a * who.folds.w) * skin;
     float3 c = colour.rgb * mix(float3(1.), 2. * body.skin, skin);
     if (in.part == kHead) {  // at the hairline a pixel holds some of both, and only the skin is tinted
         float3 hairs = max(colour.rgb - .5 * skin, 0.) * saturate(4. - 4. * skin);
         c = (colour.rgb - hairs) * 2. * body.skin + hairs;
     }
-    m.colour = calm(c, 1. - .15 * skin);
-    m.colour = mix(m.colour, m.colour * float3(1.22, .74, .70), blood * .42) * (1. - crease * float3(.34, .46, .50));
-    m.n = turned(in, detail.xyz * 2. - 1.);
-    m.occlusion = min(in.occlusion, detail.a);
-    m.rough = clamp(finish.r, .18, .9);
     m.hair = finish.a;
     m.depth = skin * (1. - m.hair);
-    m.creep = float3(.32, .14, .07) * m.depth;
+    float strain = who.sweat.z, face = sstep(1.40, 1.53, in.rest.y);  // by height, as the neck belongs to both parts
+    Region place = region(in.rest);
+    Grain slow = grain(in.rest * float3(15., 11., 15.)), uneven = {float2(.5), float3(0.), float3(0.)};
+    float seen = sstep(.0072, .0030, pixel);
+    if (seen > 0.) {
+        uneven = grain(in.rest * 88.);
+        uneven.value = mix(float2(.5), uneven.value, seen);
+    }
+
+    // blood, sun and age lie under the skin in patches
+    m.colour = calm(c, 1. - .15 * skin);
+    m.colour = mix(m.colour, m.colour * float3(1.22, .74, .70), blood * .42) * (1. - crease * float3(.34, .46, .50));
+    float under = m.depth * (1. - .65 * face), tone = place.tanned - .15 + (slow.value.y - .5) * .42;
+    m.colour *= 1. - under * tone * float3(.15, .205, .235);
+    m.colour *= 1. + under * (slow.value.x - .5 + (uneven.value.y - .5) * .3) * float3(.06, -.07, -.09);
+    m.colour *= 1. - m.depth * (place.worn * float3(.07, .15, .16) + strain * (1. - face) * float3(-.02, .045, .05));
+
+    // the pictures know muscles, veins and sinews: they stand out as he strains. However deep they are, no slope gets steeper than a man is
+    float3 n = turned(in, detail.xyz * 2. - 1.);
+    float up = max(dot(n, m.round_), .2), k = 1. + .45 * strain * (1. - .7 * face) * m.depth;
+    float3 slope = n / up - m.round_;
+    slope *= k / sqrt(1. + .16 * k * k * dot(slope, slope));
+    m.n = normalize(m.round_ + slope);
+    float lost = saturate(.975 - length(detail.xyz * 2. - 1.)) * 1.2 * m.depth;  // pictures seen from afar have shorter normals: what they no longer show is roughness
+
+    // light that has wandered through the flesh around a hollow comes out dark and red, on a ridge it is pale
+    float open = min(in.occlusion, detail.a), hollow = sstep(.97, .50, open) * m.depth;
+    m.occlusion = open * (1. - .22 * strain * hollow);
+    m.colour *= (1. - hollow * float3(.22, .30, .34)) * (1. + .05 * m.depth * sstep(.95, 1., open));
+    m.gleam = mix(1., sq(open) * (1. - .55 * hollow) * (1. - .7 * crease), m.depth);
+
+    // it shines twice: dully from the skin itself, and sharper from the oil on it, which is nowhere spread evenly
+    float oil = saturate(.42 + 1.0 * (slow.value.x - .5) + .8 * (uneven.value.x - .5) + .35 * finish.g + .40 * place.oily + face * (.16 * fold.r + .20 * fold.a) - .3 * place.worn);
+    m.rough = clamp(finish.r * (1. + m.depth * (.22 - .20 * oil + .12 * place.worn)), .18, .9);
+    m.film = .78 * oil * m.depth;
+    m.filmRough = clamp(finish.r * .66, .2, .6);
+    m.creep = float3(.24, .09, .04) * m.depth;
     m.through = float3(1.05, .20, .07) * (finish.b * m.depth * (in.part == kHead ? 1. : .2));  // ears more than hands
-    // oil and work make skin shine twice: softly from the skin itself, sharply from what lies on it
-    m.film = .25 * m.depth;
-    m.filmRough = m.rough * .6;
-    if (who.sweat.x > .02) sweat(in, who.sweat.x, who.sweat.y, finish.g * m.depth, pixel, m);
+
+    float much = m.depth * (1. + .9 * place.worn + .25 * place.oily - .68 * face);
+    if (face > 0. && pixel < .0014) {  // lids and lips are the finest skin of all
+        float3 eye = body.eyes[in.rest.x < 0. ? 1 : 0].xyz, mouth = float3(in.rest.x * .55, in.rest.y - eye.y + .072, in.rest.z - eye.z - .01);
+        much *= 1. - .8 * saturate(1.6 * nearTo(in.rest, eye, .034) + 1.6 * nearTo(mouth, float3(0.), .026));
+    }
+    structure(in, much, pixel, uneven, seen, m, lost);
+    float wash = 0.;
+    if (who.sweat.x > .02) wash = sweat(in, who.sweat.x, who.sweat.y, finish.g * m.depth, mix(slow.value.x, uneven.value.x, .4), pixel, m);
+    // dust settles on what faces up and climbs from the ground; sweat washes paths through it
+    float lies = (.16 * sq(saturate(m.round_.y)) + .27 * sstep(.50, .05, in.rest.y)) * mix(.55, 1., sstep(.30, .70, slow.value.y)) * mix(.5, 1., sstep(.05, .16, in.rest.y)) * who.sweat.w * m.depth * (1. - .8 * face);  // the pictures have dusty feet already
+    lies *= saturate(1. - 1.3 * wash);
+    m.colour = mix(m.colour, dust, lies * .45);
+    m.film *= 1. - .8 * lies;
+    m.rough = mix(m.rough, .9, lies * .6);
+
+    // slopes that are too fine for this pixel widen the highlight by as much as they are spread
+    m.rough = sqrt(sqrt(sq(sq(m.rough)) + 2. * lost));
+    m.filmRough = sqrt(sqrt(sq(sq(m.filmRough)) + lost));
+    float turnedAway = dot(m.n, v);  // a slope behind the edge of the body cannot be seen
+    if (turnedAway < .06) m.n = normalize(m.n + v * (.06 - turnedAway));
     m.strand = normalize(m.n * dot(in.up, m.n) - in.up);
     float edge = 1. - saturate(dot(m.round_, v));
     m.glow = m.colour * float3(1., .36, .20) * warmth * (m.depth * (.10 + .30 * pow(edge, 2.5)) * m.occlusion);
@@ -377,16 +520,17 @@ fragment float4 personFragment(PersonOut in [[stage_in]], bool isOutside [[front
     m.round_ = m.n = normalize(in.normal);
     m.metal = m.hair = m.film = m.depth = 0.;
     m.filmRough = .1;
+    m.gleam = 1.;
     m.creep = m.through = m.strand = m.glow = float3(0.);
     if (in.part == kWear) {
         paintWear(in, body, wearColour.sample(kPaint, in.uv, body.wear, bias(-.7)), wearDetail.sample(kPaint, in.uv, body.wear), wearFinish.sample(kLinear, in.uv, body.wear), view,
                   pixel, frame.skyColour, m);
     } else if (in.part == kSkin) {
         paintSkin(in, who, body, bodyColour.sample(kPaint, in.uv, body.body), bodyDetail.sample(kPaint, in.uv, body.body), bodyFinish.sample(kLinear, in.uv, body.body),
-                  float4(0.), view, pixel, frame.skinLight, m);
+                  float4(0.), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kHead) {
         paintSkin(in, who, body, headColour.sample(kPaint, in.uv, body.head), headDetail.sample(kPaint, in.uv, body.head), headFinish.sample(kLinear, in.uv, body.head),
-                  folds.sample(kLinear, in.uv, 0), view, pixel, frame.skinLight, m);
+                  folds.sample(kLinear, in.uv, 0), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kEye) {
         paintEye(in, who, body, view, pixel, frame.skyColour + frame.lightColour * (frame.lightIntensity * .35), m);
     } else {

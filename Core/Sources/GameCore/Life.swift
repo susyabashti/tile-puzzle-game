@@ -77,6 +77,9 @@ public final class Life {
     // MARK: What the shader needs
 
     public private(set) var targets = Targets()
+    /// How much of each shape that belongs to the joints and muscles, left and right in turn. They come after the first 24 of the file.
+    public private(set) var body = SIMD64<Float>.zero
+    public static let firstOfBody = BodyShape.first
     /// How far the eyes turn in the head, in radians: down and to the person's left for the left eye, then for the right one.
     public private(set) var eyes = SIMD4<Float>.zero
     /// Creases on the forehead, between the brows, round eyes and mouth, and blood in the cheeks.
@@ -119,7 +122,8 @@ public final class Life {
     /// Grip left and right, hold left and right, a little behind what is asked for.
     private var hands = SIMD4<Float>.zero
     private var strain: Float = 0
-    private var legs: Float = 0
+    /// The muscles as they are now: they take a moment to tighten.
+    private var flexed = SIMD64<Float>.zero
     /// How far each shape has been let in.
     private var shares = SIMD32<Float>.zero
 
@@ -180,7 +184,7 @@ public final class Life {
         eyes = face.eyes
         folds = face.folds
         folds.w = clamp(heat * 0.8 + effort * 0.25)
-        flex(dt, bones, doing.load)
+        flex(isNew ? 1 : dt, bones, doing)
         mixTargets(isNew ? 1 : dt)
     }
 
@@ -236,7 +240,9 @@ public final class Life {
         face.keepStill()
         folds = face.folds
         folds.w = clamp(heat * 0.8 + effort * 0.25)
-        (strain, legs) = (0, 0)
+        strain = 0
+        flexed = .zero
+        body = Bends(bones).shapes(load: hands.z, effort: effort, grip: SIMD2(hands.x, hands.y), hold: hands.z)
         mixTargets(1)
     }
 
@@ -288,26 +294,27 @@ public final class Life {
 
     // MARK: Shapes
 
-    /// Muscles swell with the weight they bear, and a loaded arm trembles a little.
-    private func flex(_ dt: Float, _ b: UnsafePointer<Bone>, _ load: Float) {
-        // how far the knees are bent
-        let left = dot(unit(b[11].y), unit(b[12].y)), right = dot(unit(b[14].y), unit(b[15].y)), bent = smooth(0.98, 0.70, min(left, right))
-        let arms = 0.10 + 0.30 * effort + 0.55 * load, thighs = 0.10 + 0.40 * effort + (0.15 + 0.35 * bent) * load
-        strain += (clamp(arms) - strain) * ease(dt, 0.09)
-        legs += (clamp(thighs) - legs) * ease(dt, 0.09)
+    /// Skin follows the joints at once, muscles tighten with the weight they bear, and a loaded arm trembles a little.
+    private func flex(_ dt: Float, _ b: UnsafePointer<Bone>, _ doing: Doing) {
+        strain += (clamp(0.10 + 0.30 * effort + 0.55 * doing.load) - strain) * ease(dt, 0.09)
+        let shapes = Bends(b).shapes(load: doing.load, effort: effort, grip: SIMD2(hands.x, hands.y), hold: hands.z), now = ease(dt, 0.07), shake = 1 + 0.05 * strain * noise(time * 9, 5)
+        flexed += (shapes - flexed) * now
+        body = flexed * shake
+        for i in 0..<BodyShape.biceps.rawValue * 2 { body[i] = shapes[i] }
+        for i in 0..<2 { body[BodyShape.relax.rawValue * 2 + i] = shapes[BodyShape.relax.rawValue * 2 + i] }
+        body.clamp(lowerBound: .zero, upperBound: .one)
     }
 
     /// How much each shape matters when there are too many: hands on things first, small stuff last.
     private static let ranks: SIMD32<Float> = {
         var r = SIMD32<Float>(repeating: 2)  // moods
-        for (i, x) in [(2, 1.5), (3, 0.5), (4, 0.5), (15, 0.7), (16, 0.5), (17, 0.5), (18, 0.9), (19, 0.7), (20, 4), (21, 4), (22, 4), (23, 4)] as [(Int, Float)] { r[i] = x }
+        for (i, x) in [(2, 1.5), (3, 0.5), (4, 0.5), (15, 0.7), (16, 0.5), (17, 0.5), (18, 0.6), (20, 4), (21, 4), (22, 4), (23, 4)] as [(Int, Float)] { r[i] = x }
         return r
     }()
     private func mixTargets(_ dt: Float) {
         var all = face.shapes
         all[17] = breath.air
         all[18] = strain * (1 + 0.05 * strain * noise(time * 9, 5))
-        all[19] = legs
         for i in 0..<4 { all[20 + i] = hands[i] }
         all.clamp(lowerBound: .zero, upperBound: .one)
 

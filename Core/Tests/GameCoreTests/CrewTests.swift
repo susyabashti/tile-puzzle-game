@@ -259,7 +259,7 @@ import Testing
         for i in 0..<14 { stones.add(.block, at: Vec3(Float(i % 7) - 3, -2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
         run(stones, crew, 7)
         var fell = 0, met = 0, inTheWay = 0, inStones = 0, story = "", seconds = 0, nearest: Float = .infinity
-        for _ in 0..<16 {
+        for _ in 0..<18 {  // the further to the left somebody faints, the longer the way out
             run(stones, crew, 1, .strike) {
                 for e in crew.takeEvents() { if case .fainted = e { fell += 1 } }
                 guard crew.count == crew.workers.count + 2 else { return }

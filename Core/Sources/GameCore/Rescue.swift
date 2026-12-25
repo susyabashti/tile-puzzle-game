@@ -40,7 +40,7 @@ final class Rescue {
     /// Picks whoever can be seen best and has room to lie down. Nobody down in front: no rescue.
     init?(among workers: [Crew.Worker], stones: [Body], ground: Float, edge: Float) {
         var best: (cost: Float, who: Crew.Worker, head: Float)?
-        for w in workers where !w.isForeman && w.mason == nil && w.at.y < ground + 0.02 && w.at.x > -4 && w.at.x < edge - 0.5 {
+        for w in workers where !w.isForeman && w.mason == nil && w.slot == nil && w.at.y < ground + 0.02 && w.at.x > -4 && w.at.x < edge - 0.5 {
             for s in [Float(1), -1] {
                 let middle = w.at.x + s * Self.tall / 2, lane = w.at.z + Self.beside
                 // before the temple there has to be room behind them for the bearers; beside it there is room everywhere

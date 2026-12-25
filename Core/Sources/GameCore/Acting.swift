@@ -239,7 +239,7 @@ enum Acting {
             p.leftFoot = Pose.Foot(at: Vec3(0.13, ankle, 0.42), yaw: 0.15)
             p.rightFoot = Pose.Foot(at: Vec3(-0.15, ankle, 0.50), yaw: -0.2)
             p.rightHand = Pose.Hand(at: Vec3(-0.34, 0.055, -0.30), elbow: Vec3(-0.3, 0.1, -1), fingers: Vec3(-0.2, -0.35, -0.75), palm: Vec3(0, -0.9, 0))
-            p.leftHand = Pose.Hand(at: Vec3(0.14, 0.56, 0.33), elbow: Vec3(0.8, -0.2, -0.2), fingers: Vec3(-0.2, -0.6, 0.6))
+            p.leftHand = Pose.Hand(at: Vec3(0.325, 0.420, 0.225), elbow: Vec3(0.9, -0.35, -0.35), fingers: Vec3(-0.25, -0.75, 0.45))  // the forearm lies on the knee
             p.head = Vec3(-0.16, 0.40 * sin(t * 0.26 + m * 5), 0.05 * sin(t * 0.4))
         case .talk:
             lean(&p, m > 0.5 ? 1 : -1, 0.8)

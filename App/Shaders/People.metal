@@ -68,8 +68,9 @@ static float legRadius(const device float* shape, float t, float angle) {
     return mix(mix(r[a], r[b], fract(around)), mix(r[12 + a], r[12 + b], fract(around)), down - float(row));
 }
 /// Thighs and shins push cloth out of their way.
-static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room) {
+static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float ahead) {
     const device float* shape = (const device float*)body.legShape;
+    float3 upright = normalize(bones[0].y);
     for (int i = 0; i < 4; i++) {
         int shin = i & 1;
         float side = i < 2 ? 1. : -1.;
@@ -77,11 +78,12 @@ static void pushOut(thread float3& p, thread float3& n, const device Bone* bones
         float4 e = body.legPlaces[shin * 2], f = body.legPlaces[shin * 2 + 1];
         float3 from = p - b.t, x = b.x * side;
         float t = (e.x - dot(from, b.y) / dot(b.y, b.y)) / (e.x - e.y);
-        if (t < -.02 || t > 1.02) continue;
+        float bent = shin == 0 ? sstep(.35, -.20, dot(normalize(b.y), upright)) : 0., top = -.02 - .22 * bent * sstep(.1, .6, ahead);  // in front a raised thigh begins further up
+        if (t < top || t > 1.02) continue;
         float2 o = float2(dot(from, x) / dot(x, x), dot(from, b.z) / dot(b.z, b.z)) - mix(e.zw, f.xy, t);
         float away = max(length(o), 1e-4), k = legRadius(shape + shin * 96, t, atan2(o.x, o.y)) + .006 + room;
         if (away >= k) continue;
-        float w = sstep(0., .5, share) * (shin == 0 ? sstep(-.02, .10, t) : 1.);
+        float w = sstep(0., .5, share) * (shin == 0 ? sstep(top, top + .12, t) * mix(sstep(-.3, .4, o.y / away), 1., sstep(-.02, .10, t)) : 1.);
         float3 d = (x * o.x + b.z * o.y) / away;
         p += d * ((k - away) * w);
         n = normalize(mix(n, normalize(d), clamp((k - away) / .03, 0., .5) * w));
@@ -144,7 +146,7 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
             float3 gs = (b.x * cos(a) - b.z * sin(a)) * (across / size), gh = b.y * (-body.kiltStep / size);
             o.world += d * share;
             o.normal = normalize(o.normal - share * (gs * dot(ds, o.normal) + gh * dot(dh, o.normal)));
-            pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4);
+            pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, cos(a));
         }
     } else {
         o.world += (flesh[who.flesh + int(soft.x)].xyz * soft.z + flesh[who.flesh + int(soft.y)].xyz * soft.w) / 255.;
@@ -232,7 +234,7 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
 
     Falling o = {float3(0.), {float3(0.), float3(0.), float3(0.)}};
     float lit = sunlight(c, world + frame.lightDirection * (.05 * min(m.through.r * 2., 1.)), m.round_, pixel);  // ears and linen do not stand in their own light
-    fall(o, m, f, frame.lightDirection, frame.lightColour * frame.lightIntensity, mix(float3(lit), float3(sqrt(lit), lit, lit), m.depth * .6), v, nv, alpha, f0);
+    fall(o, m, f, frame.lightDirection, frame.lightColour * frame.lightIntensity, mix(float3(lit), float3(lit * (1.7 - .7 * lit), lit, lit), m.depth * .6), v, nv, alpha, f0);
     fall(o, m, f, frame.rimDirection, frame.rimColour, float3(ao), v, nv, alpha, f0);
     float3 fire = float3(0.);  // the bowls together, as in shade()
     float all = 0.;
@@ -357,6 +359,9 @@ static void structure(PersonOut in, float much, float pixel, Grain uneven, float
         float deep = max(w.x, w.y) * .5 + w.x * w.y * .9;
         m.colour *= 1. - float3(.03, .05, .055) * (deep * net * min(much, 1.5));
         m.gleam *= 1. - .18 * saturate(deep) * net * min(much, 1.);
+        // and the oil stands in drops too small to see one by one, over skin that is speckled
+        m.film *= 1. - .55 * net * sstep(.62, .34, a.value.y);
+        m.colour *= 1. + (b.value.y - .5) * net * min(much, 1.) * float3(.07, .13, .15);
     }
     m.n = leanInto(in, m.n, slope * much);
 }
@@ -411,8 +416,8 @@ static void paintSkin(PersonOut in, const device PersonData& who, const device B
     // blood, sun and age lie under the skin in patches
     m.colour = calm(c, 1. - .15 * skin);
     m.colour = mix(m.colour, m.colour * float3(1.22, .74, .70), blood * .42) * (1. - crease * float3(.34, .46, .50));
-    float under = m.depth * (1. - .65 * face), tone = place.tanned - .15 + (slow.value.y - .5) * .18;
-    m.colour *= 1. - under * tone * float3(.15, .205, .235);
+    float under = m.depth * (1. - .65 * face), tone = place.tanned - .10 + (slow.value.y - .5) * .18;
+    m.colour *= 1. - under * tone * float3(.15, .235, .265);
     m.colour *= 1. + under * (slow.value.x - .5 + (uneven.value.y - .5) * .3) * float3(.04, -.04, -.05);
     m.colour *= 1. - m.depth * (place.worn * float3(.07, .15, .16) + strain * (1. - face) * float3(-.02, .045, .05));
 
@@ -432,9 +437,10 @@ static void paintSkin(PersonOut in, const device PersonData& who, const device B
 
     // it shines twice: dully from the skin itself, and sharper from the oil on it, which is nowhere spread evenly
     float oil = saturate(.44 + .5 * (slow.value.x - .5) + .25 * (uneven.value.x - .5) + .35 * finish.g + .40 * place.oily + face * (.16 * fold.r + .20 * fold.a) - .3 * place.worn);
-    m.rough = clamp(finish.r * (1. + m.depth * (.22 - .20 * oil + .12 * place.worn)), .18, .9);
-    m.film = .78 * oil * m.depth;
-    m.filmRough = clamp(finish.r * .66, .2, .6);
+    float glint = mix(.5, sstep(.30, .70, uneven.value.x), seen);  // it lies in islands, so a highlight breaks up instead of running over the whole chest
+    m.rough = clamp(finish.r * (1. + m.depth * (.42 - .20 * oil + .12 * place.worn)), .18, .9);
+    m.film = .80 * oil * mix(.40, 1., glint) * m.depth;
+    m.filmRough = clamp(finish.r * (.78 - .16 * glint), .2, .6);
     m.creep = float3(.24, .09, .04) * m.depth;
     m.through = float3(1.05, .20, .07) * (finish.b * m.depth * (in.part == kHead ? 1. : .2));  // ears more than hands
 

@@ -328,15 +328,17 @@ enum Acting {
     /// Flat on the back, stiff as a plank. The body still thinks it stands: whoever draws it tips it over.
     static func lie(_ t: Float, swing: Float, isCarried: Bool) -> Pose {
         var p = Pose()
-        p.leftFoot = Pose.Foot(at: Vec3(0.13, ankle + 0.015, 0.03), pitch: 0.25, yaw: 0.35)
-        p.rightFoot = Pose.Foot(at: Vec3(-0.10, ankle, 0), pitch: 0.35, yaw: -0.35)
-        p.chest = Vec3(-0.03 - 0.02 * sin(t * 2.6), 0, 0)
-        p.head = Vec3(-0.06, isCarried ? -0.25 + 0.08 * swing : 0.12, 0)
-        p.leftHand = swoon(1)
+        // nothing holds itself up any more: heels and head lie as low as the back, the feet fall outwards, one knee has stayed bent
+        p.leftFoot = Pose.Foot(at: Vec3(0.15, ankle + 0.012, -0.085), pitch: 0.40, yaw: 0.55)
+        p.rightFoot = Pose.Foot(at: Vec3(-0.15, ankle + 0.07, -0.085), pitch: 0.30, yaw: -0.50)
+        p.chest = Vec3(-0.06 - 0.02 * sin(t * 2.6), 0, 0)
+        p.head = Vec3(-0.20, isCarried ? -0.40 + 0.08 * swing : 0.42, 0)
+        // one hand has dropped on the belly
+        p.leftHand = Pose.Hand(at: Vec3(0.05, 1.13, 0.145), elbow: Vec3(1, -0.3, -0.8), fingers: Vec3(-0.85, -0.15, -0.10), palm: Vec3(0, -0.1, -0.95))
         // the other arm lies flung out, or hangs over the edge and swings
         p.rightHand = isCarried
             ? Pose.Hand(at: Vec3(-0.36, 1.05 + 0.10 * swing, -0.40), elbow: Vec3(-1, 0.2, 0.3), fingers: Vec3(0, 0.1 * swing, -0.8))
-            : Pose.Hand(at: Vec3(-0.60, 1.36, -0.05), elbow: Vec3(-0.2, -1, 0), fingers: Vec3(-0.8, 0.1, 0), palm: Vec3(0, 0, 0.9))
+            : Pose.Hand(at: Vec3(-0.60, 1.36, -0.09), elbow: Vec3(-0.2, -1, 0), fingers: Vec3(-0.8, 0.1, 0), palm: Vec3(0, 0, 0.9))
         return p
     }
     /// Two poles, one in each hand.

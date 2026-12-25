@@ -722,8 +722,8 @@ final class Kilt {
         func lifted(_ thigh: Int) -> Float { atan2(-dot(bones[thigh].y, hips.z), dot(bones[thigh].y, hips.y)) }
         let (l, r) = (lifted(11), lifted(14)), both = smooth(0.10, 0.35, min(l, r))
         for q in 0..<4 {
-            let thigh = 11 + (q >> 1) * 3, b = bones[thigh + (q & 1)], bent = smooth(0.35, -0.20, dot(unit(bones[thigh].y), unit(hips.y)))
-            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: smooth(0.50, -0.30, unit(bones[thigh].y).y) * sits, rides: max(bent, both * smooth(0.12, 0.50, q < 2 ? l : r)))
+            let thigh = 11 + (q >> 1) * 3, b = bones[thigh + (q & 1)], bent = smooth(0.35, -0.20, dot(unit(bones[thigh].y), unit(hips.y))), down = unit(bones[thigh].y).y
+            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: max(smooth(0.50, -0.30, down), smooth(0.35, 0.65, min(l, r)) * smooth(0.92, 0.10, down)) * sits, rides: max(bent, both * smooth(0.12, 0.50, q < 2 ? l : r)))
         }
         // where the knees point, on the level
         let knees = unit(bones[11].y) + unit(bones[14].y), forward = unit(Vec3(-knees.x, 0, -knees.z) + unit(hips.z) * 0.2)

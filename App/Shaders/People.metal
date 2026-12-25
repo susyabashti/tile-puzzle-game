@@ -67,26 +67,35 @@ static float legRadius(const device float* shape, float t, float angle) {
     const device float* r = shape + row * 12;
     return mix(mix(r[a], r[b], fract(around)), mix(r[12 + a], r[12 + b], fract(around)), down - float(row));
 }
-/// Over a raised thigh the cloth goes from the belt back into the fold of the hip and out over the thigh, not straight through it.
+/// How deep somebody bends, from squatting to lifting a stone off the ground: `up` is how far the thigh still points down from the hips.
+static float stoops(float up) { return sstep(-.56, -.76, up); }
+/// Beside the belt the cloth lies deep in the fold of the hip and comes up out of it, the more gently the deeper the fold.
+static float rises(float height, float up) { float deep = stoops(up); return mix(mix(.55, .35, deep), 1., sstep(0., mix(.8, 1.5, deep), height)); }
+/// Over a raised thigh the straight way from the belt to the lap leads through the thigh. The cloth is moved out of it, every strand in a direction of its own
+/// that is the same all the way down, and only as far as it must: so it stays one sheet from the belt to where it lies in the lap.
 static void drape(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float strand, float height, float facing) {
-    float a = strand / float(kStrands) * 2. * M_PI_F, side = strand < 6. ? 1. : -1., own = side > 0. ? strand : float(kStrands) - strand;
-    float over = sstep(0., .4, share) * sstep(1.15, .75, height) * sstep(0., .35, own) * sstep(-.85, -.05, cos(a)) * sstep(.018, .0145, room);  // the ends of a sash and an apron stay in the fold
-    if (over <= 0.) return;
+    float side = strand < 6. ? 1. : -1., own = side > 0. ? strand : float(kStrands) - strand;
     const device Bone& b = bones[side > 0. ? 11 : 14];
-    // only when he bends so low that the belly lies on the thighs: up to there the cloth finds its own way
-    over *= sstep(-.42, -.66, dot(normalize(b.y), normalize(bones[0].y)));
+    float up = dot(normalize(b.y), normalize(bones[0].y)), over = sstep(.25, -.25, up) * sstep(0., .12, height) * sstep(2.2, 1.2, height) * sstep(0., .5, own) * sstep(4., 3., own) * sstep(.018, .0145, room);  // the ends of a sash and an apron stay in the fold
     if (over <= 0.) return;
     const device float* shape = (const device float*)body.legShape;
     float4 e = body.legPlaces[0], f = body.legPlaces[1];
-    // the same turn round the thigh as in Kilt.lapped, and as far down it at the first knot
+    float3 from = p - b.t, x = b.x * side;
+    float t = (e.x - dot(from, b.y) / dot(b.y, b.y)) / (e.x - e.y);
+    over *= sstep(-.45, -.15, t);
+    // the same turn round the thigh as in Kilt.lapped
     float turn = own < 1. ? mix(-1.55, -.80, own) : own < 2. ? mix(-.80, .25, own - 1.) : own < 3. ? mix(.25, 1.05, own - 2.) : mix(1.05, 2.09, own - 3.);
-    float t = mix(mix(-.14, -.06, sstep(1., 2.6, own)), mix(.50, .20, sstep(2., 3.5, own)), height), k = legRadius(shape, t, turn) + .012 + room - .022 * sstep(.45, .1, height);  // it comes up out of the fold
-    float2 o = mix(e.zw, f.xy, t) + float2(sin(turn), cos(turn)) * k;
-    p = mix(p, b.t + b.y * mix(e.x, e.y, t) + b.x * (side * o.x) + b.z * o.y, over);
-    n = normalize(mix(n, normalize(b.x * (side * sin(turn)) + b.z * cos(turn)) * facing, .7 * over));
+    float2 u = float2(sin(turn), cos(turn)), o = float2(dot(from, x) / dot(x, x), dot(from, b.z) / dot(b.z, b.z)) - mix(e.zw, f.xy, t);
+    float k = (legRadius(shape, t, turn) + .008 + room) * rises(height, up), along = dot(o, u), beside = dot(o, o) - along * along;
+    if (beside >= k * k) return;
+    float out = sqrt(k * k - beside) - along;
+    if (out <= 0.) return;
+    float2 d = normalize(o + u * out);
+    p += (x * u.x + b.z * u.y) * (out * over);
+    n = normalize(mix(n, normalize(x * d.x + b.z * d.y) * facing, clamp(out / .03, 0., .7) * over));
 }
 /// Thighs and shins push cloth out of their way.
-static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float ahead) {
+static void pushOut(thread float3& p, thread float3& n, const device Bone* bones, const device BodyData& body, float share, float room, float height, float ahead) {
     const device float* shape = (const device float*)body.legShape;
     float3 upright = normalize(bones[0].y);
     for (int i = 0; i < 4; i++) {
@@ -100,7 +109,7 @@ static void pushOut(thread float3& p, thread float3& n, const device Bone* bones
         float top = -.02 - .22 * max(bent * sstep(.1, .6, ahead), seated * sstep(-.7, -.1, ahead));  // in front a raised thigh begins further up, and at the sides when he sits
         if (t < top || t > 1.02) continue;
         float2 o = float2(dot(from, x) / dot(x, x), dot(from, b.z) / dot(b.z, b.z)) - mix(e.zw, f.xy, t);
-        float away = max(length(o), 1e-4), k = legRadius(shape + shin * 96, t, atan2(o.x, o.y)) + .006 + room;
+        float away = max(length(o), 1e-4), k = (legRadius(shape + shin * 96, t, atan2(o.x, o.y)) + .006 + room) * (shin == 0 ? mix(1., rises(height, up), sstep(-.1, -.4, up)) : 1.);
         if (away >= k) continue;
         float w = sstep(0., mix(.5, .2, seated), share) * (shin == 0 ? sstep(top, top + .12, t) * mix(sstep(-.3, .4, o.y / away), 1., sstep(-.02, .10, t)) : 1.);
         float3 d = (x * o.x + b.z * o.y) / away;
@@ -169,7 +178,7 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
             o.world += d * share;
             o.normal = normalize(o.normal - share * (gs * dot(ds, o.normal) + gh * dot(dh, o.normal)));
             drape(o.world, o.normal, bones, body, share, soft.w * 1e-4, strand, soft.y / 80., isLining(v) ? -1. : 1.);
-            pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, cos(a));
+            pushOut(o.world, o.normal, bones, body, share, soft.w * 1e-4, soft.y / 80., cos(a));
             if (isLining(v)) o.world += o.normal * (.004 * share);  // where the cloth has folded over, "further in" is no longer the way it was cut
         }
     } else {
@@ -179,12 +188,13 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
     return o;
 }
 
-/// Where a raised thigh meets the belly, the cloth from the belt to the lap lies deep in the fold. Hip and thigh make way for it there: how far.
+/// Where a raised thigh meets the belly, the cloth from the belt to the lap lies deep in the fold. Hip, thigh and loincloth make way for it there: how far.
 static float yields(const device PersonVertex& v, const device Bone* bones) {
-    if (v.part != kSkin || (v.section != 2 && v.section != 4)) return 0.;
+    if (v.part != kSkin && (v.part != kWear || v.soft[2] > 0)) return 0.;
     float3 rest = float3(short3(v.position)) / 16000. + float3(0., .9, 0.);
-    float covered = sstep(.62, .72, rest.y) * sstep(.955, .935, rest.y) * sstep(.02, .07, abs(rest.x));
-    return covered * sstep(.35, -.20, dot(normalize(bones[rest.x > 0. ? 11 : 14].y), normalize(bones[0].y))) * .09;
+    float up = dot(normalize(bones[rest.x > 0. ? 11 : 14].y), normalize(bones[0].y)), from = mix(.70, .58, stoops(up));  // the lower he bends, the further down the thigh the fold reaches
+    float covered = sstep(from, from + .10, rest.y) * (v.part == kSkin ? sstep(.955, .935, rest.y) * sstep(.02, .07, abs(rest.x)) : sstep(.93, .90, rest.y)) * sstep(.27, .24, abs(rest.x));  // not the hands
+    return covered * sstep(.35, -.20, up) * .09;
 }
 
 vertex PersonOut personVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PersonVertex* vertices [[buffer(0)]],

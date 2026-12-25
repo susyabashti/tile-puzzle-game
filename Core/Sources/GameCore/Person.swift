@@ -104,13 +104,14 @@ public struct Pose: Sendable {
         p.leftHand = hand(a.leftHand, b.leftHand)
         p.rightHand = hand(a.rightHand, b.rightHand)
         // a hand on its way from the head to the ground goes round the shoulder in front, not through it
-        func clear(_ hand: inout Hand, _ side: Float) {
-            let d = hand.at - Skeleton.shoulder(p, side), near = clamp((0.36 - length(d)) / 0.36) * 4 * k * (1 - k)
+        func clear(_ hand: inout Hand, _ shoulder: Vec3, _ side: Float) {
+            let d = hand.at - shoulder, near = clamp((0.36 - length(d)) / 0.36) * 4 * k * (1 - k)
             hand.at += Vec3(side * 0.12, -0.05, 0.34) * near
             hand.elbow += Vec3(side * 0.5, -1.2, -0.2) * near
         }
-        clear(&p.leftHand, 1)
-        clear(&p.rightHand, -1)
+        let left = Skeleton.shoulder(p, 1), right = Skeleton.shoulder(p, -1)
+        clear(&p.leftHand, left, 1)
+        clear(&p.rightHand, right, -1)
         p.gaze = a.gaze + (b.gaze - a.gaze) * k
         return p
     }

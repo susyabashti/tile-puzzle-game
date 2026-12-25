@@ -235,20 +235,28 @@ def trickle(rng, seconds, rate=900, tau=0.22, rise=0.03, lo=1600, hi=5000, conta
     return shower(rate * curve, lo, hi, rng, contact, ring=0.5, power=1.8) * (0.25 + 0.75 * np.exp(-t / tau))
 
 
+def chips(rng, seconds=0.2, rate=9000, tau=0.045, lo=2000, hi=8000):
+    """What makes a break crisp: thousands of splinters tear off in the first tenth of a second."""
+    t = clock(seconds)
+    curve = np.minimum(1, t / 0.002) * np.exp(-t / tau) * wander(len(t), 60, rng, 0.8)
+    return shower(rate * curve, lo, hi, rng, 0.00005, ring=0.45, power=1.6) * (0.3 + 0.7 * np.exp(-t / tau))
+
+
 def make_break(rng):
     """A tile of glazed limestone bursts under the hand."""
     x = stack(
         1.6,
         (snap(rng, rng.uniform(380, 520), rng.integers(4, 7)), 0, 2),
-        (crunch(rng, 380, rng.uniform(0.6, 0.85), rng.uniform(0.035, 0.055)), 0.002, 0),
+        (crunch(rng, 380, rng.uniform(0.6, 0.85), rng.uniform(0.035, 0.055), hi=7500, contact=0.0001), 0.002, 0),
+        (chips(rng), 0.001, -6),
         (ground(rng.uniform(66, 84), 0.2, rng), 0.0015, -5),
-        (glaze(rng), 0.002, -11),
+        (glaze(rng), 0.002, -9),
         (real("impactMining", rng, rng.uniform(0.62, 0.8), 0.35), 0, -2),
         (real("impactMining", rng, rng.uniform(1.0, 1.3), 0.16), rng.uniform(0.008, 0.03), -7),
         (real("impactPlate_light", rng, rng.uniform(0.75, 0.95), 0.12), 0.002, -17),
         (real_bits("impactMining", rng, 10), 0, -10),
         (debris(rng, rng.integers(12, 17), 0.09, rng.uniform(0.7, 0.95)), 0, -8),
-        (trickle(rng, 1.3), 0.04, -17),
+        (trickle(rng, 1.3, hi=7500), 0.04, -14),
     )
     return finish(x, -18, rng, 1.4, glue=1.6)
 
@@ -261,7 +269,8 @@ def make_crack(rng):
     x = stack(
         1.1,
         (snap(rng, rng.uniform(230, 300), rng.integers(6, 9), 0.03, 0.0001, 0.8), 0, 0),
-        (crunch(rng, 90, 0.16, 0.02, 300, 3500), 0.002, -7),
+        (crunch(rng, 90, 0.16, 0.02, 300, 5000, contact=0.00012), 0.002, -6),
+        (chips(rng, 0.12, 5000, 0.02), 0, -12),
         (ground(rng.uniform(78, 96), 0.17, rng), 0.0015, -8),
         (real("impactMining", rng, rng.uniform(0.5, 0.62), 0.3), 0, -3),
         (late, 0, -17),
@@ -319,13 +328,13 @@ def make_stone_fall(rng):
     second = rng.uniform(0.07, 0.13)
     hz = rng.uniform(170, 240)
     layers = [
-        (block(rng, hz, 0.0006), 0, -2),
+        (block(rng, hz, 0.00028), 0, -2),
         (ground(rng.uniform(70, 88), 0.2, rng), 0, -5),
         (real("impactMining", rng, rng.uniform(0.45, 0.55), 0.3), 0, -6),
         (real("impactSoft_heavy", rng, rng.uniform(0.7, 0.85), 0.25), 0, -6),
-        (crunch(rng, 45, 0.12, 0.02, 500, 3500), 0.001, -12),
-        (sand(rng, 0.09), 0.001, -14),
-        (block(rng, hz * rng.uniform(1.1, 1.35), 0.0009), second, -10),
+        (crunch(rng, 60, 0.12, 0.02, 500, 5000, contact=0.00014), 0.001, -7),
+        (sand(rng, 0.09, hi=5500, contact=0.0002), 0.001, -11),
+        (block(rng, hz * rng.uniform(1.1, 1.35), 0.0005), second, -9),
         (ground(rng.uniform(85, 105), 0.12, rng), second, -15),
         (trickle(rng, 0.4, 260, 0.1), 0.05, -26),
     ]

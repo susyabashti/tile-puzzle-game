@@ -301,7 +301,11 @@ final class Sound {
         m.rolled += 1
         m.credit -= 1
         m.heat += 1
-        if let d = e.dip { holds.append(Hold(dip: d, strength: min(1, r.volume), from: at, until: at + (end - at) * 3 / 4)) }
+        if let d = e.dip {
+            // a melody is left alone until it is nearly over; after a blow the music comes back while it still dies away
+            let long = e.bus == .stingers ? (end - at) * 3 / 4 : (end - at) / 2
+            holds.append(Hold(dip: d, strength: min(1, r.volume), from: at, until: at + long))
+        }
         report("played", r, now, take: n, volume: volume, delay: at - now)
     }
 
@@ -345,12 +349,13 @@ final class Sound {
 
     private func stepBack(_ dt: Float, _ now: Int) {
         holds.removeAll { $0.until < now }
-        var most: Float = 0, rest: Float = 0
+        var most: Float = 0, rest: Float = 0, back = release
         for h in holds where h.from <= now {
-            most = max(most, h.dip.music * h.strength)
+            let deep = h.dip.music * h.strength
+            if deep > most { (most, back) = (deep, h.dip.release) }
             rest = max(rest, h.dip.rest * h.strength)
-            release = h.dip.release
         }
+        if most > musicDip * 0.9 { release = back }  // a small one on the way back from a big one does not hurry it
         ease(&musicDip, to: most, rate: most > musicDip ? 65 : 2.2 / release, dt)
         ease(&restDip, to: rest, rate: rest > restDip ? 65 : 2.2 / release, dt)
     }
@@ -363,7 +368,7 @@ final class Sound {
             case .stone, .magic, .interface, .stingers: whole
             case .crew: whole * rest
             case .air: whole * rest * softer
-            case .music: isMuted ? 0 : Self.curve(musicVolume / 0.7) * Self.gain(-3 - musicDip)
+            case .music: isMuted ? 0 : Self.curve(musicVolume / 0.7) * Self.gain(-1.5 - musicDip)
             }
             let i = bus.rawValue
             guard abs(goal - told[i]) > 0.0002 || (goal == 0 && told[i] != 0), desk.tell(.level(bus: i, goal)) else { continue }

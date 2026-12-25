@@ -265,6 +265,17 @@ def limit(x, ceiling=-3.2):
     return x * np.interp(np.arange(len(x)), np.arange(n) * hop + hop / 2, gain)[:, None]
 
 
+def even(x, share=0.5, over=9.0, last=16.0):
+    """The gain, sample by sample, that takes `share` of the way out of slow swells, over about `over` seconds: a soft beginning
+    must still be heard under breaking stone. The end is left alone, so that it can fade."""
+    p = ndimage.gaussian_filter1d(moments(x), over / 0.1 / 2.355, mode="nearest")
+    lev = -0.691 + 10 * np.log10(p + 1e-12)
+    keep = max(len(lev) - int(last / 0.1), 1)
+    gain = np.clip((np.percentile(lev[:keep], 70) - lev) * share, -3, 6)
+    gain[keep:] = gain[keep - 1]
+    return db(np.interp(np.arange(len(x)) / RATE, np.arange(len(gain)) * 0.1 + 0.2, gain))[:, None]
+
+
 def wide(x, amount):
     """More or less than its own width; what lies below 150 Hz stays in the middle."""
     mid, side = x.mean(axis=1, keepdims=True), (x[:, :1] - x[:, 1:]) / 2
@@ -362,8 +373,10 @@ class Desk:
                 x = x + high(np.abs(high(x, 2300)), 4600, 3) * self.sparkle
             x = x * ends[:, None] * arc
             return x * db(lufs - integrated(x))
-        a = limit(finish(a, bed, self.light))
-        b = finish(b, -25.0)
+        a, b = finish(a, bed, self.light), finish(b, -25.0)
+        ride = even(a + b)
+        a, b = a * ride, b * ride
+        a = limit(a * db(bed - integrated(a)))
         lo, hi = -14.0, 10.0
         for _ in range(9):
             mid = (lo + hi) / 2

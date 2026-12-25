@@ -301,8 +301,8 @@ import Testing
 
     /// Whenever the strike comes, somebody is in the right place to faint, and nobody walks through a stone to fetch them.
     @Test func somebodyAlwaysFaints() {
-        var fell = 0, tries = 0, watchers = 0, bearers = 0, story = ""
-        for (layer, seconds) in [(0, 10), (0, 30), (3, 20), (3, 30), (5, 30), (5, 45)] {
+        var fell = 0, tries = 0, watchers = 0, bearers = 0, inside = 0, story = ""
+        for (layer, seconds) in [(0, 10), (0, 14), (0, 30), (3, 12), (3, 20), (3, 30), (5, 17), (5, 30), (5, 45)] {
             let (stones, site, crew) = makeSite(layer)
             site.begin(layer: layer, loads: 30)
             crew.fit(halfWidth: 10)
@@ -311,11 +311,20 @@ import Testing
                 run(stones, crew, 1)
             }
             _ = crew.takeEvents()
+            // some blocks are still in the air when patience runs out
+            for i in 0..<5 { stones.add(.block, at: Vec3(Float(i) * 1.5 - 2, Float(i % 3) - 2, 0.42), half: Vec3(0.21, 0.174, 0.19), velocity: Vec3(0, 1, 3.8)) }
             var has = false, clock = 0
             run(stones, crew, 12, .strike) {
                 clock += 1
                 for e in crew.takeEvents() { if case .fainted = e { has = true } }
                 guard clock > 20 else { return }
+                if let l = crew.lying, clock > 25 {
+                    for b in stones.bodies where b.role != .shard && b.position.y < -5.0 && abs(b.position.z - l.feet.z) < 0.25
+                        && b.position.x > min(l.feet.x, l.head.x) && b.position.x < max(l.feet.x, l.head.x) {
+                        inside += 1
+                        if inside % 5 == 1 { story += " [\(layer)/\(seconds) s: \(clock) \(b.isHeld ? "held" : "loose") in the body, \(b.position) and feet \(l.feet), head \(l.head)]" }
+                    }
+                }
                 for i in 1..<crew.count {
                     let p = crew.place(i)
                     guard p.y < -5.5, i >= crew.workers.count || crew.workers[i].mason == nil else { continue }
@@ -333,9 +342,9 @@ import Testing
             tries += 1
             if has { fell += 1 } else { story += " none in layer \(layer) after \(seconds) s" }
         }
-        print("crew: \(fell) of \(tries) strikes with somebody who faints\(story), \(Float(watchers) / 10) s of watchers in stones, \(Float(bearers) / 10) s of bearers")
+        print("crew: \(fell) of \(tries) strikes with somebody who faints\(story), \(Float(watchers) / 10) s of watchers in stones, \(Float(bearers) / 10) s of bearers, \(Float(inside) / 10) s of a stone in whoever lies there")
         #expect(fell >= tries - 1)
-        #expect(watchers < 40 && bearers < 20)
+        #expect(watchers < 40 && bearers < 20 && inside < 10)
     }
 
     @Test func limbsKeepTheirLength() {

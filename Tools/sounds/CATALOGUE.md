@@ -18,6 +18,9 @@ no naked sine tones, no sharp peaks between 2.5 and 5 kHz, frequent sounds dark,
 - **Dry.** Short sounds are made dry or with a very small room; the game adds one shared space to all of them. Stingers bring their own hall.
 - **Level.** The number is the loudest 0.4 s in LUFS (`kit.level`). Peaks stay below 0.89.
 
+- **Two layers.** A match is magic and stone. The magic comes first, by itself, and its strings arrive when the stone gives way 0.13 s later. The magic has the tones, the
+  light (1.5 to 2.4 kHz, and above 4.6 kHz) and the width; the stone has the crunch, the low part and the middle. Together they are within 3 dB of each other.
+
 Mono unless it says stereo: the game places mono sounds left and right by where they happen.
 
 ## Stone and yard work: `stone.py`
@@ -46,18 +49,19 @@ Mono unless it says stereo: the game places mono sounds left and right by where 
 
 | name | takes | seconds | LUFS | what it is |
 |---|---|---|---|---|
-| note_0 ... note_10 | 3 each | 0.9-1.4 | -23 | a match; the chain climbs D4 E4 G4 A4 C5 D5 E5 G5 A5 C6 D6. A warm struck and plucked sound (harp, kalimba, bronze bowl), round at the bottom, more light as it climbs, never shrill |
-| pop_sun, pop_eye, pop_scarab, pop_ankh, pop_lotus, pop_moon | 4 each | 0.35-0.8 | -28 | what one kind of rune adds as it bursts: a flare of heat; a drop in still water; dry wings; a beat of the heart with bronze; petals and breath; cold glass |
-| born | 3 | 0.7-1.0 | -23 | a rune of power comes into being: light gathers and locks into gold |
-| born_star | 2 | 1.0-1.4 | -21 | the same for the strongest one, wider and richer (stereo) |
-| beam | 4 | 1.2-1.8 | -15 | light tears along a whole row and column: a deep blast and a tearing rush to both sides (stereo) |
-| star | 2 | 1.6-2.4 | -15 | every rune of a colour is called at once: a great bronze and glass chord opens (stereo) |
-| arc | 8 | 0.25-0.4 | -29 | one bridge of light springs across; up to sixteen follow each other within 0.3 s |
-| gem_1 ... gem_4 | 2 each | 0.8-1.2 | -25 | one of the four rubies in the sill fills up, D A D' G' and warmer each time; the fourth hums with power |
-| wrath | 1 | 2.6-3.2 | -13 | the sun god answers: 0.45 s of gathering light, then a colossal blow at exactly 0.45 s, thunder, a brass and choir swell in D (stereo) |
-| bolt | 9 | 0.4-0.7 | -20 | one of nine rays strikes a tile, about 0.1 s apart, after the blow |
-| last_tile | 1 | 2.4-3.0 | -18 | the board is clear: a wave of blue light runs over it, stone falls silent, a held breath (stereo) |
-| hint | 2 | 0.6-0.9 | -33 | a soft glint: look here |
+| match_0 ... match_10 | 8, 6, 5, then 4 each | 1.0-1.8 | -17.5 to -16 | **the reward of the game.** Gold and glass are struck at once, strings run up to the tone of the step in a tenth of a second (D4 E4 G4 A4 C5 D5 E5 G5 A5 C6 D6), air and light open to both sides over a warm push, and tuned sparks scatter. Every step is higher and bigger: voices from the third match on, a deep drum and a longer run from the fourth, bronze, horns and a rising sweep from the sixth, a cymbal and a whole choir from the ninth (stereo) |
+| flourish | 3 | 1.0-1.4 | -19 | on top of a match of four or more: the run races on, up two octaves, and arrives at 0.44 s, when the new rune locks into gold (stereo) |
+| pop_sun, pop_eye, pop_scarab, pop_ankh, pop_lotus, pop_moon | 4 each | 0.65-1.0 | -21 | the magic of one kind of rune, together with the breaking stone, 0.13 s after the match: a flare of golden fire; a drop that opens into singing water; a glittering rush of wings; a heartbeat with a bronze ring; petals that open like a harp, with breath; cold glass and moonlight. On D and A, so that they fit every step (stereo) |
+| born | 3 | 1.2-1.4 | -19 | a rune of power comes into being: light gathers for 0.27 s and locks into gold (stereo) |
+| born_star | 2 | 1.8-2.0 | -17 | the same for the strongest one, 0.4 s, wider and richer, with a choir (stereo) |
+| beam | 4 | 1.6-2.0 | -14 | light tears along a whole row and column: a deep blast, a tearing rush to both sides, and a burning chord inside it (stereo) |
+| star | 2 | 2.4-3.0 | -14 | every rune of a colour is called at once: a blow, a great bronze and glass chord opens, strings race up through it (stereo) |
+| arc | 8 | 0.4-0.5 | -26 | one bridge of light springs across: a white spark and a string of gold; up to sixteen follow each other within 0.3 s |
+| gem_1 ... gem_4 | 2 each | 1.1-1.6 | -21 | one of the four rubies in the sill fills up, D A D' G' and richer each time; the fourth hums with power (stereo) |
+| wrath | 1 | 2.6-3.2 | -12 | the sun god answers: 0.45 s of gathering light, then a colossal blow at exactly 0.45 s, thunder, a brass and choir swell in D under a rain of gold (stereo) |
+| bolt | 9 | 0.4-0.7 | -19 | one of nine rays strikes a tile, about 0.1 s apart, after the blow: a whip of light, a short deep hit, a string of gold |
+| last_tile | 1 | 2.4-3.0 | -16 | the board is clear: a wave of blue light runs over it, stone falls silent, a held breath (stereo) |
+| hint | 2 | 0.8-1.0 | -30 | a soft glint: look here |
 | level_start | 1 | 2.0-3.0 | -23 | a small call in the morning: harp and reed flute (stereo) |
 | level_clear | 2 | 3.5-4.5 | -16 | a short, proud, warm tune: harp, flute, frame drum, low brass, small choir (stereo) |
 | capstone | 1 | 3.0-4.0 | -17 | the golden tip is set: bronze gong, choir, sparks (stereo) |

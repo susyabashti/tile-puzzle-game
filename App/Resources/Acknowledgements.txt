@@ -10,7 +10,11 @@ Copyright © 2000-2002, 2008 Frank Wen
 Copyright © 2008 Toby Smithe
 Made with the help of Suren M. Seron, Scott Hanan, Steve Aupperle, Chris Gillman, Alex Taubr, Chris Prola, Andrew Klenk, Winfried Hubbe, Dylan, Tim, Gort, Uros Katic and Ethan Winer.
 
-The MIT licence of both:
+Recorded instruments, all given to the public domain (CC0):
+VSCO 2 Community Edition by Versilian Studios and Simon Dalzell: strings, brass, woodwinds, harp, bells and drums.
+Sonic Pi samples, recorded and collected by Sam Aaron and friends: tabla and great drums.
+
+The MIT licence of the two collections:
 
 Permission is hereby granted, free of charge, to any person
 obtaining a copy of this software and associated documentation

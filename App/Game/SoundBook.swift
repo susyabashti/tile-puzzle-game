@@ -4,15 +4,15 @@ import GameCore
 extension Sound {
     enum Name: Int, CaseIterable {
         case crack, shatter, rubble, pebble, stoneFall, stoneSet, lift, boulder, keystoneFree, chisel, slide, refuse, land, shuffle, bodyFall, step, creak
-        case note0, note1, note2, note3, note4, note5, note6, note7, note8, note9, note10
+        case match0, match1, match2, match3, match4, match5, match6, match7, match8, match9, match10, flourish
         case popSun, popEye, popScarab, popAnkh, popLotus, popMoon
         case born, bornStar, beam, star, arc, gem1, gem2, gem3, gem4, wrath, bolt, lastTile, hint
         case levelStart, levelClear, capstone, wonderDone, warning, walkout
         case press, back, hover, opens, closes, turnsOn, turnsOff, tick
         case cheer, cheerBig, gasp, grumble, effort
 
-        /// The note for a step of a chain, 0 for the first match.
-        static func note(_ step: Int) -> Name { Name(rawValue: Name.note0.rawValue + min(max(step, 0), 10)) ?? .note0 }
+        /// The burst for a step of a chain, 0 for the first match.
+        static func match(_ step: Int) -> Name { Name(rawValue: Name.match0.rawValue + min(max(step, 0), 10)) ?? .match0 }
         /// What one kind of rune adds as it bursts.
         static func pop(_ kind: RuneKind) -> Name? { kind.isPlain ? Name(rawValue: Name.popSun.rawValue + kind.rawValue) : nil }
         /// The ruby that has just filled up, 1 to 4.
@@ -84,6 +84,13 @@ extension Sound {
         var stray: Float { bus == .stingers ? 0 : isTuned ? 0.5 : 1.5 }
     }
 
+    /// A match and the stone that breaks under it are two layers of one blow, and equally strong. With every step of a chain it grows, and the music makes more room.
+    private static func match(_ step: Int) -> Entry {
+        Entry(
+            file: "match_\(step)", bus: .magic, level: -17.5 + 0.2 * Float(min(step, 8)), manner: .merges, isTuned: true,
+            dip: Dip(music: 2.2 + 0.3 * Float(step), rest: 0, release: 0.35))
+    }
+
     static func entry(_ n: Name) -> Entry {
         switch n {
         case .crack: Entry(file: "crack", bus: .stone, level: -20, manner: .rolls)
@@ -110,24 +117,24 @@ extension Sound {
         case .grumble: Entry(file: "grumble", bus: .crew, level: -31, manner: .merges)
         case .effort: Entry(file: "effort", bus: .crew, level: -38, most: 3)
 
-        case .note0, .note1, .note2, .note3, .note4, .note5, .note6, .note7, .note8, .note9, .note10:
-            Entry(file: "note_\(n.rawValue - Name.note0.rawValue)", bus: .magic, level: -23, manner: .merges, isTuned: true, dip: Dip(music: 1, rest: 0, release: 0.35))
-        case .popSun: Entry(file: "pop_sun", bus: .magic, level: -28, manner: .sparse)
-        case .popEye: Entry(file: "pop_eye", bus: .magic, level: -28, manner: .sparse)
-        case .popScarab: Entry(file: "pop_scarab", bus: .magic, level: -28, manner: .sparse)
-        case .popAnkh: Entry(file: "pop_ankh", bus: .magic, level: -28, manner: .sparse)
-        case .popLotus: Entry(file: "pop_lotus", bus: .magic, level: -28, manner: .sparse, isTuned: true)
-        case .popMoon: Entry(file: "pop_moon", bus: .magic, level: -28, manner: .sparse, isTuned: true)
-        case .born: Entry(file: "born", bus: .magic, level: -23, manner: .merges, isTuned: true)
-        case .bornStar: Entry(file: "born_star", bus: .magic, level: -21, manner: .merges, isTuned: true)
-        case .beam: Entry(file: "beam", bus: .magic, level: -15, manner: .merges, dip: Dip(music: 6, rest: 4, release: 0.6))
-        case .star: Entry(file: "star", bus: .magic, level: -15, manner: .merges, isTuned: true, dip: Dip(music: 7, rest: 5, release: 0.8))
-        case .arc: Entry(file: "arc", bus: .magic, level: -29, isTuned: true, most: 40)  // up to sixteen at once
-        case .gem1, .gem2, .gem3, .gem4: Entry(file: "gem_\(n.rawValue - Name.gem1.rawValue + 1)", bus: .magic, level: -25, manner: .merges, isTuned: true)
-        case .wrath: Entry(file: "wrath", bus: .magic, level: -13, manner: .merges, isTuned: true, dip: Dip(music: 9, rest: 6, release: 0.9))
-        case .bolt: Entry(file: "bolt", bus: .magic, level: -20)
-        case .lastTile: Entry(file: "last_tile", bus: .magic, level: -18, manner: .merges, isTuned: true, dip: Dip(music: 7, rest: 5, release: 0.9))
-        case .hint: Entry(file: "hint", bus: .magic, level: -33, manner: .merges, isTuned: true)
+        case .match0, .match1, .match2, .match3, .match4, .match5, .match6, .match7, .match8, .match9, .match10: match(n.rawValue - Name.match0.rawValue)
+        case .flourish: Entry(file: "flourish", bus: .magic, level: -19, manner: .merges, isTuned: true, dip: Dip(music: 3.5, rest: 0, release: 0.4))
+        case .popSun: Entry(file: "pop_sun", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .popEye: Entry(file: "pop_eye", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .popScarab: Entry(file: "pop_scarab", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .popAnkh: Entry(file: "pop_ankh", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .popLotus: Entry(file: "pop_lotus", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .popMoon: Entry(file: "pop_moon", bus: .magic, level: -21, manner: .sparse, isTuned: true)
+        case .born: Entry(file: "born", bus: .magic, level: -19, manner: .merges, isTuned: true)
+        case .bornStar: Entry(file: "born_star", bus: .magic, level: -17, manner: .merges, isTuned: true, dip: Dip(music: 5, rest: 2, release: 0.6))
+        case .beam: Entry(file: "beam", bus: .magic, level: -14, manner: .merges, dip: Dip(music: 6, rest: 4, release: 0.6))
+        case .star: Entry(file: "star", bus: .magic, level: -14, manner: .merges, isTuned: true, dip: Dip(music: 7, rest: 5, release: 0.8))
+        case .arc: Entry(file: "arc", bus: .magic, level: -26, isTuned: true, most: 40)  // up to sixteen at once
+        case .gem1, .gem2, .gem3, .gem4: Entry(file: "gem_\(n.rawValue - Name.gem1.rawValue + 1)", bus: .magic, level: -21, manner: .merges, isTuned: true)
+        case .wrath: Entry(file: "wrath", bus: .magic, level: -12, manner: .merges, isTuned: true, dip: Dip(music: 9, rest: 6, release: 0.9))
+        case .bolt: Entry(file: "bolt", bus: .magic, level: -19)
+        case .lastTile: Entry(file: "last_tile", bus: .magic, level: -16, manner: .merges, isTuned: true, dip: Dip(music: 7, rest: 5, release: 0.9))
+        case .hint: Entry(file: "hint", bus: .magic, level: -30, manner: .merges, isTuned: true)
 
         case .levelStart: Entry(file: "level_start", bus: .stingers, level: -23, manner: .merges, isTuned: true, dip: Dip(music: 5, rest: 3, release: 0.8))
         case .levelClear: Entry(file: "level_clear", bus: .stingers, level: -16, manner: .merges, isTuned: true, dip: Dip(music: 9, rest: 4, release: 0.9))

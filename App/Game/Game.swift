@@ -600,7 +600,9 @@ final class Game {
         switch event {
         case .swapped: ring(.slide, at: moved.map { world($0) })
         case .refused: ring(.refuse, at: moved.map { world($0) })
-        case .matched(let combo): ring(.note(combo - 1))
+        case .matched(let combo, let runes):
+            ring(.match(combo - 1))
+            if runes > 3 { ring(.flourish, volume: runes > 4 ? 1 : 0.8) }
         case .chained(let combo, let at):
             if combo > 3 { cheer(0.6 + 0.1 * Float(min(combo, 7) - 3)) }
             let k = Float(min(combo, 6))

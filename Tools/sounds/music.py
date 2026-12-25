@@ -13,7 +13,7 @@ from kit import SOUNDS, count, save_loop, write
 from music_desk import CACHE
 
 MUSIC = SOUNDS.parent / "Music"
-PIECES = {"nile": ["giza"], "terraces": ["babylon"], "marble": ["ephesus", "olympia"], "harbour": ["halicarnassus", "rhodes"], "lighthouse": ["alexandria"]}
+PIECES = {"overture": [], "nile": ["giza"], "terraces": ["babylon"], "marble": ["ephesus", "olympia"], "harbour": ["halicarnassus", "rhodes"], "lighthouse": ["alexandria"]}
 
 
 def record(title, check=False):

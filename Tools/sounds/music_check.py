@@ -38,6 +38,26 @@ def outside(desk, longest=0.4):
     return share, long
 
 
+def standing_out(desk, x, parts):
+    """How clearly the tune is heard: for every longer tone of the given parts its strongest overtone of the first two against the strongest
+    other tone from Eb4 to D7, in dB. Per section: how many tones, the middle, and the share that is covered by something else."""
+    m, tones = x.mean(axis=1), []
+    f = np.fft.rfftfreq(1 << 16, 1 / RATE)
+    for a, b, p, _, part in desk.notes:
+        if part not in parts or b - a < 0.25:
+            continue
+        y = m[int((a + 0.04) * RATE):][:int(min(b - a, 0.6) * RATE)]
+        s = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16))
+        level = {q: s[np.abs(f - 440 * 2 ** ((q - 69) / 12)) < 440 * 2 ** ((q - 69) / 12) * 0.015].max() + 1e-9 for q in {*range(63, 99), p, p + 12}}
+        tones.append((a, *(20 * np.log10(max(level[p], level[p + 12]) / max(level[q] for q in range(63, 99) if (q - p) % 12 not in own)) for own in ((0,), (0, 7)))))
+    marks = [float(desk.time.at(desk.time.bar(b))) for _, b in desk.form] + [desk.seconds]
+    for (title, _), a, b in zip(desk.form, marks, marks[1:]):
+        v = np.array([g for t, *g in tones if a - 0.1 <= t < b])
+        if len(v):
+            (m, own), (c, less) = np.median(v, axis=0), 100 * np.mean(v < 0, axis=0)
+            print(f"   {title:24} {len(v):3} tones, middle {m:5.1f} dB, covered {c:3.0f} %; without its own fifths {own:5.1f} dB, {less:3.0f} %")
+
+
 def chroma(x, step=1.0):
     """How much of the sound between 110 and 2500 Hz lies on each of the twelve tones, second by second. Shape (seconds, 12), rows add up to 1."""
     m, n = x.mean(axis=1), 16384

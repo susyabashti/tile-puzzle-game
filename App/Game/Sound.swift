@@ -368,7 +368,7 @@ final class Sound {
             case .stone, .magic, .interface, .stingers: whole
             case .crew: whole * rest
             case .air: whole * rest * softer
-            case .music: isMuted ? 0 : Self.curve(musicVolume / 0.7) * Self.gain(-1.5 - musicDip)
+            case .music: isMuted ? 0 : Self.curve(musicVolume / 0.7) * Self.gain(1 - musicDip)
             }
             let i = bus.rawValue
             guard abs(goal - told[i]) > 0.0002 || (goal == 0 && told[i] != 0), desk.tell(.level(bus: i, goal)) else { continue }

@@ -1,7 +1,14 @@
 {
+  "overture": {
+    "seconds": 172.0,
+    "bpm": 96.0,
+    "wonders": [],
+    "bed": "overture_bed.m4a",
+    "beat": "overture_beat.m4a"
+  },
   "nile": {
-    "seconds": 189.0,
-    "bpm": 76.0,
+    "seconds": 160.0,
+    "bpm": 100.0,
     "wonders": [
       "giza"
     ],
@@ -9,8 +16,8 @@
     "beat": "nile_beat.m4a"
   },
   "terraces": {
-    "seconds": 180.0,
-    "bpm": 93.0,
+    "seconds": 163.0,
+    "bpm": 126.0,
     "wonders": [
       "babylon"
     ],
@@ -18,8 +25,8 @@
     "beat": "terraces_beat.m4a"
   },
   "marble": {
-    "seconds": 185.0,
-    "bpm": 92.0,
+    "seconds": 163.0,
+    "bpm": 112.0,
     "wonders": [
       "ephesus",
       "olympia"
@@ -28,8 +35,8 @@
     "beat": "marble_beat.m4a"
   },
   "harbour": {
-    "seconds": 181.0,
-    "bpm": 69.0,
+    "seconds": 165.0,
+    "bpm": 129.0,
     "wonders": [
       "halicarnassus",
       "rhodes"
@@ -38,8 +45,8 @@
     "beat": "harbour_beat.m4a"
   },
   "lighthouse": {
-    "seconds": 194.0,
-    "bpm": 84.0,
+    "seconds": 178.0,
+    "bpm": 90.0,
     "wonders": [
       "alexandria"
     ],

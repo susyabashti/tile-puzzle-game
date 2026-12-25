@@ -1,8 +1,8 @@
 import Foundation
 import GameCore
 
-/// Which piece is played, and how much of its drums. Every wonder has its own piece. When one has ended there is only the air for a
-/// while, and then it comes again, or a related one.
+/// Which piece is played, and how much of its drums. Every wonder has its own piece. When one has ended there is a short breath,
+/// and then comes a related one, and then this one again.
 final class Music {
     private struct Piece: Decodable { let wonders: [String]? }
     private struct Deck {
@@ -20,7 +20,7 @@ final class Music {
     /// The piece of each wonder, by the name of its place.
     private var homes: [String: String] = [:]
     /// What is played in turn with a piece, so that it does not go on for ever.
-    static let relatives = ["nile": "lighthouse", "terraces": "nile", "marble": "harbour", "harbour": "marble", "lighthouse": "nile"]
+    static let relatives = ["overture": "nile", "nile": "lighthouse", "terraces": "nile", "marble": "harbour", "harbour": "marble", "lighthouse": "overture"]
 
     private var decks = [Deck(), Deck()]
     /// The deck with the piece that belongs here, if one is playing.
@@ -67,11 +67,11 @@ final class Music {
             (decks[i].level, decks[i].goal) = (0, 0)
             playing = nil
             played += 1
-            rest = dice.range(12, 25)
+            rest = dice.range(2, 4)
         }
 
         let calm: Float = isOnTheRoad(s) || s.mood == .paused ? 0 : tension
-        beat += clamp(drums(s.mood) * (1 - 0.8 * calm) - beat, -dt / 3, dt / 3)
+        beat += clamp(drums(s.mood) * (1 - 0.7 * calm) - beat, -dt / 3, dt / 3)
         hush += clamp((s.mood == .strike ? 0.35 : 1) - hush, -dt / 2, dt / 3)
         for i in decks.indices {
             let bed = decks[i].level * hush, wanted = SIMD2<Float>(bed, bed * beat)
@@ -80,20 +80,19 @@ final class Music {
         }
     }
 
-    /// The title and the map belong to no wonder: there the journey itself is played.
+    /// The title and the map belong to no wonder: there the main theme is played.
     private func isOnTheRoad(_ s: Surroundings) -> Bool { s.mood == .menu }
     private func drums(_ mood: Surroundings.Mood) -> Float {
         switch mood {
-        case .menu, .paused, .strike: 0
-        case .playing: 1
-        case .building: 0.5
-        case .viewing, .feast: 0.3
+        case .menu, .playing, .building, .viewing, .feast: 1
+        case .paused: 0.35
+        case .strike: 0
         }
     }
 
     /// Another place has another piece. Whoever only passes through the map does not interrupt anything.
     private func settle(_ dt: Float, _ s: Surroundings) {
-        let place = isOnTheRoad(s) ? Wonder.giza : s.place, wanted = homes[place.place.lowercased()] ?? "nile"
+        let wanted = isOnTheRoad(s) ? "overture" : homes[s.place.place.lowercased()] ?? "nile"
         elsewhere = wanted == own ? 0 : elsewhere + dt
         guard wanted != own else { return }
         guard own.isEmpty || elsewhere > (isOnTheRoad(s) ? 3 : 0.6) else { return }

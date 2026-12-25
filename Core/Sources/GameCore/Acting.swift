@@ -325,7 +325,7 @@ enum Acting {
             at: Vec3(mix(0.27, 0.115, k), mix(0.83, 1.625, k), mix(0.07, 0.195, k)), elbow: Vec3(mix(0.4, 1, k), -0.25 * k, mix(-1, 0.35, k)),
             fingers: Vec3(-0.93, 0.25, -0.05) * k, palm: Vec3(0, 0.2, 0.9) * k)
     }
-    /// Flat on the back, stiff as a plank. The body still thinks it stands: whoever draws it tips it over.
+    /// Flat on the back and limp. The body still thinks it stands: whoever draws it tips it over.
     static func lie(_ t: Float, swing: Float, isCarried: Bool) -> Pose {
         var p = Pose()
         // nothing holds itself up any more: heels and head lie as low as the back, the feet fall outwards, one knee has stayed bent

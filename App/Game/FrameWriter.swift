@@ -40,6 +40,7 @@ struct FrameWriter {
 
             game.heldHour = options.hour
             game.autoplay = options.plays
+            if options.seesCrew { game.look(at: .crew) }
             var time: Float = 0
             for (i, at) in options.times.sorted().enumerated() {
                 while time < at - 0.001 {

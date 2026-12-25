@@ -319,13 +319,13 @@ import Testing
                 for i in 1..<crew.count {
                     let p = crew.place(i)
                     guard p.y < -5.5, i >= crew.workers.count || crew.workers[i].mason == nil else { continue }
-                    let isIn = stones.bodies.contains { b in
+                    let block = stones.bodies.first { b in
                         b.role != .shard && b.position.y < -5.0 && (i >= crew.workers.count || b !== crew.workers[i].load) && length(Vec3(b.position.x - p.x, 0, b.position.z - p.z)) < 0.30
                     }
-                    if isIn {
+                    if let block {
                         if i < crew.workers.count { watchers += 1 } else {
                             bearers += 1
-                            if bearers % 3 == 1 { story += " [\(layer)/\(seconds) s: \(clock) \(crew.rescue!.stage) bearer \(i - crew.workers.count) at \(p.x), \(p.z)]" }
+                            if bearers % 3 == 1 { story += " [\(layer)/\(seconds) s: \(clock) \(crew.rescue!.stage) bearer \(i - crew.workers.count) at \(p.x), \(p.z), \(block.isHeld ? "held" : "loose") by \(crew.workers.firstIndex { $0.load === block } ?? -1) at \(block.position) with \(block.velocity), fallen \(crew.rescue!.patient.at)]" }
                         }
                     }
                 }

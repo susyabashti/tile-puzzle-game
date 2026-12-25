@@ -13,7 +13,7 @@ final class Rescue {
     private var u: Float = 0
     private let ground: Float, edge: Float
     /// Which way the head falls: -1 is left, 1 is right.
-    private let head: Float
+    let head: Float
     /// Where the patient lies down, and where the stretcher is put down in front of them.
     private let feet: Vec3
     private let spot: Vec3
@@ -46,7 +46,7 @@ final class Rescue {
                 // before the temple there has to be room behind them for the bearers; beside it there is room everywhere
                 guard w.at.z > (middle - Self.arm > 5.9 ? -1.5 : 1.7) else { continue }
                 // the further to the left, the longer the way for everybody; and the stretcher has to be seen in front of them
-                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 4 : 1.5) + max(0, lane - 5) * 4 + max(0, 2.2 - w.at.z) * 1.5
+                var cost = abs(middle - 4.6) * (middle < 4.6 ? 1.8 : 1) + (w.load == nil ? 0 : w.load!.isHeld ? 9 : 1.5) + max(0, lane - 5) * 4 + max(0, 2.2 - w.at.z) * 1.5
                 for b in stones where b.role != .shard && b.position.y < ground + 1 {
                     let x = b.position.x, z = b.position.z
                     if abs(z - w.at.z) < 0.4, abs(x - middle) < 0.95 { cost += 2 }

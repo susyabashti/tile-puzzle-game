@@ -323,6 +323,7 @@ public final class Crew {
         if mood == .strike, rescue == nil {
             rescue = Rescue(among: workers, stones: stones.bodies, ground: ground, edge: edge)
             for w in rescue?.bearers ?? [] { fit(w) }
+            if let rescue { faint(rescue.patient, head: rescue.head) }
         }
         let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
         for _ in 0..<n {
@@ -670,6 +671,15 @@ public final class Crew {
         w.grabbedTurn = b.turn
         w.grip = Self.grip(Turn(axis: Vec3(0, 1, 0), angle: -w.facing) * b.turn, isFaced: b.role != .block)
         events.append(.lifted(b))
+    }
+    /// Whoever faints lets go of the block, and it drops on the side to which they do not fall.
+    private func faint(_ w: Worker, head: Float) {
+        if let b = w.load, b.isHeld {
+            b.isHeld = false
+            b.wake()
+            b.velocity = Vec3(-head * 1.4, 0, -0.6)
+        }
+        (w.load, w.task, w.setDown) = (nil, .rest, 0)
     }
     private func letGo(_ w: Worker, slot: Int?) {
         guard let b = w.load else { return }

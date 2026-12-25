@@ -2,12 +2,12 @@ import Foundation
 
 /// When patience runs out somebody always faints, and two friends come running with a stretcher to carry them off.
 final class Rescue {
-    private enum Stage: Int { case coming, setting, walkingRound, moving, walkingBack, raising, leaving, over }
+    enum Stage: Int { case coming, setting, walkingRound, moving, walkingBack, raising, leaving, over }
 
     let patient: Crew.Worker
     /// In the order in which they come: the first holds the poles behind the back, the second in front.
     let bearers: [Crew.Worker]
-    private var stage = Stage.coming
+    private(set) var stage = Stage.coming
     private var clock: Float = 0
     /// Time within the stage, 0...1.
     private var u: Float = 0

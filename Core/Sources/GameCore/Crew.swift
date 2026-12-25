@@ -146,7 +146,7 @@ public final class Crew {
     private var alert: Float = 0
     private(set) var isGathered = false
     /// Who faints and who carries them off, once everybody is on strike.
-    private var rescue: Rescue?
+    private(set) var rescue: Rescue?
     private(set) var edge: Float = 10.6
     /// How much faster than usual time runs for everyone.
     public var rush: Float = 1

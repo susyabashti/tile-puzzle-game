@@ -348,7 +348,8 @@ public final class Crew {
             for b in stones.bodies where b.role != .shard && !b.isHeld {
                 guard let speed = rescue?.pushes(b.position) else { continue }
                 b.wake()
-                b.velocity.z += (speed - b.velocity.z) * min(1, 12 * dt)
+                // firmly enough for the ground not to hold it back
+                b.velocity.z += (speed - b.velocity.z) * min(1, 30 * dt)
             }
         } else {
             rescue = nil

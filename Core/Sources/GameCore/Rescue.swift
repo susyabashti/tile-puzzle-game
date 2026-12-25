@@ -192,13 +192,13 @@ final class Rescue {
         guard stage != .over, clock > Self.comeAt, p.y < ground + 0.6 else { return nil }
         // the bearers have to get round behind whoever lies there
         let after = feet.z - p.z
-        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after > 0.05, after < 0.95 { return -(0.5 + 1.2 * (1 - after / 0.95)) }
+        if stage.rawValue < Stage.raising.rawValue, abs(p.x - spot.x) < Self.arm + 0.5, after > 0.05, after < 1 { return -(1 + 0.8 * (1 - after)) }
         let reach = Self.arm + 0.72, wide: Float = 0.62, off = p.z - spot.z
         let from = stretcher.x - reach - (stage == .coming ? 1.6 : 0), to = stretcher.x + reach + (stage == .leaving ? 1.6 : 0)
         guard p.x > from, p.x < to, abs(off) < wide else { return nil }
         // towards the board only where nobody lies
         let isBehind = off < 0 && abs(p.x - spot.x) > Self.tall / 2 + 0.3
-        return (isBehind ? -1 : 1) * (0.5 + 2.2 * (1 - abs(off) / wide))
+        return (isBehind ? -1 : 1) * (1 + 1.8 * (1 - abs(off) / wide))
     }
 
     /// Where somebody with a block should go before putting it down, or nothing when it is in nobody's way here.

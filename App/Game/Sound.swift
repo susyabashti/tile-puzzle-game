@@ -28,17 +28,39 @@ final class Sound {
 
     private struct Request {
         let name: Name
+        let step: Int
         let volume: Float
         let side: Float
         let pitch: Float
         let after: Float
     }
+    /// The takes of one sound, or of one step of it, and the order in which they come.
+    private struct Bag {
+        let takes: [SoundFiles.Take]
+        private var order: [Int]
+        private var next = 0
+
+        init(_ t: [SoundFiles.Take]) {
+            takes = t
+            order = Array(t.indices)
+        }
+        /// Every take once, in any order, and then all of them again, but never the same one twice in a row.
+        mutating func draw(_ dice: inout Dice) -> Int {
+            if next == 0 || next >= order.count {
+                let before = next == 0 ? -1 : order[order.count - 1]
+                order.shuffle(using: &dice)
+                if order.count > 1, order[0] == before { order.swapAt(0, order.count - 1) }
+                next = 0
+            }
+            next += 1
+            return order[next - 1]
+        }
+    }
     /// What is known about one sound between two times it is heard. Moments are frames of the desk's clock.
     private final class Memory {
         let entry: Entry
-        var takes: [SoundFiles.Take] = []
-        private var order: [Int] = []
-        private var next = 0
+        /// One for each step of a chain; most sounds have one step.
+        var bags: [Bag] = []
         /// When it began last, and how many have rolled along since.
         var last = -1_000_000
         var rolled = 0
@@ -60,18 +82,6 @@ final class Sound {
             asOf = now
             credit = min(credit + seconds * entry.most, entry.reserve)
             heat *= expf(-seconds / 3.5)
-        }
-        /// Every take once, in any order, and then all of them again, but never the same one twice in a row.
-        func draw(_ dice: inout Dice) -> Int {
-            if order.count != takes.count { order = Array(takes.indices) }
-            if next == 0 || next >= order.count {
-                let before = next == 0 ? -1 : order[order.count - 1]
-                order.shuffle(using: &dice)
-                if order.count > 1, order[0] == before { order.swapAt(0, order.count - 1) }
-                next = 0
-            }
-            next += 1
-            return order[next - 1]
         }
     }
     private struct Seat {
@@ -197,14 +207,14 @@ final class Sound {
     private func load() {
         let files = memories.map(\.entry.file)
         if isOffline {
-            for (m, f) in zip(memories, files) { m.takes = SoundFiles.takes(f) }
+            for (m, f) in zip(memories, files) { m.bags = SoundFiles.takes(f).map { Bag($0) } }
             return
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let takes = files.map { SoundFiles.takes($0) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                for (m, t) in zip(self.memories, takes) { m.takes = t }
+                for (m, t) in zip(self.memories, takes) { m.bags = t.map { Bag($0) } }
             }
         }
     }
@@ -216,10 +226,10 @@ final class Sound {
 
     /// `side` runs from -1 at the left edge of the picture to 1 at the right, and `after` is how many seconds to wait.
     /// Buttons are heard whatever the world is doing, and so is everything that `isNear`.
-    func play(_ name: Name, volume: Float = 1, side: Float = 0, pitch: Float = 1, after: Float = 0, isNear: Bool = false) {
+    func play(_ name: Name, step: Int = 0, volume: Float = 1, side: Float = 0, pitch: Float = 1, after: Float = 0, isNear: Bool = false) {
         guard volume.isFinite, volume > 0.03, waiting.count < Self.crowd else { return }
         guard isNear || !isAway || memories[name.rawValue].entry.bus == .interface else { return }
-        waiting.append(Request(name: name, volume: volume, side: side.isFinite ? clamp(side, -1, 1) : 0, pitch: clamp(pitch, 0.5, 2), after: max(after, 0)))
+        waiting.append(Request(name: name, step: max(step, 0), volume: volume, side: side.isFinite ? clamp(side, -1, 1) : 0, pitch: clamp(pitch, 0.5, 2), after: max(after, 0)))
     }
 
     /// Once in every frame, in menus too.
@@ -257,7 +267,7 @@ final class Sound {
     private func begin(_ r: Request, _ now: Int) {
         let m = memories[r.name.rawValue], e = m.entry
         if r.name == .crack || r.name == .shatter { addRuin(r, now) }
-        guard !m.takes.isEmpty else { return }
+        guard !m.bags.isEmpty else { return }
         m.catchUp(now)
         // a soft hit needs more left in reserve than a hard one
         let needed: Float = 1 + (1 - min(r.volume, 1)) * (e.reserve - 1) * 0.7
@@ -286,10 +296,10 @@ final class Sound {
             let weary = min(4, max(0, m.heat - e.ease) / e.ease * 2.7)
             volume *= Self.gain(dice.range(-e.stray, e.stray) - weary)
         }
-        let weight = volume * Self.gain(e.level)
+        let weight = volume * Self.gain(e.level + e.growth.level * Float(min(r.step, 8)))
         guard let place = seat(on: e.bus, for: weight, now) else { return report("dropped", r, now) }
 
-        let n = m.draw(&dice), take = m.takes[n]
+        let bag = min(r.step, m.bags.count - 1), n = m.bags[bag].draw(&dice), take = m.bags[bag].takes[n]
         let sway: Float = isExact || e.isTuned ? 1 : dice.range(0.96, 1.04)
         let step = Double(r.pitch * sway) * take.rate / MixingDesk.rate, end = at + Int(Double(take.count) / step)
         let sides = Self.sides(r.side, isWide: take.channels > 1)
@@ -304,7 +314,8 @@ final class Sound {
         if let d = e.dip {
             // a melody is left alone until it is nearly over; after a blow the music comes back while it still dies away
             let long = e.bus == .stingers ? (end - at) * 3 / 4 : (end - at) / 2
-            holds.append(Hold(dip: d, strength: min(1, r.volume), from: at, until: at + long))
+            let deep = Dip(music: d.music + e.growth.music * Float(r.step), rest: d.rest, release: d.release)
+            holds.append(Hold(dip: deep, strength: min(1, r.volume), from: at, until: at + long))
         }
         report("played", r, now, take: n, volume: volume, delay: at - now)
     }
@@ -381,7 +392,9 @@ final class Sound {
     // MARK: Recording
 
     /// How long each take of a sound is, in seconds.
-    func lengths(of name: Name) -> [Double] { memories[name.rawValue].takes.map { Double($0.count) / $0.rate } }
+    func lengths(of name: Name) -> [(step: Int, seconds: Double)] {
+        memories[name.rawValue].bags.enumerated().flatMap { i, bag in bag.takes.map { (step: i, seconds: Double($0.count) / $0.rate) } }
+    }
 
     /// The next stretch of what one would hear. Offline only.
     func render(_ frames: AVAudioFrameCount, into buffer: AVAudioPCMBuffer) throws {
@@ -391,10 +404,11 @@ final class Sound {
 
     private func report(_ what: String, _ r: Request, _ now: Int, take: Int = -1, volume: Float = 0, delay: Int = 0) {
         guard let onPlay else { return }
-        let m = memories[r.name.rawValue], name = m.entry.file.padding(toLength: 14, withPad: " ", startingAt: 0)
+        let m = memories[r.name.rawValue], bag = m.bags.isEmpty ? nil : m.bags[min(r.step, m.bags.count - 1)], name = m.entry.file.padding(toLength: 14, withPad: " ", startingAt: 0)
         var line = String(format: "%8.3f  ", Double(now) / MixingDesk.rate) + what.padding(toLength: 8, withPad: " ", startingAt: 0) + name
         line += String(format: " asked %.2f  side %+.2f  pitch %.2f", r.volume, r.side, r.pitch)
-        if take >= 0 { line += String(format: "  take %2d of %2d  volume %.2f  after %3.0f ms", take + 1, m.takes.count, volume, Double(delay) / MixingDesk.rate * 1000) }
+        if m.bags.count > 1 { line += String(format: "  step %2d", r.step + 1) }
+        if take >= 0 { line += String(format: "  take %2d of %2d  volume %.2f  after %3.0f ms", take + 1, bag?.takes.count ?? 0, volume, Double(delay) / MixingDesk.rate * 1000) }
         onPlay(line)
     }
 }

@@ -1,6 +1,6 @@
-"""Runes, powers, signals and buttons: every sound in the second table of CATALOGUE.md.
+"""Runes, powers, signals and buttons: every sound in the second table of CATALOGUE.md, except the matches, which are in matches.py.
 
-`python3 runes.py` makes them all, `python3 runes.py beam match_3` only those named.
+`python3 runes.py` makes them all, `python3 runes.py beam star` only those named.
 The recorded harp, glockenspiel, triangle, cymbals and bass drum come from `fetch.sh`, the other instruments from a SoundFont (see kit.py).
 A sound is a stack of layers, and each layer is brought to a loudness of its own first, so the numbers in a stack are the mix as the ear hears it.
 """
@@ -292,7 +292,7 @@ def early(x, share=0.006):
     return x[max(int(np.nonzero(m > m.max() * share)[0][0]) - 4, 0):]
 
 
-# ---- the magic of a match ----
+# ---- gold, glass and light: what matches and powers are made of ----
 
 LADDER = [p for p in range(36, 116) if p % 12 in (0, 2, 4, 7, 9)]  # the five tones, all the way up
 HIGH = [p for p in LADDER if 86 <= p <= 98]  # where gold and glass shine, just below what tires the ear
@@ -387,96 +387,6 @@ def breathed(program, chord, seconds, *points):
 
 DEEP = ("bassdrum/bdrum_fff_1", "bassdrum/bdrum_ff_1", "bassdrum/bdrum_fff_2")
 
-# How the strings run up to the tone of a match, in steps of the five tones.
-RUNS = {3: ((-3, -1, 0), (-2, -1, 0), (-4, -2, 0), (-3, -2, 0)),
-        4: ((-4, -2, -1, 0), (-5, -3, -1, 0), (-3, -2, -1, 0), (-5, -2, -1, 0)),
-        5: ((-6, -4, -2, -1, 0), (-5, -4, -2, -1, 0), (-7, -5, -3, -1, 0), (-5, -3, -2, -1, 0))}
-
-
-TAKES = (8, 6, 5, 4, 4, 4, 4, 4, 4, 4, 4)  # the first ones are heard hundreds of times
-
-
-def match_level(step):
-    """How loud a match is, in LUFS: -17.5 at first, and a fifth of a decibel more with every step up to the eighth."""
-    return -17.5 + 0.2 * min(step, 8)
-
-
-def match(step, take):
-    """The reward of the game. Gold and glass are struck, strings run up to the tone of the step in a tenth of a second, just before the stone gives way,
-    air and light open to both sides, a warm push is felt under it, and sparks scatter. Each step of the chain is higher, wider and brings somebody new:
-    voices from the third match on, a deep drum and a longer run from the fourth, bronze, horns and a rising sweep from the sixth, a cymbal and a
-    whole choir from the ninth."""
-    pitch, rng, up = FIVE[step], dice(1000 + step * 20 + take), step / 10
-    home, s, side = LADDER.index(pitch), 1.05 + 0.7 * up, -1 if take % 2 else 1
-    many = 3 + (take % 3 == 1) if step < 2 else 4 if step == 2 else 5
-    steps, over = RUNS[many][take % 4], rng.uniform(0.092, 0.108) + 0.016 * min(step, 5) / 5
-    layers = []
-
-    # the strike, at once
-    clear = pitch + (24 if step < 5 else 12)
-    edge = shaped(band(noise(0.05, rng), 4800, 9500) + 0.7 * band(noise(0.05, rng), 700, 2100), (0, 0), (0.05, -40))
-    layers += [(ting(hz(clear), 0.8, 0.5, rng, 1.3), -18.5, 0, 0.12 * side), (ting(hz(min(clear + 12, 98)), 0.6, 0.35, rng, 1.0), -21, 0.002, -0.3 * side),
-               (recorded("glockenspiel", clear if clear < 96 else clear - 12, take % 2, 0.8), -23, 0),
-               (widen(fade(edge, 0.0015, 0.01), rng, 0.6, 0.006), -27, 0), (knock(rng.uniform(900, 1100), 0.06, rng, 0.03, 0.0007), -30, 0),
-               (recording(("triangle/hit1", "triangle/hit2")[take % 2], 0.6, 5200), -33 - 2 * up, 0)]
-
-    # the strings
-    for i, k in enumerate(steps):
-        p, at, last = LADDER[home + k], over * (i / (many - 1)) ** 0.9, k == 0
-        place, soft = side * (-0.75 + 1.1 * i / (many - 1)), 0 if last else -5 + 1.5 * i / (many - 1) + (2.5 if i == 0 else 0)
-        layers += [(hall.turned(recorded("harp", p, take % 2 if last else 0, s - at), 0.6 * place), -24.5 + up + soft + last, at),
-                   (santur(hz(p), min(s - at, 1.1), (1.1 if last else 0.6) * (440 / hz(p)) ** 0.25, rng, 1.15 - 0.4 * up), -21.5 + soft + last, at, place),
-                   (low(strokes(DULCIMER, tuple((q, 100) for q in LADDER[8:36]), hold=1.2, top=86)[LADDER.index(p) - 8], 8500, 1), -24 + soft, at, place)]
-        for octaves, gain in ((12, -22.5), (24, -22.5)):
-            if p + octaves <= 96:
-                layers.append((ting(hz(p + octaves), 0.7, 0.5, rng), gain + soft + (2.5 if last else 0) - 3 * up, at, -place))
-    layers += [(bowl(hz(pitch), s - over, 1.3, rng, 1.6 - 1.2 * up, 0.0006), -27, over, -0.1 * side),
-               (glass(hz(pitch + 12), s - over, 0.9, rng, 1.0 - 0.8 * up, 0.0008), -27 - 3 * up, over, 0.2 * side)]
-
-    # air and light, opening
-    opens = 0.10 + 0.05 * up
-    rush = gust(0.62 + 0.5 * up, rng, 0.6, (0, 500), (opens, 2000), (0.5, 1100), (1.2, 800))
-    layers += [(shaped(rush, (0, -16), (opens * 0.6, 0), (opens * 1.6, -3), (0.5 + 0.35 * up, -34), (1.2, -60)), -26.5 + 2 * up, 0),
-               (shaped(gust(0.6 + 0.5 * up, rng, 0.35, (0, 5200), (opens * 1.5, 8200), (1.2, 7000)), (0, -10), (opens, 0), (0.45 + 0.4 * up, -30), (1.2, -60)), -29.5 + 1.5 * up, 0),
-               (shaped(shine(s, rng, [q for q in HIGH + [110, 112, 115] if (q - pitch) % 12 in (0, 2, 5, 7)], 11), (0, -12), (opens + 0.06, 0), (0.4, -5), (s * 0.8, -30), (s, -60)), -18.5 - 0.5 * up, 0)]
-
-    # the push
-    push = thump(0.3, 175 + 25 * up, 88 - 14 * up, 0.022, 0.2 + 0.12 * up, 0.003)
-    layers.append((drive(push, 1.6), -25 + 1.5 * up, 0))
-
-    # sparks, most of them on the tone itself, its fifth and its fourth, two or three octaves above, some like dust far beyond
-    kin = [q for q in LADDER if q >= 86 and (q - pitch) % 12 in (0, 5, 7)]
-    tones = HIGH + 2 * [q for q in kin if q <= 98 or q >= 108] + 3 * [q for q in HIGH if (q - pitch) % 12 == 0]
-    thick = line(s - 0.06, (0, 44 + 30 * up), (0.25, 40 + 34 * up), (0.5, 16 + 26 * up), (s * 0.75, 4 + 9 * up), (s - 0.06, 0))
-    layers.append((shaped(motes(s - 0.06, rng, thick, tones, 1.0, 0.36 + 0.06 * up), (0, -5), (0.1, 0), (s * 0.45, 0), (s, -14)), -16 + 0.5 * up, 0.06))
-    layers.append((gleam(s, rng, line(s, (0, 90), (0.14, 240 + 260 * up), (0.5, 60 + 90 * up), (s, 0)), 1.0), -32 + 2 * up, 0))
-
-    fifth = (57, 62, 69, 74) if pitch % 12 in (2, 9) else (55, 62, 67, 74) if pitch % 12 == 7 else (57, 64, 69, 76) if pitch % 12 == 4 else (55, 60, 67, 72)
-    if step >= 2:  # a breath of voices
-        grown = min(step - 2, 6) / 6
-        layers.append((breathed(AAH, fifth[1:] if step < 6 else fifth, s, (0, -24), (0.09, -2), (0.16, 0), (0.42 + 0.35 * grown, -9), (s, -44)), -26 + 3.5 * grown, 0.01))
-    if step >= 3:  # weight
-        layers += [(recording(DEEP[take % 3], 0.9, 35, 900), -25 + 3 * up, 0), (thump(0.5, 120, 55, 0.03, 0.42), -27 + 3 * up, 0)]
-        above = [LADDER[home + k] for k in (1, 2, 3)] if step < 9 else [LADDER[home + k] for k in (-2, -1, 0)]
-        for i, p in enumerate(above):  # the run goes on in glass, softer, up and away
-            layers.append((ting(hz(p if p > 80 else p + 12), 0.6, 0.45, rng, 0.8), -26 - i, over + 0.045 * (i + 1), side * (0.5 + 0.25 * i)))
-    if step >= 5:  # bronze and horns glow, and light sweeps up
-        glow = min(step - 5, 4) / 4
-        layers += [(breathed(BRASS, fifth[:3], s, (0, -20), (0.1, 0), (0.3, -4), (0.7, -20), (s, -50)), -25 + 2.5 * glow, 0.005),
-                   (breathed(HORN, fifth[:2], s, (0, -20), (0.11, 0), (0.45, -5), (s, -44)), -25 + 2 * glow, 0.005),
-                   (gong(hz(fifth[1] - 12), s, 1.5, rng, 0.05, 2400, 50), -26 + glow, 0, 0.1),
-                   (shaped(gust(0.75, rng, 0.4, (0, 600), (0.55, 2300), (0.75, 7500)), (0, -20), (0.42, 0), (0.75, -36)), -27.5 + 2 * glow, 0.03)]
-    if step >= 8:  # everybody
-        layers += [(shaped(recording(("cymbal/crash1", "cymbal/crash2")[take % 2], 1.7, 4800), (0, -8), (0.05, 0), (0.8, -14), (1.7, -40)), -31 + step - 8, 0),
-                   (breathed(TREMOLO, (74, 81, 86), s, (0, -20), (0.14, 0), (0.7, -6), (s, -40)), -27 + 0.5 * (step - 8), 0.02),
-                   (breathed(AAH, (62, 69, 74, 81), s, (0, -20), (0.16, 0), (0.8, -7), (s, -40)), -23.5 + 0.5 * (step - 8), 0.02)]
-    x = stack(s, *layers, wide=True)
-    x = ring_in(x, room(0.55 + 0.5 * up, dice(990 + take), bright=7000, dark=0.6), 0.16)[:count(s)]
-    x = shelf(x, 1500, 7.5 - 3.5 * up)
-    x = drive(x * db(-16 - loudness(x)), 0.9)
-    x = shaped(x, (0, 0), (s * 0.5, 0), (s, -14))
-    return finish(narrow_lows(x), match_level(step), 0.0008, 0.3, ease=6 + 2 * up, ceiling=0.72)
-
 
 # ---- what one kind of rune adds ----
 
@@ -491,7 +401,7 @@ def embers(seconds, rng, rate, pitch):
 def pop_sun(take):
     """A flare of golden fire: it catches with a thud, roars up, and a short glow of brass and bronze stands in it while embers fly."""
     rng, s = dice(1200 + take), 0.8
-    root = (62, 69) if take % 2 == 0 else (57, 62)
+    root = ((62, 69), (57, 62), (62, 69), (57, 62), (62, 74), (50, 69), (57, 69), (62, 81))[take]
     top = rng.uniform(1700, 2100)
     trembling = flutter(s, rng, 26, 0.6)[:, None]
     flame = shaped(gust(s, rng, 0.7, (0, 420), (0.045, top), (0.2, top * 0.6), (s, 350)) * trembling, (0, -12), (0.028, 0), (0.13, -4), (0.4, -19), (s, -44))
@@ -499,6 +409,10 @@ def pop_sun(take):
     catch = drive(thump(0.3, 220, 92, 0.028, 0.2), 1.6) + 0.3 * band(noise(0.3, rng), 250, 1100) * np.exp(-clock(0.3) / 0.018)
     glow = low(breathed(BRASS, (root[0], root[1], root[0] + 12), s, (0, -16), (0.035, 0), (0.12, -3), (0.34, -20), (s, -50)), 3000, 1)
     bronze = bowl(hz(root[1]), s, 1.0, rng, 2.0, 0.0006) + 0.7 * bowl(hz(root[0] + 12), s, 0.9, rng, 1.6, 0.0006)
+    if take > 3:  # the fire licks up a second time
+        again = 0.17 + 0.03 * (take - 4)
+        put(flame, shaped(flame[:-count(again)], (0, 0), (0.2, -4), (0.4, -20)), again, 0.7)
+        put(bronze, 0.8 * bowl(hz(root[1] + 12), s - again, 0.8, rng, 1.8, 0.0006), again)
     gold = motes(s, rng, line(s, (0, 40), (0.2, 26), (0.5, 0), (s, 0)), (86, 93, 98), 1.0, 0.22)
     x = stack(s, (catch, -26, 0), (flame, -20.5, 0), (heat, -27, 0), (glow, -24, 0.004), (bronze, -25.5, 0.002), (gold, -21.5, 0.01),
               (embers(s, rng, line(s, (0, 900), (0.06, 420), (0.4, 90), (s, 0)), line(s, (0, 2100), (0.1, 1700), (s, 1300))), -25, 0),
@@ -517,11 +431,12 @@ def bubble(f, rise, t60, seconds, closes=0.045):
 def pop_eye(take):
     """A drop falls in, others leap up after it, and the water they open sings on two tones."""
     rng, s = dice(1210 + take), 0.85
-    tones = ((81, 86, 93, 98), (86, 81, 93, 98), (74, 81, 86, 93), (81, 93, 86, 98))[take]
+    tones = ((81, 86, 93, 98), (86, 81, 93, 98), (74, 81, 86, 93), (81, 93, 86, 98), (93, 86, 81), (74, 86, 81, 93, 98), (86, 98), (98, 93, 86, 81))[take]
     side, layers = -1 if take % 2 else 1, []
     for i, p in enumerate(tones):
-        at = (0, 0.058, 0.108, 0.168)[i] + (rng.uniform(-0.006, 0.006) if i else 0)
-        layers.append((bubble(hz(p), 0.5 - 0.05 * i, 0.3 - 0.035 * i, 0.4, 0.034), -20.5 - 0.8 * i, at, side * (0, 0.55, -0.7, 0.8)[i]))
+        at = (0, 0.058, 0.108, 0.168)[i] if take < 4 else ((0, 0.09, 0.21), (0, 0.04, 0.075, 0.15, 0.24), (0, 0.13), (0, 0.045, 0.1, 0.19))[take - 4][i]
+        at += (rng.uniform(-0.006, 0.006) if i else 0)
+        layers.append((bubble(hz(p), 0.5 - 0.05 * i, 0.3 - 0.035 * i, 0.4, 0.034), -20.5 - 0.8 * i, at, side * (0, 0.55, -0.7, 0.8, -0.4)[i]))
     drops = np.zeros((count(s), 2))
     for at in 0.05 + 0.5 * np.sort(rng.beta(1.3, 2.2, 15)):
         put(drops, pan(bubble(hz(rng.choice((86, 91, 93, 98))) * rng.uniform(0.99, 1.01), 0.3, 0.07, 0.12, 0.012), rng.uniform(-1, 1)), at, rng.uniform(0.3, 1))
@@ -542,11 +457,13 @@ def pop_scarab(take):
     """A glittering rush of wings from one side to the other: every beat is a puff of air and a rattle of tiny gold plates that ring."""
     rng, s, side = dice(1220 + take), 0.68, -1 if take % 2 else 1
     wings, plates = np.zeros((count(s), 2)), np.zeros((count(s), 2))
-    at, beat, speed, tones = 0.0, 0, rng.uniform(36, 40), (86, 93, 98, 93, 105, 98)
+    at, beat, speed, tones = 0.0, 0, rng.uniform(36, 40) if take < 4 else (30, 44, 33, 48)[take - 4], (86, 93, 98, 93, 105, 98) if take < 4 else (98, 93, 86, 81, 86, 93)
     while at < s - 0.09:
         u = at / s
         g = (0.55 + 0.45 * np.sin(np.pi * min(1, (u + 0.12) ** 0.7))) * (1 - u) ** 0.8 * rng.uniform(0.8, 1.15)
-        place = side * np.clip(-0.85 + 2.3 * u + rng.normal(0, 0.12), -1, 1)
+        if take > 3:  # it settles for a moment and takes off again
+            g *= 1.15 if u < 0.24 else 0.25 if u < 0.36 else 1.4
+        place = side * np.clip((-0.85 + 2.3 * u if take < 4 else 0.9 * np.sin(4.4 * u)) + rng.normal(0, 0.12), -1, 1)
         n = count(0.024)
         puff = (band(noise(0.024, rng), 900, 2300) + 0.8 * band(noise(0.024, rng), 4800, 8500)) * np.sin(np.linspace(0, np.pi, n)) ** 2
         k = rng.integers(4, 7)
@@ -557,17 +474,17 @@ def pop_scarab(take):
         beat += 1
     shell = knock(rng.uniform(560, 680), 0.12, rng, 0.06, 0.0005) + 0.5 * thump(0.12, 260, 150, 0.012, 0.08)
     x = stack(s, (wings, -21, 0), (plates, -20.5, 0), (shell, -26, 0), (gleam(s, rng, line(s, (0, 420), (0.3, 200), (s, 0)), 1.0), -31, 0),
-              (santur(hz(74), 0.5, 0.35, rng, 1.3), -28, 0, -0.5 * side), wide=True)
+              (santur(hz((74, 74, 74, 74, 69, 81, 62, 86)[take]), 0.5, 0.35, rng, 1.3), -28, 0, -0.5 * side), wide=True)
     return finish(narrow_lows(x), POP, end=0.15, ease=5, ceiling=0.6)
 
 
 def pop_ankh(take):
     """One beat of a great heart, and bronze that wakes with it, warm and golden, with a voice inside."""
     rng, s = dice(1230 + take), 1.0
-    low_tone, tone = ((50, 62), (57, 69), (50, 69), (57, 62))[take]
+    low_tone, tone = ((50, 62), (57, 69), (50, 69), (57, 62), (62, 74), (50, 57), (57, 74), (62, 69))[take]
     first = drive(thump(0.35, 150, 72, 0.025, 0.26, 0.003), 2.4) + 0.5 * skin(118, 0.35, 0.16, rng, 0.3, 0.003)
     second = drive(thump(0.3, 170, 88, 0.02, 0.2, 0.003), 2.2) + 0.5 * skin(140, 0.3, 0.12, rng, 0.3, 0.003)
-    late = 0.145 + rng.uniform(0, 0.015)
+    late = (0.145 if take < 4 else (0.2, 0.17, 0.12, 0.23)[take - 4]) + rng.uniform(0, 0.015)
     waves = 1 + 0.3 * np.sin(2 * np.pi * 6.3 * clock(s) + rng.uniform(0, 6))
     metal = bowl(hz(tone), s, 1.7, rng, 2.4, 0.0004) + 0.6 * bowl(hz(low_tone), s, 1.6, rng, 2.0, 0.0008) + 0.5 * bowl(hz(tone + 12), s, 1.2, rng, 2.0, 0.0004)
     bell_like = ting(hz(tone + 24), s, 0.8, rng, 1.2) + 0.7 * ting(hz(tone + 19 if tone == 62 else tone + 17), s, 0.7, rng, 0.8)
@@ -582,10 +499,11 @@ def pop_ankh(take):
 def pop_lotus(take):
     """Petals open like a harp, from the middle to both sides, on a breath of flute."""
     rng, s = dice(1240 + take), 0.9
-    tones = ((69, 74, 81, 86, 93), (62, 69, 74, 81, 86), (74, 81, 86, 93, 98), (69, 74, 76, 81, 93))[take]
+    tones = ((69, 74, 81, 86, 93), (62, 69, 74, 81, 86), (74, 81, 86, 93, 98), (69, 74, 76, 81, 93),
+             (93, 86, 81, 74, 69), (81, 69, 86, 74, 93), (62, 74, 86, 98), (74, 69, 81, 76, 86, 93))[take]
     layers = []
     for i, p in enumerate(tones):
-        at, place = 0.032 * i, (-1 if (i + take) % 2 else 1) * i / 4
+        at, place = (0.032 if take < 4 else (0.03, 0.045, 0.06, 0.038)[take - 4]) * i, (-1 if (i + take) % 2 else 1) * min(i / 4, 1)
         layers += [(hall.turned(recorded("harp", p, 0, s - at), place), -22 - 0.5 * i, at), (santur(hz(p), min(s - at, 0.6), 0.45, rng, 0.9), -26.5 - 0.5 * i, at, place),
                    (ting(hz(p + 12 if p < 86 else p), 0.5, 0.4, rng, 0.7), -26 - 0.5 * i, at + 0.004, -place)]
     air = [noise(s, rng, -2) for _ in range(2)]
@@ -593,7 +511,7 @@ def pop_lotus(take):
     breath = shaped(breath * flutter(s, rng, 11, 0.25)[:, None], (0, -12), (0.05, 0), (0.16, -3), (0.4, -18), (s, -46))
     k = rng.integers(10, 14)
     petals = snaps(s, np.sort(np.append(0, rng.beta(1.1, 2.4, k - 1) * 0.45)), rng.uniform(1200, 2400, k), rng.uniform(0.3, 1, k), rng, 3, rng.uniform(-1, 1, k))
-    flute = shaped(low(strokes(PAN_FLUTE, ((81, 92), (74, 92), (86, 88), (81, 86)), hold=0.3, seconds=0.8)[take], 5000), (0, 0), (0.3, -4), (0.8, -34))
+    flute = shaped(low(strokes(PAN_FLUTE, ((81, 92), (74, 92), (86, 88), (81, 86), (74, 90), (69, 92), (86, 84), (81, 92)), hold=0.3, seconds=0.8)[take], 5000), (0, 0), (0.3, -4), (0.8, -34))
     layers += [(breath, -22.5, 0), (petals, -27, 0), (flute, -24, 0.008, -0.15), (thump(0.2, 180, 110, 0.02, 0.12), -31, 0),
                (shaped(shine(s, rng, (93, 98, 110, 117), 9), (0, -20), (0.12, 0), (s, -34)), -23.5, 0)]
     return finish(narrow_lows(shelf(stack(s, *layers, wide=True), 1500, 3.5)), POP, end=0.3, ease=4, ceiling=0.6)
@@ -602,7 +520,7 @@ def pop_lotus(take):
 def pop_moon(take):
     """Cold glass and moonlight: a high clear tone that stands still and shivers, frost that runs away from it, and a thin cold breath."""
     rng, s = dice(1250 + take), 1.0
-    a, b = ((86, 93), (81, 93), (86, 98), (81, 86))[take]
+    a, b = ((86, 93), (81, 93), (86, 98), (81, 86), (74, 86), (93, 98), (81, 98), (74, 93))[take]
     t = clock(s)
     still = np.zeros((count(s), 2))
     for i, (p, g) in enumerate(((a, 1), (b, 0.75), (a - 12, 0.5))):
@@ -612,7 +530,7 @@ def pop_moon(take):
     freezing = np.sort(rng.beta(1, 2.2, 26)) * 0.42
     away = rng.normal(0, 0.3, 26) + np.linspace(-1, 1, 26) * (-1 if take % 2 else 1)
     frost = snaps(s, freezing, hz(rng.choice((110, 112, 115, 117), 26)) * rng.uniform(0.98, 1.02, 26), rng.uniform(0.3, 1, 26), rng, 26, np.clip(away, -1, 1))
-    x = stack(s, (still, -20.5, 0), (ting(hz(a + 12) if a < 86 else hz(a), s, 0.9, rng, 1.6), -22, 0, 0.2), (glass(hz(b), s, 1.0, rng, 2.0, 0.0006), -25, 0.045, -0.4),
+    x = stack(s, (still, -20.5, 0), (ting(hz(a + 12) if a < 86 else hz(a), s, 0.9, rng, 1.6), -22, 0, 0.2), (glass(hz(b), s, 1.0, rng, 2.0, 0.0006), -25, 0.045 if take < 4 else (0.1, 0.07, 0.15, 0.12)[take - 4], -0.4),
               (low(strokes(CELESTA, ((a, 96),))[0], 7000), -25, 0, 0), (frost, -28.5, 0.01), (knock(1250, 0.05, rng, 0.02, 0.0005), -31, 0),
               (shaped(gust(s, rng, 0.22, (0, 1500), (0.12, 2300), (s, 1250)), (0, -20), (0.09, 0), (0.35, -14), (s, -46)), -28, 0),
               (shaped(shine(s, rng, (93, 98, 110, 117), 6), (0, -20), (0.1, 0), (s, -32)), -23.5, 0), wide=True)
@@ -642,7 +560,8 @@ def flourish(take):
     and arrives at 0.44 s, when the rune of power locks into gold."""
     rng, s, lands = dice(1290 + take), 1.25, 0.44
     tones, side = [q for q in LADDER if 67 <= q <= 93], -1 if take % 2 else 1
-    tones = (tones, tones[1:], [62] + tones[1::2] + [96])[take]
+    tones = (tones, tones[1:], [62] + tones[1::2] + [96], [q for a, b in zip(tones[::2], tones[2::2] + [93]) for q in (b, a)] + [93], [69, 74, 81, 74, 81, 86, 81, 86, 93],
+             [81, 76, 74, 69, 74, 76, 81, 86, 88, 93], [62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86, 88, 91, 93, 96], [86, 81, 74, 81, 86, 93, 98])[take]
     layers, k = [], len(tones)
     for i, p in enumerate(tones):
         u = i / (k - 1)
@@ -652,7 +571,7 @@ def flourish(take):
     swells = shaped(gust(s, rng, 0.55, (0, 420), (lands, 2300), (s, 1200)), (0, -26), (0.2, -10), (lands - 0.01, 0), (lands + 0.12, -12), (s, -50))
     bright = shaped(recording("cymbal/crash2", s, 4500)[::-1][-count(lands):], (0, -30), (lands, 0))
     layers += [(swells, -23, 0), (fade(bright, 0.01, 0.02), -29, 0), (breathed(AAH, (62, 69, 74, 81), s, (0, -26), (0.2, -9), (lands, 0), (0.7, -9), (s, -44)), -24, 0),
-               (crown(s - lands, rng, (69, 74, 81, 86), 0.006, 70, 0.05), -16, lands), (thump(0.5, 140, 66, 0.03, 0.35), -27, lands)]
+               (crown(s - lands, rng, ((69, 74, 81, 86), (62, 69, 74, 81), (69, 76, 81, 88), (74, 81, 86, 93))[take % 4 if take > 2 else 0], 0.006 + 0.004 * (take > 4), 70, 0.05), -16, lands), (thump(0.5, 140, 66, 0.03, 0.35), -27, lands)]
     x = ring_in(stack(s, *layers, wide=True), room(0.9, dice(1299), bright=7000), 0.2)[:count(s)]
     return finish(narrow_lows(x), -19, 0.004, 0.35, ease=6, ceiling=0.7)
 
@@ -674,16 +593,16 @@ def gathered(seconds, rng, pitches):
 def born(take):
     """A rune of power comes into being: light gathers for a third of a second and locks into gold."""
     rng, s, lock = dice(1300 + take), 1.3, 0.27
-    chord = [(62, 69, 74, 81), (62, 69, 76, 81), (62, 67, 74, 79)][take]
+    chord = [(62, 69, 74, 81), (62, 69, 76, 81), (62, 67, 74, 79), (57, 69, 76, 84), (62, 74, 81, 86), (60, 67, 76, 84)][take]
     latch = knock(rng.uniform(640, 720), 0.16, rng, 0.08, 0.0003) + 0.8 * knock(rng.uniform(250, 280), 0.16, rng, 0.07, 0.0008)
     gold = bowl(hz(chord[2]), 0.95, 1.4, rng, 1.8, 0.0004) + 0.7 * bowl(hz(chord[1]), 0.95, 1.4, rng, 1.6, 0.0005) + 0.5 * bowl(hz(50), 0.95, 1.4, rng, 1.0, 0.001)
-    layers = [(gathered(lock, rng, (69, 74, 76, 79, 81)), -21, 0), (latch, -23.5, lock), (drive(thump(0.45, 165, 66, 0.028, 0.32), 1.8), -23, lock),
-              (recording(DEEP[take], 0.7, 35, 700), -26, lock),
+    layers = [(gathered(lock, rng, (69, 74, 76, 79, 81) if take < 3 else ((81, 79, 76, 74, 69), (74, 81, 86), (72, 76, 79, 84))[take - 3]), -21, 0), (latch, -23.5, lock), (drive(thump(0.45, 165, 66, 0.028, 0.32), 1.8), -23, lock),
+              (recording(DEEP[take % 3], 0.7, 35, 700), -26, lock),
               (gold, -22, lock, 0.1), (crown(s - lock, rng, chord, 0.011, 80, 0.07), -16, lock),
               (breathed(AAH, chord, s - lock, (0, -14), (0.05, 0), (0.3, -8), (s - lock, -44)), -25, lock),
               (breathed(HORN, chord[:2], s - lock, (0, -12), (0.04, 0), (0.25, -10), (s - lock, -50)), -27, lock)]
     for i, p in enumerate(chord):
-        layers.append((hall.turned(recorded("harp", p, 0, s - lock), -0.6 + 0.4 * i), -25, lock + 0.011 * i))
+        layers.append((hall.turned(recorded("harp", p, 0, s - lock), -0.6 + 0.4 * i), -25, lock + (0.011 if take < 3 else (0.06, 0.03, 0.045)[take - 3]) * i))
     x = ring_in(stack(s, *layers, wide=True), room(0.8, dice(1309), bright=7500), 0.18)[:count(s)]
     return finish(narrow_lows(shelf(x, 1500, 6)), -19, 0.003, 0.4, ease=6, ceiling=0.75)
 
@@ -692,7 +611,9 @@ def born_star(take):
     """The strongest rune is born: strings run up from the deep, everything rushes together and stands there as gold, with a choir in it."""
     rng, s, lock = dice(1310 + take), 1.9, 0.4
     run = (50, 57, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86)
-    chord = [(50, 57, 62, 69, 74, 81, 86), (50, 57, 62, 67, 69, 74, 81)][take]
+    if take > 1:
+        run = ((86, 81, 74, 69, 62, 57, 50, 57, 62, 69, 74, 81, 86), (50, 62, 57, 69, 62, 74, 69, 81, 74, 86, 81, 93, 86))[take - 2]
+    chord = [(50, 57, 62, 69, 74, 81, 86), (50, 57, 62, 67, 69, 74, 81), (48, 55, 64, 67, 72, 79, 84), (45, 57, 64, 69, 76, 81, 88)][take]
     left = s - lock
     layers = [(gathered(lock, rng, (69, 74, 76, 79, 81)), -20, 0), (bowl(hz(50), 0.8, 1.2, rng, 1.2), -31, 0)]
     for i, p in enumerate(run):
@@ -701,8 +622,8 @@ def born_star(take):
     for i, p in enumerate(chord):
         layers.append((hall.turned(recorded("harp", p, 0, left), 0.6 - 0.2 * i), -25.5, lock + 0.009 * i))
     latch = knock(560, 0.2, rng, 0.1, 0.0003) + knock(230, 0.2, rng, 0.09, 0.0008)
-    layers += [(latch, -24, lock), (blast(0.8, rng, 170, 52, 0.55), -21.5, lock), (recording(DEEP[take * 2], 0.9, 35, 800), -24, lock),
-               (gong(hz(50), left, 2.2, rng, 0.06, 3200, 90), -23, lock, -0.1),
+    layers += [(latch, -24, lock), (blast(0.8, rng, 170, 52, 0.55), -21.5, lock), (recording(DEEP[take * 2 % 3], 0.9, 35, 800), -24, lock),
+               (gong(hz(chord[0]), left, 2.2, rng, 0.06, 3200, 90), -23, lock, -0.1),
                (breathed(AAH, chord[2:], left, (0, -14), (0.06, 0), (0.35, -3), (0.8, -12), (left, -46)), -21, lock),
                (breathed(BRASS, chord[:4], left, (0, -10), (0.05, 0), (0.3, -8), (left, -50)), -24, lock),
                (breathed(HORN, chord[1:4], left, (0, -10), (0.06, 0), (0.45, -6), (left, -48)), -24.5, lock), (recording("cymbal/crash1", left, 4500), -31, lock),
@@ -743,7 +664,7 @@ def chips(seconds, rng, n, lowest=500, highest=1700):
 def beam(take):
     """Light tears along a row and a column: a crack, a deep blast, a ragged rush that flies apart to both sides, and a burning chord of strings, brass and voices inside it."""
     rng, s = dice(1400 + take), 1.9
-    a, b = [(62, 69), (62, 67), (57, 64), (62, 69)][take]
+    a, b = [(62, 69), (62, 67), (57, 64), (62, 69), (60, 67), (57, 69), (55, 62)][take]
     crack = tear(0.05, rng, 4200, line(0.05, (0, 3000), (0.05, 1100)), 2.2, 0.8) * np.exp(-clock(0.05) / 0.018)
     rushing = np.stack([moving(noise(s, rng, -2), 0.7, (0, 2400), (0.12, 1500), (0.7, 420), (s, 180)) for _ in range(2)], axis=1)
     rushing = shaped(rushing * flutter(s, rng, 30, 0.35)[:, None], (0, -8), (0.05, 0), (0.35, -9), (s, -46))
@@ -754,7 +675,7 @@ def beam(take):
     light = shaped(play([(0, a, 105, 0.5), (0, b, 105, 0.5), (0, a + 12, 95, 0.5)], AAH, seconds=s), (0, 0), (0.3, -3), (s, -40))
     brass = shaped(play([(0, a - 12, 116, 0.45), (0, b - 12, 116, 0.45), (0, a, 110, 0.45)], BRASS, seconds=s), (0, 0), (0.3, -5), (1.0, -40))
     rumble = shaped(low(noise(s, rng, -6), 150) * flutter(s, rng, 9, 0.5), (0, -12), (0.12, 0), (s, -30))
-    x = stack(s, (crack, -17, 0), (blast(s, rng, 160 - 8 * take, 47 + take, 0.75), -17, 0), (rip(1.4, rng, 2300, 450, 1000, 0.24), -16.5, 0.001), (rushing, -21, 0), (ray, -22, 0),
+    x = stack(s, (crack, -17, 0), (blast(s, rng, 160 - 8 * (take % 4), 47 + take % 4, 0.75), -17, 0), (rip(1.4, rng, 2300, 450, 1000, 0.24), -16.5, 0.001), (rushing, -21, 0), (ray, -22, 0),
               (light, -22, 0.004), (low(brass, 3200), -21.5, 0.002), (gong(hz(a - 12), s, 1.6, rng, 0.05, 2600, 60), -23, 0), (rumble, -24, 0),
               (recording("cymbal/crash1", s, 4600), -28, 0), (crown(s, rng, (a, b, a + 12, b + 12, a + 24), 0.012, 110, 0.06), -17.5, 0.004),
               (chips(1.1, rng, 14), -31, 0.25, 0.4), (chips(1.1, rng, 14), -31, 0.22, -0.4), wide=True)
@@ -766,7 +687,7 @@ def star(take):
     """Every rune of one colour is called: a blow, a great chord of bronze and glass that opens like a door of light, strings racing up through it, horns, a choir,
     and a sky of sparks."""
     rng, s = dice(1420 + take), 2.8
-    chord = [(38, 50, 57, 62, 64, 69, 74, 81), (38, 50, 57, 62, 67, 69, 74, 79)][take]
+    chord = [(38, 50, 57, 62, 64, 69, 74, 81), (38, 50, 57, 62, 67, 69, 74, 79), (36, 48, 55, 60, 64, 67, 76, 84), (45, 45, 52, 57, 64, 69, 76, 84)][take]
     t = clock(s)
     opening = 1 - np.exp(-t / 0.16)
     voices = play([(0.0, p, 108, 1.4) for p in chord[2:7]], AAH, seconds=s) + 0.6 * play([(0.0, p, 100, 1.4) for p in chord[1:6]], SPACE, seconds=s)
@@ -775,14 +696,16 @@ def star(take):
     horns = play([(0, p, 116, 1.1) for p in chord[1:5]], HORN, seconds=s) + 0.6 * play([(0, p, 112, 1.1) for p in chord[1:5]], BRASS, seconds=s)
     horns = shaped(low(horns, 4000), (0, 0), (0.8, -3), (s, -40))
     layers = [(blast(1.2, rng, 150, 47, 0.9), -17.5, 0), (tear(0.06, rng, 2600, 1900, 2.0, 0.8) * np.exp(-clock(0.06) / 0.02), -21, 0),
-              (recording(DEEP[take * 2], 1.2, 30, 900), -20, 0),
-              (gong(hz(38), s, 3.2, rng, 0.16, 2600, 110), -20, 0, -0.15), (gong(hz(50), s, 2.4, rng, 0.1, 3000, 80), -22, 0, 0.25), (voices, -20, 0), (horns, -21, 0.003),
+              (recording(DEEP[take * 2 % 3], 1.2, 30, 900), -20, 0),
+              (gong(hz(chord[0]), s, 3.2, rng, 0.16, 2600, 110), -20, 0, -0.15), (gong(hz(chord[1]), s, 2.4, rng, 0.1, 3000, 80), -22, 0, 0.25), (voices, -20, 0), (horns, -21, 0.003),
               (rip(0.9, rng, 1900, 500, 420, 0.3), -23, 0), (recording("cymbal/crash2", s, 3800), -26, 0), (crown(s, rng, chord[2:], 0.013, 120, 0.12), -16.5, 0)]
     for i, p in enumerate(chord[2:]):
         side = -0.7 + 1.4 * i / 5
         layers.append((hall.turned(recorded("harp", p, 0, s), side), -24, 0.013 * i))
         layers.append((bowl(hz(p), s, 2.4, rng, 1.4), -27, 0.013 * i, side * 0.6))
     climb = [q for q in LADDER if 62 <= q <= 98]
+    if take > 1:  # in broken thirds, or from both ends to the middle
+        climb = [q for a, b in zip(climb, climb[2:]) for q in (b, a)][::2 if take == 3 else 1]
     for i, p in enumerate(climb):  # strings race up while the bridges of light are thrown
         at, side = 0.05 + 0.42 * (i / len(climb)) ** 0.9, (-1 if i % 2 else 1) * (0.3 + 0.7 * i / len(climb))
         layers += [(santur(hz(p), 0.8, 0.6, rng, 1.0), -26 + 0.15 * i, at, side), (ting(hz(p + 12 if p < 87 else p), 0.7, 0.6, rng, 1.2), -26.5 + 0.15 * i, at, -side)]
@@ -793,7 +716,7 @@ def star(take):
 def arc(take):
     """One bridge of light springs across: a white spark that whips upwards, and a string of gold plucked where it lands."""
     rng, s = dice(1440 + take), 0.5
-    pitch = (69, 72, 74, 76, 79, 81, 74, 79)[take]
+    pitch = (69, 72, 74, 76, 79, 81, 74, 79, 86, 69, 81, 84)[take]
     t = clock(0.09)
     whip = np.sin(2 * np.pi * np.cumsum(np.geomspace(420, hz(pitch + 24), len(t))) / RATE) * np.minimum(1, t / 0.004) * np.exp(-t / 0.03) * flutter(0.09, rng, 180, 0.6)
     sparks = tear(0.25, rng, line(0.25, (0, 1300), (0.06, 520), (0.25, 0)), line(0.25, (0, 1500), (0.1, 2300), (0.25, 5600)), 1.3, 0.7, cycles=4)
@@ -814,12 +737,14 @@ def gem(which, take):
         drop = bubble(hz(pitch) * (1 + 0.14 * i) * rng.uniform(0.97, 1.03), 0.35, 0.1, 0.15, 0.02)
         put(pour, pan(drop, rng.uniform(-0.8, 0.8)), 0.022 * i * rng.uniform(0.85, 1.15), 0.5 + 0.06 * i)
     chord = ((62, 69, 74), (57, 69, 74, 81), (62, 69, 74, 81), (55, 62, 74, 79, 86))[which]
+    if take > 1:
+        chord = (((62, 67, 74), (62, 74, 81)), ((62, 69, 76, 81), (57, 64, 69, 81)), ((62, 67, 74, 79), (74, 69, 62, 86)), ((55, 67, 74, 79, 84), (86, 79, 74, 62, 55)))[which][take - 2]
     layers = [(pour, -26, 0), (glass(hz(pitch), left, 1.5, rng, 1.8, 0.0008), -25, ring), (bowl(hz(pitch), left, 1.6, rng, 2.0, 0.0006), -23.5, ring),
               (bowl(hz(pitch - 12), left, 1.6, rng, 1.0, 0.002), -26 + which, ring), (crown(left, rng, chord, 0.016, 34 + 14 * which, 0.09), -20 + 0.5 * which, ring),
               (breathed(AAH if which > 1 else OOH, chord, left, (0, -14), (0.07, 0), (0.3 + 0.1 * which, -6), (left, -44)), -27 + 1.2 * which, ring),
               (drive(thump(0.35, 130, 73, 0.03, 0.24), 1.5), -28 + which, ring)]
     for i, p in enumerate(chord):
-        layers.append((hall.turned(recorded("harp", p, take, left), -0.5 + 0.25 * i), -24.5, ring + 0.016 * i))
+        layers.append((hall.turned(recorded("harp", p, take % 2, left), -0.5 + 0.25 * i), -24.5, ring + (0.016 if take < 2 else 0.05) * i))
     if which == 3:
         drone = low(sum(strokes(TROMBONE, ((43, 80), (50, 80), (55, 74)), hold=0.7, seconds=s)), 1400)
         beat = 1 + 0.4 * np.sin(2 * np.pi * 7 * clock(len(drone) / RATE))
@@ -857,7 +782,7 @@ def wrath(take):
     inhale = widen(moving(noise(BLOW, rng, -3), 0.6, (0, 180), (BLOW, 2200)), rng, 0.8)
     voices = breathed(AAH, (50, 57, 62, 69, 74), BLOW, (0, 0), (BLOW, 0))
     hum = drive(np.sin(2 * np.pi * np.cumsum(line(BLOW, (0, 55), (BLOW, 110))) / RATE), 2.0)
-    drawn = gathered(BLOW, rng, (62, 69, 74, 79, 81, 86))
+    drawn = gathered(BLOW, rng, ((62, 69, 74, 79, 81, 86), (86, 81, 79, 74, 69, 62), (62, 74, 67, 79, 74, 86))[take])
     rises = shaped(stack(BLOW, (cymbal, -23, 0), (sparks, -23, 0), (inhale, -22, 0), (voices, -21.5, 0), (hum, -28, 0), (drawn, -20, 0), wide=True), (0, -20), (0.2, -9), (BLOW, 0))
     rises[-count(0.035):] *= np.cos(np.linspace(0, np.pi / 2, count(0.035)))[:, None] ** 2
     # what falls
@@ -865,12 +790,12 @@ def wrath(take):
     crack[:count(0.012)] += both(band(noise(0.012, rng), 150, 5000) * np.linspace(1, 0, count(0.012)) ** 2)[:count(0.012)] * np.abs(crack).max() * 0.5
     drums = play([(0, 38, 127, 1.5), (0, 45, 120, 1.5)], TAIKO, seconds=after) + play([(0, 38, 127, 2)], TIMPANI, seconds=after) + play([(0, 60, 127, 2)], 116, bank=8, seconds=after)
     drums = early(drums, 0.02)
-    chord, swell = (38, 45, 50, 57, 62), ((0, -5), (0.12, -8), (0.65, 0), (1.15, -4), (after, -40))
+    chord, swell = ((38, 45, 50, 57, 62), (38, 45, 52, 57, 64), (38, 43, 50, 55, 62))[take], ((0, -5), (0.12, -8), (0.65, 0), (1.15, -4), (after, -40))
     low_brass = play([(0, p, 122, 1.35) for p in chord[:3]], TROMBONE, seconds=after) + play([(0, p, 118, 1.35) for p in (26, 38)], TUBA, seconds=after)
     high_brass = play([(0, p, 120, 1.35) for p in chord[2:]], HORN, seconds=after) + 0.6 * play([(0, p, 118, 1.3) for p in chord[2:]], BRASS, seconds=after)
     choir = play([(0, p, 120, 1.4) for p in (50, 57, 62, 69, 74)], AAH, seconds=after)
     falls = stack(after, (crack, -11.5, 0), (blast(after, rng, 190, 41, 1.5), -11.5, 0), (drums, -14, 0), (rip(1.3, rng, 1900, 300, 1100, 0.3), -17, 0),
-                  (thunder(after, rng, ((0, 0), (0.17, -4), (0.42, -3), (0.8, -7), (1.25, -10))), -16, 0.01), (gong(hz(38), after, 3.5, rng, 0.3, 2400, 110), -21, 0),
+                  (thunder(after, rng, (((0, 0), (0.17, -4), (0.42, -3), (0.8, -7), (1.25, -10)), ((0, 0), (0.3, -2), (0.52, -6), (1.05, -6)), ((0, 0), (0.1, -4), (0.23, -4), (0.62, -2), (1.4, -9)))[take]), -16, 0.01), (gong(hz(38), after, 3.5, rng, 0.3, 2400, 110), -21, 0),
                   (shaped(low(low_brass, 3200), *swell), -18.5, 0.02), (shaped(low(high_brass, 4500), *swell), -18.5, 0.02), (shaped(choir, *swell), -17.5, 0.02),
                   (recording("cymbal/crash1", after, 2500), -21, 0), (recording(DEEP[0], after, 28, 900), -15, 0),
                   (crown(after, rng, (50, 57, 62, 69, 74, 81, 86), 0.011, 130, 0.08), -16, 0.004),
@@ -885,7 +810,7 @@ def wrath(take):
 def bolt(take):
     """One ray strikes one tile: a whip of light, a short deep hit, a string of gold that rings with it, sizzling and a few chips."""
     rng, s = dice(1520 + take), 0.6
-    pitch = (50, 57, 62, 52, 55, 60, 64, 57, 62)[take]
+    pitch = (50, 57, 62, 52, 55, 60, 64, 57, 62, 48, 55, 69)[take]
     whip = tear(0.05, rng, 3600, line(0.05, (0, 2600), (0.05, 900)), 2.0, 0.8) * np.exp(-clock(0.05) / 0.014)
     sizzle = shaped(tear(s, rng, line(s, (0, 900), (0.1, 380), (s, 0)), line(s, (0, 1900), (s, 1100)), 1.6, 0.8), (0, 0), (0.12, -6), (s, -30))
     hit = blast(0.45, rng, 170 + 10 * (take % 3), 58 + 2 * (take % 4), 0.3)
@@ -900,6 +825,8 @@ def bolt(take):
 
 # The one tune of the game's victories, as (eighth, length in eighths, pitch): three steps up, a turn, a run, and home.
 TUNE = ((0, 2, 62), (2, 1, 67), (3, 3, 69), (6, 2, 72), (8, 1, 69), (9, 1, 72), (10, 1, 74), (11, 1, 76), (12, 6, 74))
+FREELY = ((0, 2, 62), (2, 1, 67), (3, 2, 69), (5, 1, 72), (6, 2, 74), (8, 1, 72), (9, 1, 69), (10, 1, 72), (11, 1, 76), (12, 6, 74))
+BOLDLY = ((0, 1, 62), (1, 1, 64), (2, 1, 67), (3, 3, 69), (6, 1, 72), (7, 1, 74), (8, 1, 72), (9, 2, 76), (11, 1, 79), (12, 6, 74))
 
 
 def pace(*points):
@@ -994,16 +921,17 @@ def master(x, lufs, begin=0.0005, end=0.8, push=1.0):
 
 
 def level_start(take):
-    """A small call in the morning: the first three notes of the tune on a reed flute, and a harp that answers."""
-    rng, s = dice(1600), 2.8
+    """A small call in the morning: a few notes of the tune on a flute or a reed, and a harp that answers."""
+    rng, s = dice(1600 + take), 2.8
     when = pace((0, 0.12), (3, 0.76), (12, 2.68))
-    call = ((0, 2, 62), (2, 1, 67), (3, 5, 69))
+    call = (((0, 2, 62), (2, 1, 67), (3, 5, 69)), ((0, 2, 62), (2, 1, 64), (3, 5, 69)), ((0, 1, 62), (1, 1, 67), (2, 1, 69), (3, 5, 74)), ((0, 2, 69), (2, 1, 67), (3, 1.5, 64), (4.5, 3.5, 62)))[take]
+    answer = ((57, 62, 64, 69, 74, 81), (57, 64, 69, 74, 76, 81), (62, 69, 74, 76, 81, 86), (69, 64, 62, 57, 62, 74))[take]
     breath = [(0, 11, 70), (when(3), 11, 84), (when(4), 11, 112), (when(6), 11, 96), (when(8), 11, 40)]
-    flute = players(melody(when, rng, 12, 84, 1.0, call), SHAKUHACHI, s, 0.2, dark=3500, controls=breath)
-    reed = players(melody(when, rng, 0, 70, 0.98, call), REED, s, 0.05, dark=2200, controls=breath)
+    flute = players(melody(when, rng, 12 if take != 2 else 0, 84, 1.0, call), (SHAKUHACHI, FLUTE, PAN_FLUTE, SHAKUHACHI)[take], s, 0.2, dark=3500, controls=breath)
+    reed = players(melody(when, rng, 0, 70, 0.98, call), (REED, OBOE, REED, OBOE)[take], s, 0.05, dark=2200, controls=breath)
     air = pan(shaped(band(noise(s, rng, -2), 700, 2600), (0, -50), (0.1, -50), (0.2, 0), (0.3, -9), (when(3), -4), (when(5), -8), (when(8), -40), (s, -60)), 0.2)
     harp = [(0.0, 50, 66, 2), (0.012, 57, 62, 2), (0.026, 62, 60, 2)]
-    harp += [(when(b), p, v, 1.5) for b, p, v in ((4, 57, 56), (5, 62, 62), (6, 64, 66), (7, 69, 70), (8, 74, 74), (9.2, 81, 58))]
+    harp += [(when(b), p, v, 1.5) for b, p, v in zip((4, 5, 6, 7, 8, 9.2), answer, (56, 62, 66, 70, 74, 58))]
     drum = drummer(when, rng, [(0, "D", 0.7), (3, "D", 0.5), (5, "t", 0.3), (6, "D", 0.35)], s)
     warm = shaped(players([(0.1, p, 60, 1.7) for p in (50, 57, 62)], STRINGS, s, dark=1500), (0, -20), (0.8, 0), (s, -20))
     x = stage(s, big_hall(), (flute, -21, 0.35), (reed, -26, 0.4), (air, -40, 0.3), (players(harp, HARP, s, -0.3, dark=5000), -22, 0.25), (drum, -30, 0.4), (warm, -31, 0.6), wet=0.34)
@@ -1014,19 +942,21 @@ HOME = (50, 57, 62, 66, 69)  # D with the bright third, kept for arrivals
 
 
 def level_clear(take):
-    """The tune, short and proud: harp and flute (or a reed) in front, horns below, a frame drum, and a small choir that opens on the last chord."""
+    """The tune, short and proud: harp and flute (or a reed) in front, horns below, a frame drum, and a small choir that opens on the last chord.
+    Two of the takes sing it another way."""
+    tune = (TUNE, TUNE, FREELY, BOLDLY)[take]
     rng, s, e = dice(1620 + take), 4.5, 0.2
     when = pace((0, 0.0), (9, 9 * e), (12, 12 * e + 0.05), (24, 24 * e + 0.1))
     arrives = when(12)
     under = ((0, 6, (50, 57)), (6, 3, (53, 57, 60)), (9, 3, (48, 55, 64)), (12, 7.5, HOME))
     bass = ((0, 3, (38,)), (3, 3, (38, 45)), (6, 3, (41,)), (9, 3, (36, 43)), (12, 7.5, (38, 45, 50)))
     grows = [(0, 11, 64), (when(6), 11, 78), (when(11), 11, 112), (arrives, 11, 120)] + dying(when(13.5), when(19.5), 116)
-    harp = melody(when, rng, 0, 98, 1.6) + melody(when, rng, 12, 84, 1.6)
+    harp = melody(when, rng, 0, 98, 1.6, tune) + melody(when, rng, 12, 84, 1.6, tune)
     harp += [(arrives + 0.012 * i, p, 96, 2) for i, p in enumerate((38, 50, 57, 62, 66, 69))] + run_up(when(13), rng, (69, 74, 76, 78, 81, 86), s, 0.42, 60, 76)
-    lead = players(melody(when, rng, 12, 88, 0.97), FLUTE, s, 0.25, dark=6000) if take == 0 else players(melody(when, rng, 0, 92, 0.97), OBOE, s, 0.25, dark=5000)
-    high_flute = players(melody(when, rng, 12, 74, 0.97, TUNE[3:]), FLUTE, s, 0.4, dark=4000)
-    horns = players(melody(when, rng, 0, 104, 0.95), HORN, s, -0.35, dark=3600, controls=[(0, 11, 96), (when(9), 11, 104), (arrives, 11, 124)] + dying(when(13.5), when(18), 118))
-    low_horns = players(melody(when, rng, -12, 100, 0.95), TROMBONE, s, 0.3, dark=1800, controls=[(0, 11, 100), (arrives, 11, 118)] + dying(when(13.5), when(18), 112))
+    lead = players(melody(when, rng, 12, 88, 0.97, tune), FLUTE, s, 0.25, dark=6000) if take in (0, 3) else players(melody(when, rng, 0, 92, 0.97, tune), OBOE, s, 0.25, dark=5000)
+    high_flute = players(melody(when, rng, 12, 74, 0.97, tune[3:]), FLUTE, s, 0.4, dark=4000)
+    horns = players(melody(when, rng, 0, 104, 0.95, tune), HORN, s, -0.35, dark=3600, controls=[(0, 11, 96), (when(9), 11, 104), (arrives, 11, 124)] + dying(when(13.5), when(18), 118))
+    low_horns = players(melody(when, rng, -12, 100, 0.95, tune), TROMBONE, s, 0.3, dark=1800, controls=[(0, 11, 100), (arrives, 11, 118)] + dying(when(13.5), when(18), 112))
     brass = players(chords(when, rng, bass, 100), TROMBONE, s, 0.15, dark=1500, controls=grows)
     tuba = players(chords(when, rng, [(b, n, p[:1]) for b, n, p in bass], 104), TUBA, s, 0, controls=grows)
     choir = players(chords(when, rng, [(b, n, [q + 12 if q < 57 else q for q in p] + ([74] if b == 12 else [])) for b, n, p in under[1:]], 92), AAH, s, width=0.9, dark=4200,
@@ -1038,14 +968,14 @@ def level_clear(take):
     bronze = pan(gong(hz(50), s - arrives, 2.6, rng, 0.12, 2400, 70), -0.2)
     parts = [(players(harp, HARP, s, -0.2, dark=5000), -17, 0.15), (lead, -19.5, 0.25), (horns, -19, 0.45), (low_horns, -24, 0.45), (brass, -23.5, 0.5), (tuba, -24, 0.4),
              (choir, -21.5, 0.6), (strings, -26, 0.6), (drummer(when, rng, beat, s), -20, 0.3), (plates, -36, 0.5), (put(np.zeros((count(s), 2)), bronze, arrives), -27, 0.5)]
-    if take == 1:
-        parts += [(players(melody(when, rng, 12, 86, 1.4), DULCIMER, s, -0.45, dark=3600), -25, 0.3), (high_flute, -24, 0.4)]
+    if take in (1, 3):
+        parts += [(players(melody(when, rng, 12, 86, 1.4, tune), DULCIMER, s, -0.45, dark=3600), -25, 0.3), (high_flute, -24, 0.4)]
     return master(stage(s, big_hall(), *parts, wet=0.3), -16, end=0.8, push=1.15)
 
 
 def capstone(take):
     """The golden tip is set: gold meets stone, a gong wakes, and a choir holds a fourth that melts into the bright third while sparks go up."""
-    rng, s, melts = dice(1640), 3.8, 1.15
+    rng, s, melts = dice(1640 + take), 3.8, 1.15
     held = [(0.03, p, 92, melts) for p in (50, 57, 62, 67, 69)]
     opens = [(melts, p, 104, 2.2) for p in (50, 57, 62, 66, 69, 74)]
     grows = [(0, 11, 60), (0.5, 11, 88), (melts, 11, 108), (melts + 0.45, 11, 124)] + dying(melts + 0.6, s - 0.4, 122)
@@ -1055,6 +985,8 @@ def capstone(take):
     seat = stack(0.6, (knock(236, 0.4, rng, 0.16, 0.0008), -20, 0), (blast(0.6, rng, 130, 52, 0.45), -19, 0), (knock(640, 0.2, rng, 0.07, 0.0004), -25, 0.002),
                  (chips(0.5, rng, 7), -34, 0.05))
     bells = [(0.02, 62, 88, 2), (0.42, 67, 84, 2), (0.62, 69, 92, 2), (melts, 74, 104, 2), (melts + 0.012, 62, 80, 2), (melts + 0.02, 66, 84, 2)]
+    if take:  # the bells answer from above
+        bells = [(0.02, 69, 88, 2), (0.3, 74, 80, 2), (0.58, 67, 88, 2), (0.86, 69, 92, 2)] + bells[3:]
     ringing = np.zeros((count(s), 2))
     for i, (at, p, v, _) in enumerate(bells):
         put(ringing, pan(bowl(hz(p), min(2.4, s - at), 2.6, rng, 1.0, 0.0006), -0.3 + 0.12 * i), at, v / 100)
@@ -1067,18 +999,18 @@ def capstone(take):
 
 
 def last_tile(take):
-    """The board is clear: a wave of blue light runs over it from left to right, and at its end everything holds its breath."""
-    rng, s = dice(1660), 2.8
+    """The board is clear: a wave of blue light runs over it from one side to the other, and at its end everything holds its breath."""
+    rng, s, turn = dice(1660 + take), 2.8, -1 if take == 1 else 1
     t = clock(s)
-    path = np.interp(t, (0, 1.2, s), (-0.8, 0.8, 0.0))
+    path = turn * np.interp(t, (0, 1.2, s), (-0.8, 0.8, 0.0))
     a = (path + 1) * np.pi / 4
     follow = np.stack([np.cos(a), np.sin(a)], axis=1)
     wave = shaped(moving(noise(s, rng, -3), 0.5, (0, 260), (0.55, 1500), (1.2, 900), (s, 300)), (0, -14), (0.5, 0), (1.2, -9), (2.0, -30), (s, -50))
     under = shaped(low(noise(s, rng, -6), 260), (0, -10), (0.4, 0), (1.3, -14), (s, -46))
-    run = (62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86)
+    run = ((62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86), (62, 69, 64, 72, 67, 74, 69, 76, 74, 81, 86), (86, 81, 76, 74, 69, 62, 69, 74, 76, 81, 86))[take]
     harp, crystal = np.zeros((count(s), 2)), np.zeros((count(s), 2))
     for i, x in enumerate(strokes(HARP, tuple((p, 74 - i) for i, p in enumerate(run)), top=80)):
-        at, side = 1.05 * (i / 10) ** 0.85, -0.75 + 0.15 * i
+        at, side = 1.05 * (i / 10) ** 0.85, turn * (-0.75 + 0.15 * i)
         put(harp, pan(low(x, 3800, 1), side), at)
         put(crystal, pan(glass(hz(run[i]), min(1.8, s - at), 1.8, rng, 0.8), side), at + 0.03)
         put(crystal, pan(ting(hz(run[i] + 12 if run[i] < 86 else run[i]), min(1.0, s - at), 0.8, rng, 1.2), -side), at, 0.8)
@@ -1207,11 +1139,12 @@ def walkout(take):
 # ---- light, looks and buttons ----
 
 def hint(take):
-    """A soft glint: two touches of gold and glass, a fourth apart, with a little light around them."""
+    """A soft glint: two touches of gold and glass, a little apart, with a little light around them."""
     rng, s = dice(1740 + take), 1.0
-    a, b = [(74, 79), (76, 81)][take]
+    late = (0.11, 0.11, 0.09, 0.15, 0.13)[take]
+    a, b = [(74, 79), (76, 81), (81, 86), (79, 74), (74, 81)][take]
     x = stack(s, (glass(hz(a), s, 1.1, rng, 1.6, 0.003), -25, 0), (low(santur(hz(a), s, 0.7, rng, 0.8), 6000, 1), -27, 0), (ting(hz(a + 12), s, 0.7, rng, 1.2), -24, 0),
-              (glass(hz(b), s, 1.0, rng, 1.4, 0.003), -25, 0.11), (low(santur(hz(b), s, 0.7, rng, 0.8), 6000, 1), -26.5, 0.11), (ting(hz(b + 12), s, 0.7, rng, 1.2), -23, 0.11),
+              (glass(hz(b), s, 1.0, rng, 1.4, 0.003), -25, late), (low(santur(hz(b), s, 0.7, rng, 0.8), 6000, 1), -26.5, late), (ting(hz(b + 12), s, 0.7, rng, 1.2), -23, late),
               (gleam(s, rng, line(s, (0, 40), (0.15, 160), (0.6, 30), (s, 0))), -38, 0),
               (shaped(moving(noise(s, rng, -2), 0.4, (0, 900), (0.2, 2000), (s, 1200)), (0, -20), (0.14, 0), (s, -30)), -33, 0))
     return finish(x, -30, 0.004, 0.35, ease=4)
@@ -1289,12 +1222,11 @@ def ui_tick(take):
 
 def everything():
     """Name, takes and the function that makes one take."""
-    table = {f"match_{i}": (TAKES[i], lambda take, i=i: match(i, take)) for i in range(11)}
-    table |= {"pop_sun": (4, pop_sun), "pop_eye": (4, pop_eye), "pop_scarab": (4, pop_scarab), "pop_ankh": (4, pop_ankh), "pop_lotus": (4, pop_lotus), "pop_moon": (4, pop_moon)}
-    table |= {"flourish": (3, flourish), "born": (3, born), "born_star": (2, born_star), "beam": (4, beam), "star": (2, star), "arc": (8, arc)}
-    table |= {f"gem_{i + 1}": (2, lambda take, i=i: gem(i, take)) for i in range(4)}
-    table |= {"wrath": (1, wrath), "bolt": (9, bolt), "last_tile": (1, last_tile), "hint": (2, hint)}
-    table |= {"level_start": (1, level_start), "level_clear": (2, level_clear), "capstone": (1, capstone), "wonder_done": (1, wonder_done), "warning": (1, warning),
+    table = {"pop_sun": (8, pop_sun), "pop_eye": (8, pop_eye), "pop_scarab": (8, pop_scarab), "pop_ankh": (8, pop_ankh), "pop_lotus": (8, pop_lotus), "pop_moon": (8, pop_moon)}
+    table |= {"flourish": (8, flourish), "born": (6, born), "born_star": (4, born_star), "beam": (7, beam), "star": (4, star), "arc": (12, arc)}
+    table |= {f"gem_{i + 1}": (4, lambda take, i=i: gem(i, take)) for i in range(4)}
+    table |= {"wrath": (3, wrath), "bolt": (12, bolt), "last_tile": (3, last_tile), "hint": (5, hint)}
+    table |= {"level_start": (4, level_start), "level_clear": (4, level_clear), "capstone": (2, capstone), "wonder_done": (1, wonder_done), "warning": (1, warning),
               "walkout": (1, walkout)}
     table |= {"ui_press": (4, ui_press), "ui_back": (3, ui_back), "ui_hover": (4, ui_hover), "ui_open": (2, ui_open), "ui_close": (2, ui_close)}
     table |= {"ui_on": (2, lambda take: switch(take, True)), "ui_off": (2, lambda take: switch(take, False)), "ui_tick": (4, ui_tick)}
@@ -1311,7 +1243,7 @@ def make(name):
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(everything())
-    with Pool(2) as pool:
+    with Pool(3) as pool:
         for name, numbers in pool.imap(make, names, chunksize=1):
             m = numbers[0]
             print(f"{name:14} {len(numbers)} takes  {m['seconds']:.2f} s  {m['lufs']:6.1f} LUFS  peak {max(n['peak'] for n in numbers):.2f}  centre {m['centre_hz']} Hz")

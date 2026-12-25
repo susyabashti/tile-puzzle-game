@@ -4,8 +4,8 @@ import Foundation
 public enum BoardEvent {
     case swapped
     case refused
-    /// `runes` is how many of one kind came together, or 2 when a star was used.
-    case matched(combo: Int, runes: Int)
+    /// `runes` is how many of one kind came together, or 2 when a star was used on that kind.
+    case matched(kind: RuneKind, combo: Int, runes: Int)
     /// A match that fell into place by itself: the second or a later one of a chain.
     case chained(combo: Int, at: SIMD2<Float>)
     case popped(kind: RuneKind, at: SIMD2<Float>, combo: Int)
@@ -451,7 +451,7 @@ public final class Board {
                 let crossing = cells.first { q in group.filter { $0.contains { $0 === q } }.count > 1 }
                 spot = moved.first { m in cells.contains { $0 === m } } ?? crossing ?? longest[longest.count / 2]
             }
-            events.append(.matched(combo: combo, runes: cells.count))
+            events.append(.matched(kind: longest[0].kind, combo: combo, runes: cells.count))
             var hit = Set<Int>()
             let centre = spot.map { SIMD2($0.x, $0.y) } ?? cells.reduce(SIMD2<Float>.zero) { $0 + SIMD2($1.x, $1.y) } / Float(cells.count)
             if combo > 1 { events.append(.chained(combo: combo, at: centre)) }
@@ -511,7 +511,7 @@ public final class Board {
         star.popAt = time
         star.popEnd = time + 0.3
         use()
-        events.append(.matched(combo: 3, runes: 2))
+        events.append(.matched(kind: other.kind, combo: 3, runes: 2))
         if other.kind == .star {  // two stars: everything goes
             other.spent = true
             use()

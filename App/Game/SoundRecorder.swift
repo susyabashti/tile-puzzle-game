@@ -86,13 +86,13 @@ struct SoundRecorder {
         sound.isExact = true
         for name in Sound.Name.allCases {
             let e = Sound.entry(name), lengths = sound.lengths(of: name)
-            guard let longest = lengths.max() else {
+            guard let longest = lengths.map({ $0.seconds }).max() else {
                 print(e.file.padding(toLength: 14, withPad: " ", startingAt: 0) + "missing")
                 continue
             }
             let tape = try Tape(sound, folder.appendingPathComponent(e.file + ".wav"))
-            for _ in lengths {
-                sound.play(name, isNear: true)
+            for take in lengths {
+                sound.play(name, step: take.step, isNear: true)
                 try tape.turn(for: longest + 0.6)
             }
             print(e.file.padding(toLength: 14, withPad: " ", startingAt: 0) + String(format: "%2d takes, meant to be %.0f LUFS: ", lengths.count, e.level) + tape.meter.words)

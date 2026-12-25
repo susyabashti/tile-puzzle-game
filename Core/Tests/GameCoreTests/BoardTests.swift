@@ -124,9 +124,9 @@ private func stripes() -> [[RuneKind]] {
             b.swap(m.0, m.1)
             settle(b)
             let events = b.takeEvents()
-            let combos = events.compactMap { if case .matched(let combo, _) = $0 { combo } else { nil } }
+            let combos = events.compactMap { if case .matched(_, let combo, _) = $0 { combo } else { nil } }
             #expect(combos.first == first, "a turn began with a chain of \(combos.first ?? 0)")
-            let runes = events.compactMap { if case .matched(_, let runes) = $0 { runes } else { nil } }
+            let runes = events.compactMap { if case .matched(_, _, let runes) = $0 { runes } else { nil } }
             let taken = runes.first ?? 0
             #expect(first == 3 ? taken == 2 : taken >= 3, "it took \(taken) runes")
         }

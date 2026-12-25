@@ -291,7 +291,8 @@ def outside(x, seconds, seed, wet=0.45, t60=0.7):
 
 def cheer():
     """A dozen glad workers. Every take has another mixture of calls."""
-    plans = [((hey, hey, yeah), 1.6, 3), ((yaha, yaha, hey), 1.9, 0), ((yeah, aah, hey, whoop), 2.0, 5), ((hey, aah), 1.45, 0), ((yaha, yeah, whoop, aah), 2.15, 6)]
+    plans = [((hey, hey, yeah), 1.6, 3), ((yaha, yaha, hey), 1.9, 0), ((yeah, aah, hey, whoop), 2.0, 5), ((hey, aah), 1.45, 0), ((yaha, yeah, whoop, aah), 2.15, 6),
+             ((hey, yaha, whoop), 1.75, 4), ((aah, yeah, hey), 1.5, 0), ((whoop, hey, yaha, yeah), 2.2, 7)]
     takes = []
     for i, (calls, seconds, hands) in enumerate(plans):
         rng = dice(100 + i)
@@ -314,13 +315,13 @@ def cheer():
 def cheer_big():
     """The whole site: a first shout together, a roar that rolls on, hands."""
     takes = []
-    for i, seconds in enumerate((5.0, 5.6)):
+    for i, seconds in enumerate((5.0, 5.6, 5.3)):
         rng = dice(200 + i)
         stage = np.zeros((count(seconds + 0.5), 2))
         for man in crew(20, rng, 0.25):
             t, first = man.late, True
             while t < seconds - 1.5 - rng.uniform(0, 1.2):
-                kind = [hey, yaha][i] if first else [hey, yaha, yeah, aah, aah, whoop][rng.integers(6)]
+                kind = [hey, yaha, yeah][i] if first else [hey, yaha, yeah, aah, aah, whoop][rng.integers(6)]
                 tired = 1 - 0.55 * t / seconds
                 x = shout(kind, man, rng, 330 if first else 290, rng.uniform(0.45, 0.75) if first else rng.uniform(0.4, 1.0), 0.95 * (0.6 + 0.4 * tired))
                 stand(stage, x, man, t, rng.uniform(0.6, 1) * tired)
@@ -341,9 +342,9 @@ def cheer_big():
 
 
 def gasp():
-    """Several men draw breath at once; two of the takes end in a small oh."""
+    """Several men draw breath at once; every other take ends in a small oh."""
     takes = []
-    for i, seconds in enumerate((0.62, 0.8, 0.55, 0.88)):
+    for i, seconds in enumerate((0.62, 0.8, 0.55, 0.88, 0.66, 0.84, 0.58)):
         rng = dice(300 + i)
         x = np.zeros(count(seconds + 0.3))
         for man in crew(8, rng, 0.09):
@@ -361,7 +362,7 @@ def gasp():
 def grumble():
     """They mutter into their beards, and somebody groans."""
     takes = []
-    for i, seconds in enumerate((1.5, 1.9, 1.35, 2.15, 1.75)):
+    for i, seconds in enumerate((1.5, 1.9, 1.35, 2.15, 1.75, 1.6, 2.05, 1.45)):
         rng = dice(400 + i)
         stage = np.zeros((count(seconds + 0.5), 2))
         men = crew(11, rng, 0.45)
@@ -414,10 +415,10 @@ def protest():
 def effort():
     """One man and a heavy block: hup, a grunt with a shut mouth, or breath let go."""
     takes = []
-    for i in range(8):
+    for i in range(14):
         rng = dice(600 + i)
         man = crew(1, rng)[0]
-        man.pitch, long, top = [104, 128, 96, 142, 118, 88, 134, 110][i], rng.uniform(0.13, 0.22), rng.uniform(2, 5)
+        man.pitch, long, top = [104, 128, 96, 142, 118, 88, 134, 110, 122, 92, 138, 100, 114, 126][i], rng.uniform(0.13, 0.22), rng.uniform(2, 5)
         if i % 3 == 0:
             marks = [(0, "@", top - 3, 0.2, 1), (0.045, "@", top - 1, 0.7, 0.7), (0.085, "@", top, 1, 0.12), (0.17, "@", top - 1, 0.8, 0.12), (0.2, "u", top - 2, 0.03, 0.5), (0.24, "@", top - 2, 0.18, 1), (0.31, "@", 0, 0, 1)]
         elif i % 3 == 1:

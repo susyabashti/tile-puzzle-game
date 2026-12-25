@@ -600,10 +600,10 @@ def make_creak(rng):
 
 
 SOUNDS = {
-    "crack": (8, make_crack), "break": (12, make_break), "rubble": (6, make_rubble), "pebble": (16, make_pebble),
-    "stone_fall": (10, make_stone_fall), "stone_set": (8, make_stone_set), "lift": (6, make_lift), "boulder": (5, make_boulder),
-    "keystone_free": (4, make_keystone_free), "chisel": (14, make_chisel), "slide": (10, make_slide), "refuse": (4, make_refuse),
-    "land": (16, make_land), "shuffle": (2, make_shuffle), "body_fall": (3, make_body_fall), "step": (16, make_step), "creak": (6, make_creak),
+    "crack": (12, make_crack), "break": (18, make_break), "rubble": (9, make_rubble), "pebble": (24, make_pebble),
+    "stone_fall": (14, make_stone_fall), "stone_set": (12, make_stone_set), "lift": (9, make_lift), "boulder": (8, make_boulder),
+    "keystone_free": (6, make_keystone_free), "chisel": (20, make_chisel), "slide": (16, make_slide), "refuse": (8, make_refuse),
+    "land": (24, make_land), "shuffle": (4, make_shuffle), "body_fall": (5, make_body_fall), "step": (24, make_step), "creak": (9, make_creak),
 }
 
 

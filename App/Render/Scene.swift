@@ -67,6 +67,25 @@ struct Scene {
     var flats: [Flat] = []
 }
 
+extension Scene {
+    /// What another camera sees once the temple is out of the way: neither the board nor anything that happens on it or before it.
+    func beyondTemple(_ camera: Camera) -> Scene {
+        func isBeyond(_ i: InstanceData) -> Bool { i.model.columns.3.z < -3 }
+        var s = self
+        s.camera = camera
+        s.above = nil
+        s.showsTemple = false
+        s.runes = runes.map { $0.filter(isBeyond) }  // the keystones that are set in the wonder stay
+        s.slabs = slabs.map { _ in [] }
+        s.shards = []
+        s.contacts = []
+        s.blocks = blocks.filter(isBeyond)
+        s.chips = chips.filter(isBeyond)
+        s.particles = particles.filter { $0.positionSize.z < -3 }
+        return s
+    }
+}
+
 extension InstanceData {
     init(_ model: simd_float4x4, glow: Float = 0, line: Bool = false, vary: Float = 0, opacity: Float = 1, tint: SIMD3<Float> = .one) {
         self.init(model: model, effect: SIMD4(glow, line ? 1 : 0, vary, opacity), tint: SIMD4(tint, 1))

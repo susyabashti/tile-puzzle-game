@@ -135,18 +135,30 @@ final class Crowd {
         return clamp((most - 0.1) / 0.75)
     }
 
+    /// How finely somebody is drawn, going by their height in pixels.
+    private static func fineness(_ who: Contents.Person, at: SIMD3<Float>, _ camera: Camera, _ tall: Int) -> (level: Int?, isClose: Bool) {
+        let p = camera.view * SIMD4(at + SIMD3(0, 0.75, 0), 1), half = -p.z * tan(camera.fov / 2)
+        let pixels = 0.72 * who.scale / max(half, 0.01) * Float(tall), isInside = half > 0 && abs(p.x) < half * camera.aspect + 1.3 && abs(p.y) < half + 1.3
+        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : 2) : nil, pixels > 330)
+    }
+    /// The same people in the same poses, as the camera of another scene sees them.
+    func load(_ same: Load, seenIn scene: Scene, tall: Int) -> Load {
+        var out = same
+        out.levels = scene.people.enumerated().map { Self.fineness(Self.file.contents.people[$0.offset], at: $0.element.at, scene.camera, tall).level }
+        return out
+    }
+
     /// `tall`: the height of the picture in pixels.
     func load(_ scene: Scene, _ arena: Arena, tall: Int) -> Load {
         var out = Load()
         guard !scene.people.isEmpty else { return out }
-        let all = Self.file.contents.people, view = scene.camera.view, wide = tan(scene.camera.fov / 2)
+        let all = Self.file.contents.people
         var people: [PersonData] = [], bones: [Bone] = [], shapes: [ShapeData] = [], flesh: [SIMD4<Float>] = []
         var parts = [[ShapeData]](repeating: [], count: 12), helpers = [Bone](repeating: .zero, count: Skeleton.helperCount)
         for (i, one) in scene.people.enumerated() {
-            let who = all[i], life = one.life, p = view * SIMD4(one.at + SIMD3(0, 0.75, 0), 1), half = -p.z * wide
-            let pixels = 0.72 * who.scale / max(half, 0.01) * Float(tall), isInside = half > 0 && abs(p.x) < half * scene.camera.aspect + 1.3 && abs(p.y) < half + 1.3
-            out.levels.append(isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : 2) : nil)
-            if pixels > 330 { out.shadowLevel = 2 }
+            let who = all[i], life = one.life, fine = Self.fineness(who, at: one.at, scene.camera, tall)
+            out.levels.append(fine.level)
+            if fine.isClose { out.shadowLevel = 2 }
 
             var d = PersonData()
             d.gaze = life.eyes

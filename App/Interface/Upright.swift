@@ -20,9 +20,8 @@ extension Part {
     static let uprightWonders: [Part] = Wonder.allCases.map { .tallHeading($0.title) }
     static let uprightAllSeven = Part.tallHeading("All seven wonders")
 
-    static let uprightHeadings: [Part] = [.uprightTitle, .uprightWrath, .uprightAllSeven] + uprightWonders
-    /// Everything that is needed sooner or later on an upright screen.
-    static let allUpright: [Part] = uprightHeadings + (0..<7).map(Part.rune) + [
+    /// Everything that is needed sooner or later on an upright screen, but for the headings that are made on the day.
+    static let allUpright: [Part] = [.uprightTitle, .uprightWrath] + (0..<7).map(Part.rune) + [
         .playPanel, .nextPanel, .levelPanel, .pausePanel, .strikePanel, .scorePanel, .tallPanel, .label, .slab, .keystone,
         .medal(.built), .medal(.now), .medal(.ahead), .largeRound, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14),
         .button(400, 92, .gold), .button(400, 72, .lapis), .button(234, 72, .gold, seed: 3), .button(222, 72, .lapis, seed: 3),

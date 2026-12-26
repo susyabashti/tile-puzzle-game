@@ -164,6 +164,11 @@ final class Director {
         game.heldHour = options.hour
         game.begin(number, lap: progress.lap)
         game.look(at: .board)
+        canvas.kit.forget(Part.isForTheDay)
+        if game.site.isTopLayer {
+            canvas.kit.expect(.heading(of: Journey.wonder(of: number)))
+            if number == Journey.count - 1 { canvas.kit.expect(Part.lastHeading) }
+        }
         (hud, score, isRecorded) = (0, 0, false)
         sound?.isAway = false
         isAnnounced = false
@@ -213,6 +218,13 @@ final class Director {
         follow(calm)
         var s = game.scene(aspect: aspect)
         canvas.begin(width: width, height: height, calm)
+        // the maps are large, and only seen on the way from one wonder to the next
+        if hidesWorld || (pending != nil && isDark) {
+            pictures.expect(progress.isComplete && !progress.isCelebrated ? "map-night" : "map-day")
+        } else {
+            pictures.forget("map-day")
+            pictures.forget("map-night")
+        }
         if hidesWorld, sheets.isEmpty, mapBox.w > canvas.window.w + 1 { pushMap(calm) }
         write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
         canvas.end()
@@ -288,6 +300,7 @@ final class Director {
         guard !isRecorded else { return }
         isRecorded = true
         let n = game.number
+        if game.site.isTopLayer { _ = canvas.kit.texture(.heading(of: Journey.wonder(of: n))) }  // for the screen that comes next
         result = Outcome(number: n, stone: game.board.score, seconds: game.secondsLeft, isNew: !progress.isBuilt(n))
         result.isBest = progress.finish(n, score: result.total)
         save()
@@ -393,14 +406,34 @@ final class Director {
 final class Pictures {
     private let loader: MTKTextureLoader
     private var done: [String: MTLTexture] = [:]
+    private var coming: Set<String> = []
+    private static let options: [MTKTextureLoader.Option: Any] = [
+        .SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
+    ]
     init(_ device: MTLDevice) { loader = MTKTextureLoader(device: device) }
 
+    private static func url(_ name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures")
+    }
     func get(_ name: String) -> MTLTexture? {
         if let t = done[name] { return t }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures"),
-            let t = try? loader.newTexture(URL: url, options: [.SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue)])
-        else { return nil }
+        coming.remove(name)
+        guard let url = Self.url(name), let t = try? loader.newTexture(URL: url, options: Self.options) else { return nil }
         done[name] = t
         return t
+    }
+    /// Reads pictures beside everything else, so that they are there when somebody asks for them.
+    func expect(_ name: String) {
+        guard done[name] == nil, coming.insert(name).inserted, let url = Self.url(name) else { return }
+        loader.newTexture(URL: url, options: Self.options) { t, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, coming.remove(name) != nil, let t else { return }
+                done[name] = t
+            }
+        }
+    }
+    func forget(_ name: String) {
+        coming.remove(name)
+        done[name] = nil
     }
 }

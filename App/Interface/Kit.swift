@@ -51,12 +51,15 @@ struct Part: Hashable {
     static let hudPanel = Part.panel(320, 446, seed: 2), mapPanel = Part.panel(460, 312, seed: 7), stagePanel = Part.panel(500, 512, seed: 8), menuPanel = Part.panel(500, 664, seed: 4)
     static let lowPanel = Part.panel(700, 480, seed: 6), donePanel = Part.panel(620, 644, seed: 3), secondPanel = Part.panel(500, 346, seed: 9), widePanel = Part.panel(1320, 900, seed: 5)
     static let plate = Part.cartouche(318, 56, seed: 5), chosenPlate = Part.pill(318, 56, .gold, seed: 5), label = Part.cartouche(230, 58, seed: 2)
-    /// Every heading there will ever be.
-    static let wideHeadings: [Part] = [.title, .wrath, .allSeven] + wonders
-    /// Those that the game will ask for first.
-    static var headings: [Part] { Canvas.startsUpright ? uprightHeadings : wideHeadings }
-    /// Everything that is needed sooner or later.
-    static let all: [Part] = wideHeadings + (0..<7).map(Part.rune) + [
+    /// The headings that can be needed at any moment.
+    static var headings: [Part] { Canvas.startsUpright ? [.uprightTitle, .uprightWrath] : [.title, .wrath] }
+    /// Those for the day a wonder is finished, and for the day all of them are. There is one more with every new building, so each is
+    /// made in the last level before it is needed, and none is kept.
+    static func heading(of w: Wonder) -> Part { Canvas.startsUpright ? uprightWonders[w.rawValue] : wonders[w.rawValue] }
+    static var lastHeading: Part { Canvas.startsUpright ? .uprightAllSeven : .allSeven }
+    static func isForTheDay(_ p: Part) -> Bool { p == lastHeading || Wonder.allCases.contains { p == heading(of: $0) } }
+    /// Everything else that is needed sooner or later.
+    static let all: [Part] = [.title, .wrath] + (0..<7).map(Part.rune) + [
         .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
         .slab, .keystone, .medal(.built), .medal(.now), .medal(.ahead), .round, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14), .button(240, 62, .gold, seed: 3), .button(240, 62, .lapis, seed: 3),
     ]
@@ -80,7 +83,9 @@ final class WordShapes: @unchecked Sendable {
     private let group = DispatchGroup(), lock = NSLock()
     private var ready: [Part: [Float16]] = [:]
 
-    init(_ parts: [Part], scale: Float) {
+    init(_ parts: [Part], scale: Float) { expect(parts, scale: scale) }
+    /// Begins to measure words that will be asked for soon.
+    func expect(_ parts: [Part], scale: Float) {
         for p in parts {
             DispatchQueue.global(qos: .userInitiated).async(group: group) {
                 let s = Self.measure(p, scale)
@@ -91,6 +96,10 @@ final class WordShapes: @unchecked Sendable {
     func get(_ part: Part, scale: Float) -> [Float16] {
         group.wait()
         return lock.withLock { ready.removeValue(forKey: part) } ?? Self.measure(part, scale)
+    }
+    func forget(_ isUnwanted: (Part) -> Bool) {
+        group.wait()
+        lock.withLock { ready = ready.filter { !isUnwanted($0.key) } }
     }
     /// The distance to the edge of a word at every pixel, in units, top row first.
     private static func measure(_ part: Part, _ scale: Float) -> [Float16] {
@@ -123,6 +132,8 @@ final class KitBaker {
     private let words: WordShapes
     /// Pixels to a point.
     let scale: Float
+    /// How many bytes the parts need that are being carved just now, beside the finished ones.
+    private var underWay = 0
 
     init(_ kit: PipelineKit, queue: MTLCommandQueue, glyphs: [MTLTexture], words: WordShapes, scale: Float) throws {
         device = kit.device
@@ -136,6 +147,13 @@ final class KitBaker {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 1, height: 1, mipmapped: false)
         blank = device.makeTexture(descriptor: d)!
         blank.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [Float(1)], bytesPerRow: 4)
+    }
+
+    /// Gets ready for a part that will be asked for in a while.
+    func expect(_ part: Part) { if done[part] == nil, !part.lines.isEmpty { words.expect([part], scale: scale) } }
+    func forget(_ isUnwanted: (Part) -> Bool) {
+        done = done.filter { !isUnwanted($0.key) }
+        words.forget(isUnwanted)
     }
 
     func texture(_ part: Part) -> MTLTexture {
@@ -177,6 +195,12 @@ final class KitBaker {
         b.generateMipmaps(for: out)
         b.endEncoding()
         c.commit()
+        // relief, paint and finish take five times as much as the part itself, so not too many at once
+        underWay += w * h * 24
+        if underWay > 100 << 20 {
+            c.waitUntilCompleted()
+            underWay = 0
+        }
         done[part] = out
         return out
     }

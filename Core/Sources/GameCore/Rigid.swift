@@ -469,51 +469,55 @@ public final class RigidWorld {
         }
     }
     private func warmStart() {
-        for c in contacts {
-            for p in points[c.points] {
-                let j = c.normal * p.normalImpulse + c.t1 * p.tangent1 + c.t2 * p.tangent2
-                stones[c.a].push(j, at: p.rA)
-                if c.b >= 0 { stones[c.b].pull(j, at: p.rB) }
-            }
+        forEachPoint { p, c, a, b in
+            let j = c.normal * p.normalImpulse + c.t1 * p.tangent1 + c.t2 * p.tangent2
+            a.pointee.push(j, at: p.rA)
+            b?.pointee.pull(j, at: p.rB)
         }
     }
     private func solve(h: Float, soft: (bias: Float, mass: Float, impulse: Float)?) {
-        for c in contacts {
-            for j in c.points {
-                var p = points[j]
-                var d = stones[c.a].shift + cross(stones[c.a].twist, p.rA)
-                if c.b >= 0 { d -= stones[c.b].shift + cross(stones[c.b].twist, p.rB) }
-                let s = p.separation + dot(d, c.normal)
-                var bias: Float = 0, mass: Float = 1, give: Float = 0
-                if s > 0 {
-                    bias = s / h
-                } else if let soft {
-                    bias = max(soft.bias * (s + 0.004 > 0 ? 0 : s + 0.004), -3)
-                    mass = soft.mass
-                    give = soft.impulse
-                }
-                var v = stones[c.a].velocity(at: p.rA)
-                if c.b >= 0 { v -= stones[c.b].velocity(at: p.rB) }
-                var impulse = -p.massN * mass * (dot(v, c.normal) + bias) - give * p.normalImpulse
-                let total = max(p.normalImpulse + impulse, 0)
-                impulse = total - p.normalImpulse
-                p.normalImpulse = total
-                p.peak = max(p.peak, total)
-                stones[c.a].push(c.normal * impulse, at: p.rA)
-                if c.b >= 0 { stones[c.b].pull(c.normal * impulse, at: p.rB) }
+        forEachPoint { p, c, a, b in
+            var d = a.pointee.shift + cross(a.pointee.twist, p.rA)
+            if let b { d -= b.pointee.shift + cross(b.pointee.twist, p.rB) }
+            let s = p.separation + dot(d, c.normal)
+            var bias: Float = 0, mass: Float = 1, give: Float = 0
+            if s > 0 {
+                bias = s / h
+            } else if let soft {
+                bias = max(soft.bias * (s + 0.004 > 0 ? 0 : s + 0.004), -3)
+                mass = soft.mass
+                give = soft.impulse
+            }
+            var v = a.pointee.velocity(at: p.rA)
+            if let b { v -= b.pointee.velocity(at: p.rB) }
+            var impulse = -p.massN * mass * (dot(v, c.normal) + bias) - give * p.normalImpulse
+            let total = max(p.normalImpulse + impulse, 0)
+            impulse = total - p.normalImpulse
+            p.normalImpulse = total
+            p.peak = max(p.peak, total)
+            a.pointee.push(c.normal * impulse, at: p.rA)
+            b?.pointee.pull(c.normal * impulse, at: p.rB)
 
-                v = stones[c.a].velocity(at: p.rA)
-                if c.b >= 0 { v -= stones[c.b].velocity(at: p.rB) }
-                let most = c.friction * p.normalImpulse
-                var x = p.tangent1 - p.mass1 * dot(v, c.t1), y = p.tangent2 - p.mass2 * dot(v, c.t2)
-                let l = (x * x + y * y).squareRoot()
-                if l > most { let k = l > 0 ? most / l : 0; x *= k; y *= k }
-                let across = c.t1 * (x - p.tangent1) + c.t2 * (y - p.tangent2)
-                stones[c.a].push(across, at: p.rA)
-                if c.b >= 0 { stones[c.b].pull(across, at: p.rB) }
-                p.tangent1 = x
-                p.tangent2 = y
-                points[j] = p
+            v = a.pointee.velocity(at: p.rA)
+            if let b { v -= b.pointee.velocity(at: p.rB) }
+            let most = c.friction * p.normalImpulse
+            var x = p.tangent1 - p.mass1 * dot(v, c.t1), y = p.tangent2 - p.mass2 * dot(v, c.t2)
+            let l = (x * x + y * y).squareRoot()
+            if l > most { let k = l > 0 ? most / l : 0; x *= k; y *= k }
+            let across = c.t1 * (x - p.tangent1) + c.t2 * (y - p.tangent2)
+            a.pointee.push(across, at: p.rA)
+            b?.pointee.pull(across, at: p.rB)
+            p.tangent1 = x
+            p.tangent2 = y
+        }
+    }
+    /// One point after the other, each building on what the one before it did, with its contact and the one or two stones that meet there.
+    @inline(__always)
+    private func forEachPoint(_ body: (inout Point, Contact, UnsafeMutablePointer<Stone>, UnsafeMutablePointer<Stone>?) -> Void) {
+        points.withUnsafeMutableBufferPointer { points in
+            stones.withUnsafeMutableBufferPointer { stones in
+                guard let first = stones.baseAddress else { return }
+                for c in contacts { for i in c.points { body(&points[i], c, first + c.a, c.b >= 0 ? first + c.b : nil) } }
             }
         }
     }

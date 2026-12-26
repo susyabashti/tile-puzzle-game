@@ -99,7 +99,7 @@ struct Chip {
     }
     var instance: InstanceData {
         let u = age / life, k = 1 - u * u * u * u
-        var i = InstanceData(.translation(at) * .rotation(simd_quatf(angle: angle, axis: axis)) * .scale(size * max(k, 0.01)), tint: colour)
+        var i = InstanceData(.placed(at, .rotation(simd_quatf(angle: angle, axis: axis)), size * max(k, 0.01)), tint: colour)
         i.effect = SIMD4(glow * (1 - u), metal, roughness, 1)
         return i
     }

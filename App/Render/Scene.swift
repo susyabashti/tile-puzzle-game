@@ -89,6 +89,14 @@ extension InstanceData {
     }
 }
 
+extension simd_float4x4 {
+    /// Scaled, then turned, then moved: what multiplying the three gives, without all the zeros and ones in them.
+    static func placed(_ at: SIMD3<Float>, _ turn: simd_float4x4, _ size: SIMD3<Float>) -> simd_float4x4 {
+        let none = SIMD4<Float>.zero  // added, it turns -0 into 0, as the products do
+        return simd_float4x4(turn.columns.0 * size.x + none, turn.columns.1 * size.y + none, turn.columns.2 * size.z + none, SIMD4(at, 1))
+    }
+}
+
 /// Where things stand. One unit is one cell of the board.
 enum Place {
     static let half: Float = 3.5

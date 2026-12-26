@@ -39,12 +39,17 @@ final class WonderModel {
     private var shown = -1, isSettling = false
     private var shownCasing: Float = -1
     private var shownPlace = SIMD4<Float>(repeating: .infinity)
-    private let part: [String: Int]
+    /// What the yard is made of, in the order it is drawn: the stones last, and all else in the book's own colours. The shapes are looked up once, by their names.
+    private enum Part: Int { case axle, beam, hook, mast, tray, wheel, rope, block }
+    private static let partNames = ["craneAxle", "craneBeam", "craneHook", "craneMast", "craneTray", "craneWheel", "rope", "block"]
+    private var parts: [WonderScene.Run]
 
     init(_ book: WonderBook, _ plan: WonderPlan) {
         (self.book, self.plan) = (book, plan)
         turns = plan.pieces.map { let t = WonderPlan.Piece.turned($0.turn); return simd_quatf(vector: SIMD4(t.v, t.w)) }
-        part = Dictionary(book.shapes.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
+        parts = Self.partNames.map { name in
+            WonderScene.Run(shape: book.shapes.firstIndex { $0.name == name } ?? -1, stuff: name == "block" ? Self.limestone : nil, instances: [])
+        }
         struct Key: Hashable { let shape, stuff: Int; let at: SIMD3<Float>? }
         var known: [Key: Int] = [:]
         for (i, p) in plan.pieces.enumerated() {
@@ -65,7 +70,7 @@ final class WonderModel {
             isSettling = site.ages.contains { $0 >= 0 && $0 < 0.6 }
             scene.standing = standing(site, base)
         }
-        scene.yard = yard(site, base)
+        yard(site, base)
         scene.next = showsNext ? next(site, base) : []
     }
 
@@ -133,44 +138,48 @@ final class WonderModel {
     private static let limestone = 0
     private var stone: SIMD3<Float> { book.stuffs[Self.limestone].raw }
 
-    private func yard(_ site: Craneyard, _ base: simd_float4x4) -> [WonderScene.Run] {
-        var lists: [String: [InstanceData]] = [:], stones: [InstanceData] = []
-        func put(_ name: String, _ m: simd_float4x4) { lists[name, default: []].append(InstanceData(m)) }
+    private func yard(_ site: Craneyard, _ base: simd_float4x4) {
+        // the lists keep their memory from one picture to the next
+        scene.yard.removeAll(keepingCapacity: true)
+        for i in parts.indices { parts[i].instances.removeAll(keepingCapacity: true) }
+        let raw = stone
+        func put(_ part: Part, _ m: simd_float4x4) { parts[part.rawValue].instances.append(InstanceData(m)) }
+        func lay(_ m: simd_float4x4, vary: Float, tint: SIMD3<Float>) { parts[Part.block.rawValue].instances.append(InstanceData(m, vary: vary, tint: tint)) }
 
         // whoever brought a keystone set it down on the ground: it stands in a row with the others, framed in stone
-        for h in site.honours { stones.append(InstanceData(base * .place(h.at + [0, 0.29, 0], size: [0.64, 0.58, 0.32]), vary: 0.2 + 0.15 * Float(h.slot % 5), tint: stone * 1.08)) }
+        for h in site.honours { lay(base * .place(h.at + [0, 0.29, 0], size: [0.64, 0.58, 0.32]), vary: 0.2 + 0.15 * Float(h.slot % 5), tint: raw * 1.08) }
 
         if site.gone < 1 {
             for (i, s) in site.slabs.enumerated() {
                 let left = 1 - smooth(0, 1, site.gone)
-                stones.append(InstanceData(base * .place(s + [0, 0.08 * left, 0], turn: [0, Float(i) * 0.5 - 0.1, 0], size: SIMD3(0.92, 0.16, 0.62) * left), vary: 0.3 + 0.4 * Float(i), tint: stone))
+                lay(base * .place(s + [0, 0.08 * left, 0], turn: [0, Float(i) * 0.5 - 0.1, 0], size: SIMD3(0.92, 0.16, 0.62) * left), vary: 0.3 + 0.4 * Float(i), tint: raw)
             }
             // when it is no longer needed it is lowered and taken away
             let down = smooth(0, 1, site.gone), sunk = base * .translation([0, -down * 3.7, 0]), pivot = site.mast + [0, Craneyard.pivot, 0]
             var tip = site.tip
             tip.y = mix(tip.y, 0.4, smooth(0, 0.8, site.gone))
-            put("craneMast", sunk * .translation(site.mast))
+            put(.mast, sunk * .translation(site.mast))
             let y = simd_normalize(tip - pivot), x = simd_normalize(simd_cross(y, [0, 1, 0])), z = simd_cross(x, y), l = site.beam / 12
-            put("craneBeam", sunk * simd_float4x4(SIMD4(x, 0), SIMD4(y * l, 0), SIMD4(z, 0), SIMD4(pivot, 1)))
+            put(.beam, sunk * simd_float4x4(SIMD4(x, 0), SIMD4(y * l, 0), SIMD4(z, 0), SIMD4(pivot, 1)))
             let wheel = site.wheelPlace
-            put("craneAxle", sunk * .translation([wheel.x, 0, wheel.z]))
-            put("craneWheel", sunk * .translation(wheel) * .rotation(simd_quatf(angle: -site.wheelTurn, axis: [0, 0, 1])))
+            put(.axle, sunk * .translation([wheel.x, 0, wheel.z]))
+            put(.wheel, sunk * .translation(wheel) * .rotation(simd_quatf(angle: -site.wheelTurn, axis: [0, 0, 1])))
 
             func rope(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ r: Float) {
                 let d = b - a, l = simd_length(d)
                 guard l > 0.01 else { return }
-                put("rope", sunk * .translation(a) * .rotation(simd_quatf(from: [0, 1, 0], to: d / l)) * .scale([2 * r, l, 2 * r]))
+                put(.rope, sunk * .translation(a) * .rotation(simd_quatf(from: [0, 1, 0], to: d / l)) * .scale([2 * r, l, 2 * r]))
             }
             let under = pivot + z * (z.y < 0 ? 0.16 : -0.16)
             rope(wheel + [0, 0.12, -0.96], under, 0.020)
             rope(under, tip, 0.020)
             if site.gone <= 0 {
                 let hook = site.hook
-                put("craneHook", base * .translation(hook))
+                put(.hook, base * .translation(hook))
                 rope(hook + [0, 0.42, 0], tip, 0.020)
                 for t in site.trayPlaces {
                     let place = simd_float4x4.translation(t.at) * .yawed(t.turn)
-                    put("craneTray", base * place)
+                    put(.tray, base * place)
                     guard t.hangs else { continue }
                     for x in [Float(-0.60), 0.60] {
                         for z in [Float(-0.48), 0.48] {
@@ -181,8 +190,6 @@ final class WonderModel {
                 }
             }
         }
-        var out = lists.sorted { $0.key < $1.key }.compactMap { name, list in part[name].map { WonderScene.Run(shape: $0, stuff: nil, instances: list) } }
-        if !stones.isEmpty, let block = part["block"] { out.append(WonderScene.Run(shape: block, stuff: Self.limestone, instances: stones)) }
-        return out
+        for p in parts where p.shape >= 0 && !p.instances.isEmpty { scene.yard.append(p) }
     }
 }

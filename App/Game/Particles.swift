@@ -35,7 +35,8 @@ struct Particles {
 
     mutating func update(_ dt: Float) {
         var n = 0
-        for var p in list {
+        for i in list.indices {  // in place: whatever is left moves up
+            var p = list[i]
             if p.delay > 0 {
                 p.delay -= dt
             } else {
@@ -58,15 +59,27 @@ struct Particles {
         list.removeLast(list.count - n)
     }
 
-    func instances() -> [ParticleData] {
-        list.compactMap { p in
-            guard p.delay <= 0 else { return nil }
+    func show(in out: inout [ParticleData]) {
+        for p in list where p.delay <= 0 {
             let u = p.age / p.life, size = p.endSize.map { p.size + ($0 - p.size) * (1 - (1 - u) * (1 - u)) } ?? p.size
             let fade = p.steady ? 1 : min(1, p.age / p.fadeIn) * powf(1 - u, p.kind == .spark ? 0.8 : 1.3)
             let angle = p.alongPath ? atan2(p.velocity.y, p.velocity.x) : p.angle
-            return ParticleData(
-                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed))
+            out.append(ParticleData(
+                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed)))
         }
+    }
+}
+
+extension [Chip] {
+    mutating func update(_ dt: Float) {
+        var n = 0
+        for i in indices {
+            var c = self[i]
+            guard c.update(dt) else { continue }
+            self[n] = c
+            n += 1
+        }
+        removeLast(count - n)
     }
 }
 
@@ -100,7 +113,7 @@ struct Chip {
     }
     var instance: InstanceData {
         let u = age / life, k = 1 - u * u * u * u
-        var i = InstanceData(.translation(at) * .rotation(simd_quatf(angle: angle, axis: axis)) * .scale(size * max(k, 0.01)), tint: colour)
+        var i = InstanceData(.placed(at, .rotation(simd_quatf(angle: angle, axis: axis)), size * max(k, 0.01)), tint: colour)
         i.effect = SIMD4(glow * (1 - u), metal, roughness, 1)
         return i
     }

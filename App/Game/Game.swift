@@ -82,8 +82,8 @@ final class Game {
     var shakes = true
     var isCalm = false
     private var broken = 0
-    /// How much of a tile each cell still shows, following the board.
-    private var covers = Array(repeating: Array(repeating: Float(0), count: 8), count: 8)
+    /// How much of a tile each cell still shows, following the board, one column after the other.
+    private var covers = Array(repeating: Float(0), count: 64)
     private var stonesMade = 0
     private var joy: Float = 0
     /// How long ago Ra was called.
@@ -102,7 +102,7 @@ final class Game {
     /// The lights of whatever happens on the board.
     private var flares = Flares()
     /// How much each tile glows from within: it heats up under a rune that is about to burst, and what is left of it cools down again.
-    private var heat = Array(repeating: Array(repeating: Float(0), count: 8), count: 8)
+    private var heat = Array(repeating: Float(0), count: 64)
     /// The bridges of light that a star has thrown so far.
     private var arcs = (from: SIMD3<Float>.zero, count: 0, at: Float(-10))
     /// One kind of rune after the other twinkles.
@@ -227,7 +227,7 @@ final class Game {
         for e in crew.takeEvents() { answer(e) }
 
         particles.update(dt)
-        chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
+        chips.update(dt)
         updateLoose(dt)
         updateCovers(dt)
         ambience(dt)
@@ -413,7 +413,8 @@ final class Game {
 
     /// Follows the tiles as they break, a moment behind.
     private func updateCovers(_ dt: Float) {
-        for c in 0..<8 { for r in 0..<8 { covers[c][r] += clamp((board.layers[c][r] > 0 ? 1 : 0) - covers[c][r], -dt * 5, dt * 5) } }
+        let layers = board.layers
+        for c in 0..<8 { for r in 0..<8 { covers[c * 8 + r] += clamp((layers[c][r] > 0 ? 1 : 0) - covers[c * 8 + r], -dt * 5, dt * 5) } }
     }
     private func updateLoose(_ dt: Float) {
         fragments.removeAll { f in
@@ -785,11 +786,16 @@ final class Game {
         return c * h.dust * mix(.one, h.key, 0.55)
     }
 
-    private func turnOf(_ c: Int, _ r: Int) -> (slab: Int, quarter: Int) { ((c * 5 + r * 3) % 3, (c * 7 + r * 11) % 4) }
+    private static func turnOf(_ c: Int, _ r: Int) -> (slab: Int, quarter: Int) { ((c * 5 + r * 3) % 3, (c * 7 + r * 11) % 4) }
+    /// Every tile where it lies, one column after the other. Only its glow and its layers ever change.
+    private static let tiles: [(slab: Int, tile: InstanceData)] = (0..<64).map { i in
+        let c = i / 8, r = i % 8, look = turnOf(c, r), at = SIMD3(Float(c) - Place.half, Float(r) - Place.half, Place.floor)
+        return (look.slab, InstanceData(.translation(at) * .tilt([0, 0, Float(look.quarter) * .pi / 2]), vary: Float((c * 13 + r * 7) % 11)))
+    }
 
     /// The slab under a rune cracks into its own pieces, and the blocks the crew will use come out of it.
     private func breakTile(_ c: Int, _ r: Int, isBare: Bool) {
-        let look = turnOf(c, r), centre = world(SIMD2(Float(c), Float(r)), Place.floor)
+        let look = Self.turnOf(c, r), centre = world(SIMD2(Float(c), Float(r)), Place.floor)
         let q = simd_quatf(angle: Float(look.quarter) * .pi / 2, axis: [0, 0, 1])
         let pattern = dice.below(fractures.count)
         for (i, piece) in fractures[pattern].pieces.enumerated() {
@@ -862,44 +868,50 @@ final class Game {
         shake = max(shake, 0.3)
     }
 
+    private typealias Fire = (at: SIMD3<Float>, size: Float, burning: Float)
     /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
-    private var bowls: [(at: SIMD3<Float>, size: Float, burning: Float)] {
+    private func lightBowls(_ out: inout [Fire]) {
         let fire = Hour.at(heldHour ?? hour).hour.fire, finished: Float = site.casing > 0.3 ? 2.0 : 1.43
         let r: Float = if case .pyramid = model { Worksite.half(0) + 1.8 } else { site.extent.half + 1.0 }
         let late = clamp((fire - 1.6) / 2) * finished
-        let places: [(SIMD3<Float>, Float, Float)] = [
-            ([-6.45, Place.ground, 0.55], 1, 1), ([halfWidth + 1.25, Place.ground, 0.10], 1, 1),
-            (site.world([-r, 0, 3.2]), 0.66, late), (site.world([r, 0, 3.2]), 0.66, late),
-        ]
-        return places.map { (at: $0.0, size: $0.1, burning: $0.2 * flicker($0.0.x)) }
+        func light(_ at: SIMD3<Float>, _ size: Float, _ burning: Float) { out.append((at, size, burning * flicker(at.x))) }
+        light([-6.45, Place.ground, 0.55], 1, 1)
+        light([halfWidth + 1.25, Place.ground, 0.10], 1, 1)
+        light(site.world([-r, 0, 3.2]), 0.66, late)
+        light(site.world([r, 0, 3.2]), 0.66, late)
     }
     private func flicker(_ x: Float) -> Float { 0.95 + 0.20 * sin(time * 11 + x) + 0.13 * sin(time * 23.7 + x * 2) }
 
     /// The flames of the wonder itself, on its altars and in the hands of its statues, once what holds them is up. A great fire burns by day as well.
-    private var torches: [(at: SIMD3<Float>, size: Float, burning: Float)] {
-        guard case .wonder(let yard, _) = model else { return [] }
+    private func eachTorch(_ use: (Fire) -> Void) {
+        guard case .wonder(let yard, _) = model else { return }
         let fire = Hour.at(heldHour ?? hour).hour.fire
-        return yard.plan.fires.compactMap { f in
-            guard f.stage < yard.layer || (f.stage == yard.layer && yard.isBuilt) else { return nil }
+        for f in yard.plan.fires where f.stage < yard.layer || (f.stage == yard.layer && yard.isBuilt) {
             let byDay: Float = f.size > 0.8 ? 0.6 : 0, finished: Float = yard.casing > 0.3 ? 1.2 : 1, at = yard.world(f.at)
             let burning = max(clamp((fire - 1.6) / 2), byDay) * finished * flicker(at.x + at.z)
-            return burning > 0 ? (at: at, size: f.size, burning: burning) : nil
+            if burning > 0 { use((at, f.size, burning)) }
         }
     }
     /// The fires that light things around them. A great one takes the place of the bowls at the wonder.
-    private func lights() -> [SIMD4<Float>] {
-        var out = bowls.map { SIMD4($0.at + SIMD3<Float>(0, 3.0, 0.9) * $0.size, $0.size * $0.burning) }
+    private func lights(_ out: inout [SIMD4<Float>], _ bowls: [Fire]) {
+        for b in bowls { out.append(SIMD4(b.at + SIMD3<Float>(0, 3.0, 0.9) * b.size, b.size * b.burning)) }
         if case .wonder = model { for i in 2..<out.count { out[i].w *= 0.6 } }  // marble and gold throw back more of it than limestone
-        if let great = torches.max(by: { $0.size < $1.size }), great.size > 0.8 { out[3] = SIMD4(great.at + SIMD3<Float>(0, great.size * 0.6, 0.5), great.burning * 1.1) }
-        return out
+        var great: Fire?
+        eachTorch { if $0.size > great?.size ?? 0.8 { great = $0 } }
+        if let great { out[3] = SIMD4(great.at + SIMD3<Float>(0, great.size * 0.6, 0.5), great.burning * 1.1) }
     }
 
     /// The bowl in front on the right only lends its light when the camera goes past it, and so does the one behind the list of levels.
-    private var hiddenBowls: Set<Int> { view == .board ? [] : showsLevels ? [1, 2] : [1] }
+    private var hiddenBowls: Set<Int> { view == .board ? [] : showsLevels ? Self.nearBowls : Self.frontBowl }
+    private static let frontBowl: Set<Int> = [1], nearBowls: Set<Int> = [1, 2]
+    /// The same fires while time moves on, kept so that their memory is.
+    private var bowls: [Fire] = []
 
     private func flames(_ dt: Float) {
         emberClock += dt
-        let h = Hour.at(heldHour ?? hour).hour
+        let h = Hour.at(heldHour ?? hour).hour, hiddenBowls = hiddenBowls
+        bowls.removeAll(keepingCapacity: true)
+        lightBowls(&bowls)
         while emberClock > 0.05 {
             emberClock -= 0.05
             for (i, b) in bowls.enumerated() where b.burning > 0.25 && !hiddenBowls.contains(i) {
@@ -912,7 +924,7 @@ final class Game {
                         at: top + [any(-0.3, 0.3) * k, 0.55 * k, 0.4], velocity: [any(-0.4, 0.4), any(1.6, 3.2) * k, 0], drag: 0.3, size: 0.09 * k, endSize: 0.02, colour: [4, 1.6, 0.4], life: any(1.1, 2.1)))
                 }
             }
-            for t in torches {
+            eachTorch { t in
                 let k = t.size, on = min(1, 0.4 + t.burning)
                 particles.add(Particle(
                     kind: .flame, at: t.at + [any(-0.10, 0.10) * k, 0.38 * k, 0.1 * k], velocity: [0, 0.5 * k, 0], size: any(0.8, 1.15) * k * on, aspect: 1.45,
@@ -923,7 +935,8 @@ final class Game {
                 }
             }
         }
-        for t in torches where any(0, 1) < dt * 8 {
+        eachTorch { t in
+            guard any(0, 1) < dt * 8 else { return }
             particles.add(Particle(at: t.at + [0, 0.4 * t.size, 0], size: 3.4 * t.size, colour: [1.1, 0.42, 0.1], opacity: (0.05 + 0.04 * h.fire) * min(1, t.burning), life: 0.4, fadeIn: 0.15))
         }
         for (i, b) in bowls.enumerated() where b.burning > 0.3 && !hiddenBowls.contains(i) && any(0, 1) < dt * 8 {
@@ -936,9 +949,9 @@ final class Game {
         flares.update(dt)
         festival(dt)
         let cooling = exp(-5.5 * dt)
-        for c in 0..<8 { for r in 0..<8 { heat[c][r] *= cooling } }
+        for i in heat.indices { heat[i] *= cooling }
         board.forEachRune { r in
-            if r.state == .popping, board.time > r.popAt { heat[r.column][r.row] = max(heat[r.column][r.row], clamp((board.time - r.popAt) / 0.12)) }
+            if r.state == .popping, board.time > r.popAt { heat[r.column * 8 + r.row] = max(heat[r.column * 8 + r.row], clamp((board.time - r.popAt) / 0.12)) }
             guard seesBoard, r.y < 7.6, r.state != .popping else { return }
             let p = world(r.place)
             if r.kind == .star, any(0, 1) < dt * 9 {
@@ -1000,15 +1013,13 @@ final class Game {
     }
 
     /// The lights that burn as long as there is a reason: two wander over the board and let gold and gems play, the others belong to runes.
-    private func steadyFlares() -> [Flare] {
-        guard seesBoard else { return [] }
+    private func steadyFlares(_ out: inout [Flare]) {
+        guard seesBoard else { return }
         let t: Float = time * (isCalm ? 0.3 : 1)
         func wander(_ rate: Float, _ start: Float) -> Float { 3.1 * sin(t * rate + start) }
-        var out: [Flare] = [
-            Flare.steady(at: [wander(0.37, 0), wander(0.29, 1), 1.2], colour: [1, 0.78, 0.46], strength: 1.8, reach: 3.3),
-            Flare.steady(at: [wander(0.31, 2.4), wander(0.41, 1.6), 1.2], colour: [0.42, 0.62, 1], strength: 1.5, reach: 3.1),
-        ]
-        guard !isWaiting else { return out }
+        out.append(Flare.steady(at: [wander(0.37, 0), wander(0.29, 1), 1.2], colour: [1, 0.78, 0.46], strength: 1.8, reach: 3.3))
+        out.append(Flare.steady(at: [wander(0.31, 2.4), wander(0.41, 1.6), 1.2], colour: [0.42, 0.62, 1], strength: 1.5, reach: 3.1))
+        guard !isWaiting else { return }
         if let r = board.selected { out.append(Flare.steady(at: world(r.place, 0.85 + r.lift), colour: Radiance.of(r.kind), strength: 2.2, reach: 1.9)) }
         var others = 0
         func shimmer(_ late: Float) -> Float { 0.6 + 0.4 * cos(time * 1.3 - late) }
@@ -1019,13 +1030,11 @@ final class Game {
             let c: SIMD3<Float> = r.kind == .star ? [shimmer(0), shimmer(2.1), shimmer(4.2)] : Radiance.of(r.kind)
             out.append(Flare.steady(at: world(r.place, 0.8 + r.lift), colour: c, strength: 2.0 * beat, reach: 1.8))
         }
-        return out
     }
 
     /// What shows the player where to look: the rune that is chosen, the two that a hint points at, and stars that wait.
-    private func signs() -> [ParticleData] {
-        guard seesBoard, !isWaiting else { return [] }
-        var out: [ParticleData] = []
+    private func signs(_ out: inout [ParticleData]) {
+        guard seesBoard, !isWaiting else { return }
         func rim(_ r: Rune, _ colour: SIMD3<Float>, _ opacity: Float) {
             out.append(ParticleData(.cell, at: world(r.place, 0.10 + r.lift), size: 1.5, colour: colour, opacity: opacity, seed: r.seed))
         }
@@ -1042,7 +1051,6 @@ final class Game {
             guard r.kind == .star, r.y < 7.6, r.state != .popping else { return }
             out.append(ParticleData(.star, at: world(r.place, 0.5 + r.lift), size: 1.3 + 0.1 * sin(time * 2.3), angle: 0.25 * time, colour: .one, opacity: 0.45, seed: time * 0.2))
         }
-        return out
     }
 
     // MARK: The picture
@@ -1169,7 +1177,17 @@ final class Game {
             target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - 15, aspect: aspect)
     }
 
+    /// The last picture, whose lists are filled again for the next one. The skeletons are not in it: the crew goes on moving them.
+    private var made = Scene(camera: Game.camera(aspect: 1.5), steadyCamera: Game.camera(aspect: 1.5))
+
     func scene(aspect: Float) -> Scene {
+        made.clear()
+        fill(&made, aspect)
+        var s = made
+        s.bones = crew.bones
+        return s
+    }
+    private func fill(_ s: inout Scene, _ aspect: Float) {
         fit(aspect: aspect)
         lens = aim()
         let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
@@ -1186,8 +1204,7 @@ final class Game {
             lens.target.y += sunk
             if p.open < 1 { above = Scene.Above(camera: wonder, share: share) } else { lens = wonder }
         }
-        var s = Scene(camera: lens, steadyCamera: Self.camera(aspect: isUpright ? 1 : aspect))
-        s.above = above
+        (s.camera, s.steadyCamera, s.above) = (lens, Self.camera(aspect: isUpright ? 1 : aspect), above)
         s.hour = heldHour ?? hour
         if view == .finished, hasMountains {
             // it climbs out from behind the mountains, to the right of the name
@@ -1209,27 +1226,27 @@ final class Game {
         }
         s.place = Journey.wonder(of: number)
         for x in [Float(-5), 5] { for z in [Float(-5), 5] { s.reach.append(site.world([x, site.tall, z])) } }
-        s.bowls = bowls
-        s.lights = lights()
+        lightBowls(&s.bowls)
+        lights(&s.lights, s.bowls)
         s.hiddenBowls = hiddenBowls
         s.showsTemple = seesBoard
 
         board.forEachRune { r in
             guard seesBoard, r.y < 8.05 else { return }  // still behind the lintel
-            let p = r.place, at = SIMD3(p.x - Place.half, p.y - Place.half, 0.02 + r.lift)
+            let p = r.place, lift = r.lift, at = SIMD3(p.x - Place.half, p.y - Place.half, 0.02 + lift)
             var size: Float = 1
             if r.state == .popping, board.time > r.popAt { size = 1 + 0.16 * clamp((board.time - r.popAt) / 0.12) }
             let age = board.time - r.bornAt
             if age < 0.28 { let u = clamp(age / 0.28) - 1; size *= 1 + 2.2 * u * u * u + 1.2 * u * u }
             size *= 1 - 0.115 * cover(p)  // a tile shows all round the rune that lies on it
-            let shape = SIMD3(size * (1 - r.squash * 0.7), size * (1 + r.squash), size)
-            s.runes[r.kind.rawValue].append(InstanceData(.translation(at) * .tilt(r.tilt) * .scale(shape), glow: r.glow, line: r.isLine, vary: r.seed * 10))
-            let k = 0.97 / (1 + r.lift * 1.5)
-            s.contacts.append(SIMD4(at.x + r.lift * 0.25, at.y - 0.05 - r.lift * 0.4, 0.035, k))
+            let squash = r.squash, shape = SIMD3(size * (1 - squash * 0.7), size * (1 + squash), size)
+            s.runes[r.kind.rawValue].append(InstanceData(.placed(at, .tilt(r.tilt), shape), glow: r.glow, line: r.isLine, vary: r.seed * 10))
+            let k = 0.97 / (1 + lift * 1.5)
+            s.contacts.append(SIMD4(at.x + lift * 0.25, at.y - 0.05 - lift * 0.4, 0.035, k))
         }
         for k in keystones {
             if let b = k.body {
-                s.runes[7].append(InstanceData(pose(b) * .scale(SIMD3(repeating: Self.keystoneSize)) * .translation([0, 0, -0.12]), vary: k.seed * 10))
+                s.runes[7].append(InstanceData(pose(b, SIMD3(repeating: Self.keystoneSize)) * .translation([0, 0, -0.12]), vary: k.seed * 10))
             } else {
                 let u = clamp(k.age / 0.30)
                 s.runes[7].append(InstanceData(.translation(k.at) * .scale(SIMD3(repeating: mix(1, Self.keystoneSize, u * u))), vary: k.seed * 10))
@@ -1239,37 +1256,39 @@ final class Game {
             guard let at = honour(p.slot) else { continue }
             s.runes[7].append(InstanceData(.translation(at) * .yawed(site.turn) * .scale(SIMD3(0.54, 0.46, 0.5)), vary: p.seed * 10))
         }
-        if let b = golden { s.site.capstones.append(pose(b) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
+        if let b = golden { s.site.capstones.append(pose(b, .one) * .translation([0, -b.half.y, 0]) * .scale(SIMD3(repeating: SiteModel.carriedCapstone))) }
         people(&s)
         // the last few tiles call out
         let beacon = board.tilesLeft <= 6 ? 0.22 + 0.22 * sin(time * 4.2) : 0
+        let layers = board.layers, tiles = Self.tiles
         for c in 0..<8 {
-            for r in 0..<8 where seesBoard && board.layers[c][r] > 0 {
-                let look = turnOf(c, r), m = simd_float4x4.translation(world(SIMD2(Float(c), Float(r)), Place.floor)) * .tilt([0, 0, Float(look.quarter) * .pi / 2])
-                let glow: Float = beacon + 0.5 * heat[c][r]  // hot under a rune that bursts
-                var tile = InstanceData(m, glow: glow, vary: Float((c * 13 + r * 7) % 11))
-                tile.effect.y = Float(board.layers[c][r])
-                s.slabs[look.slab].append(tile)
+            for r in 0..<8 where seesBoard && layers[c][r] > 0 {
+                var (slab, tile) = tiles[c * 8 + r]
+                tile.effect.x = beacon + 0.5 * heat[c * 8 + r]  // hot under a rune that bursts
+                tile.effect.y = Float(layers[c][r])
+                s.slabs[slab].append(tile)
             }
         }
         for f in fragments where seesBoard {
-            let c = fractures[f.pattern].pieces[f.piece].centre, left = clamp((f.life - f.body.age) / 0.35), ember: Float = 0.8 * exp(-4.5 * f.body.age)
-            s.shards.append(Scene.Shard(
-                slab: f.slab, pattern: f.pattern, piece: f.piece,
-                instance: InstanceData(pose(f.body) * .scale(SIMD3(repeating: max(left * (1 - 0.28 * clamp(f.body.age / 0.25)), 0.01))) * .translation([-c.x, -c.y, -0.05]), glow: ember, vary: 1)))
+            let c = fractures[f.pattern].pieces[f.piece].centre, age = f.body.age, left = clamp((f.life - age) / 0.35), ember: Float = 0.8 * exp(-4.5 * age)
+            var m = pose(f.body, SIMD3(repeating: max(left * (1 - 0.28 * clamp(age / 0.25)), 0.01)))
+            m.columns.3 = m * SIMD4(-c.x, -c.y, -0.05, 1)  // it turns about its own middle
+            s.shards.append(Scene.Shard(slab: f.slab, pattern: f.pattern, piece: f.piece, instance: InstanceData(m, glow: ember, vary: 1)))
         }
         for b in blocks where seesBoard || b.body.position.z < -6 {
             let grow = clamp(0.55 + b.body.age * 4)
-            s.blocks.append(InstanceData(pose(b.body) * .scale(b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
+            s.blocks.append(InstanceData(pose(b.body, b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
             if near > 0 { s.groundContacts.append(SIMD4(p.x, p.z, 0.27 * (1.5 - 0.5 * near), near * near)) }
         }
         for j in SiteDrawing.jars where seesBoard { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
-        for (i, b) in bowls.enumerated() where !hiddenBowls.contains(i) { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
-        s.chips = chips.map(\.instance)
-        s.particles = particles.instances() + signs()
-        s.flares = flares.brightest(with: steadyFlares())
-        return s
+        for (i, b) in s.bowls.enumerated() where !s.hiddenBowls.contains(i) { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
+        for c in chips { s.chips.append(c.instance) }
+        particles.show(in: &s.particles)
+        signs(&s.particles)
+        flares.show(in: &s.flares)
+        steadyFlares(&s.flares)
+        Flares.keepBrightest(&s.flares)
     }
     /// Where a keystone shows its face, once it is set.
     private func honour(_ slot: Int) -> SIMD3<Float>? {
@@ -1282,7 +1301,6 @@ final class Game {
         if crew.figures.isEmpty { crew.figures = Crowd.figures }
         crew.isWatchedClosely = simd_distance(lens.position, site.centre) < 40
         if crew.bones[0].y == .zero { crew.update(1 / 240, mood: .work) }  // the very first picture: nobody has taken their pose yet
-        s.bones = crew.bones
         for i in 0..<crew.count {
             let at = crew.place(i)
             s.people.append((at, crew.life(i)))
@@ -1295,13 +1313,18 @@ final class Game {
             }
         }
         for p in crew.props {
-            s.tools[p.tool, default: []].append(InstanceData(.translation(p.at) * .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))) * .scale(SIMD3(repeating: 0.8))))
+            s.tools[p.tool, default: []].append(InstanceData(.placed(p.at, .rotation(simd_quatf(vector: SIMD4(p.turn.v, p.turn.w))), SIMD3(repeating: 0.8))))
         }
+        for tool in s.tools.keys where s.tools[tool]!.isEmpty { s.tools[tool] = nil }
     }
     /// How much of a tile lies under this point of the board, 0...1.
     private func cover(_ p: SIMD2<Float>) -> Float {
         let x = clamp(p.x, 0, 7), y = clamp(p.y, 0, 7), c = min(Int(x), 6), r = min(Int(y), 6), u = x - Float(c), v = y - Float(r)
-        return mix(mix(covers[c][r], covers[c + 1][r], u), mix(covers[c][r + 1], covers[c + 1][r + 1], u), v)
+        let i = c * 8 + r
+        return mix(mix(covers[i], covers[i + 8], u), mix(covers[i + 1], covers[i + 9], u), v)
     }
-    private func pose(_ b: Body) -> simd_float4x4 { .translation(b.position) * .rotation(simd_quatf(vector: SIMD4(b.turn.v, b.turn.w))) }
+    private func pose(_ b: Body, _ size: SIMD3<Float>) -> simd_float4x4 {
+        let turn = b.turn
+        return .placed(b.position, .rotation(simd_quatf(vector: SIMD4(turn.v, turn.w))), size)
+    }
 }

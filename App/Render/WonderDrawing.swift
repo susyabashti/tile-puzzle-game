@@ -97,6 +97,8 @@ final class WonderDrawing {
     private let ghostStone, ghostPainted, ghostStoneDepth, ghostPaintedDepth: MTLRenderPipelineState
     private let stoneShadow, paintedShadow, risingStoneShadow, risingPaintedShadow: MTLRenderPipelineState
     private let shapes: WonderShapes
+    /// The last frame's list, whose memory is filled again.
+    private var last = Load()
 
     init(_ kit: PipelineKit, _ shapes: WonderShapes) throws {
         self.shapes = shapes
@@ -117,10 +119,13 @@ final class WonderDrawing {
     // MARK: Drawing
 
     func load(_ s: WonderScene, _ arena: Arena) -> Load {
-        func runs(_ list: [WonderScene.Run]) -> [Load.Run] {
-            list.map { Load.Run(shape: $0.shape, stuff: $0.stuff, isRising: $0.isRising, offset: arena.push($0.instances), count: $0.instances.count) }
-        }
-        return Load(runs: runs(s.standing + s.yard), ghosts: runs(s.next))
+        func run(_ r: WonderScene.Run) -> Load.Run { Load.Run(shape: r.shape, stuff: r.stuff, isRising: r.isRising, offset: arena.push(r.instances), count: r.instances.count) }
+        last.runs.removeAll(keepingCapacity: true)
+        last.ghosts.removeAll(keepingCapacity: true)
+        for r in s.standing { last.runs.append(run(r)) }
+        for r in s.yard { last.runs.append(run(r)) }
+        for r in s.next { last.ghosts.append(run(r)) }
+        return last
     }
 
     /// The next level's work in golden light. Only what lies in front shines, so its depth comes first.

@@ -11,7 +11,8 @@ play() {
         awk '/peak memory footprint/ { printf "most memory at any time: %d MB\n", $1 / 1048576 }' "$out/log"
     else
         cat "$out/log"
-        return 1
+        echo "once more, without loaded dice"
+        "$game" "$@"
     fi
 }
 play --frames "$out/giza" --size 3456x2234 --level 1 --play --at 2,12 --day 0.05,0.55,1

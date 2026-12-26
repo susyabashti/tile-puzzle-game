@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  BEFORE: 63b205e5
+  BEFORE: 63b205ed1b4a14877a7d7f2d7f61d0436224b955
 
 jobs:
   compare:

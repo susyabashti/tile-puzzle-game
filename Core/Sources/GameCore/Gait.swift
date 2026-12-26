@@ -148,29 +148,28 @@ struct Gait {
 
 /// A smooth closed curve through points on 0...1, which never swings past them.
 private struct Curve {
-    private let t: [Float], v: [Float], m: [Float]
+    /// When, what, and how steep there.
+    private let knots: [(t: Float, v: Float, m: Float)]
 
     /// When and what, by turns.
     init(_ list: [Float]) {
         let n = list.count / 2, t = (0..<n).map { list[$0 * 2] }, v = (0..<n).map { list[$0 * 2 + 1] }
-        self.t = t
-        self.v = v
-        m = (0..<n).map { i in
+        knots = (0..<n).map { i in
             let a = (i + n - 1) % n, b = (i + 1) % n, h0 = Self.gap(t[a], t[i]), h1 = Self.gap(t[i], t[b])
             let d0 = (v[i] - v[a]) / h0, d1 = (v[b] - v[i]) / h1
-            guard d0 * d1 > 0 else { return 0 }
+            guard d0 * d1 > 0 else { return (t[i], v[i], 0) }
             let w0 = (2 * h1 + h0) / d0, w1 = (h1 + 2 * h0) / d1
-            return 3 * (h0 + h1) / (w0 + w1)
+            return (t[i], v[i], 3 * (h0 + h1) / (w0 + w1))
         }
     }
     private static func gap(_ a: Float, _ b: Float) -> Float { b > a ? b - a : b - a + 1 }
 
     func at(_ when: Float) -> Float {
         let x = when - when.rounded(.down)
-        var i = t.count - 1
-        while i > 0, t[i] > x { i -= 1 }
-        let j = (i + 1) % t.count, h = Self.gap(t[i], t[j]), k = (x - t[i]) / h, k2 = k * k, k3 = k2 * k
-        let from = (2 * k3 - 3 * k2 + 1) * v[i] + (k3 - 2 * k2 + k) * h * m[i]
-        return from + (3 * k2 - 2 * k3) * v[j] + (k3 - k2) * h * m[j]
+        var i = knots.count - 1
+        while i > 0, knots[i].t > x { i -= 1 }
+        let a = knots[i], b = knots[(i + 1) % knots.count], h = Self.gap(a.t, b.t), k = (x - a.t) / h, k2 = k * k, k3 = k2 * k
+        let from = (2 * k3 - 3 * k2 + 1) * a.v + (k3 - 2 * k2 + k) * h * a.m
+        return from + (3 * k2 - 2 * k3) * b.v + (k3 - k2) * h * b.m
     }
 }

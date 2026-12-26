@@ -98,20 +98,19 @@ final class Crowd {
     }
     private static let tables = Tables(file.contents.people)
 
-    private let vertices, indices, moves, bodies: MTLBuffer
+    /// Points, corners and moves are drawn straight from the file, and `places` says where each begins in it.
+    private let mapped, bodies: MTLBuffer
+    private let places: (vertices: Int, indices: Int, moves: Int)
     private let pictures: [MTLTexture]
     private let tools: [Crew.Tool: Mesh]
     private let person, personShadow, painted, paintedShadow: MTLRenderPipelineState
 
     init(_ kit: PipelineKit) throws {
         let (contents, data, start) = Self.file
-        func buffer(_ name: String, _ size: Int) -> MTLBuffer {
-            let b = contents.blocks[name]!
-            return data.withUnsafeBytes { kit.device.makeBuffer(bytes: $0.baseAddress! + start + b.at, length: b.count * size, options: .storageModeShared)! }
-        }
-        vertices = buffer("vertices", 28)
-        indices = buffer("indices", 2)
-        moves = buffer("morphs", 6)
+        func place(_ name: String, _ size: Int) -> Range<Int> { let b = contents.blocks[name]!; return start + b.at..<start + b.at + b.count * size }
+        let points = place("vertices", 28), corners = place("indices", 2), moves = place("morphs", 6)
+        places = (points.lowerBound, corners.lowerBound, moves.lowerBound)
+        mapped = Self.begin(of: data, upTo: max(points.upperBound, corners.upperBound, moves.upperBound), kit.device)
         bodies = contents.people.map(Self.body).withUnsafeBytes { kit.device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! }
         pictures = ["headColour", "headDetail", "headFinish", "folds", "bodyColour", "bodyDetail", "bodyFinish", "wearColour", "wearDetail", "wearFinish"].map { name in
             data.withUnsafeBytes { Self.picture(contents.textures[name]!, $0.baseAddress! + start, kit.device) }
@@ -124,6 +123,17 @@ final class Crowd {
         personShadow = try kit.shadow("personShadow")
         painted = try kit.scene("paintedVertex", "paintedFragment")
         paintedShadow = try kit.shadow("paintedShadow")
+    }
+
+    /// The beginning of a file as a buffer. The file is mapped and stays so for good, so there is nothing to copy, and the system
+    /// may drop those pages and read them again whenever memory is short.
+    private static func begin(of data: Data, upTo end: Int, _ device: MTLDevice) -> MTLBuffer {
+        data.withUnsafeBytes { file in
+            let page = Int(getpagesize()), whole = (end + page - 1) / page * page, first = file.baseAddress!
+            if Int(bitPattern: first) % page == 0, whole <= (file.count + page - 1) / page * page,
+                let b = device.makeBuffer(bytesNoCopy: UnsafeMutableRawPointer(mutating: first), length: whole, options: .storageModeShared, deallocator: nil) { return b }
+            return device.makeBuffer(bytes: first, length: end, options: .storageModeShared)!
+        }
     }
 
     private static func body(_ p: Contents.Person) -> BodyData {
@@ -296,11 +306,11 @@ final class Crowd {
     func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, shadow: Bool = false) {
         guard !load.levels.isEmpty else { return }
         e.setRenderPipelineState(shadow ? personShadow : person)
-        e.setVertexBuffer(vertices, offset: 0, index: 0)
+        e.setVertexBuffer(mapped, offset: places.vertices, index: 0)
         e.setVertexBuffer(memory, offset: load.people, index: 1)
         e.setVertexBuffer(memory, offset: load.bones, index: 3)
         e.setVertexBuffer(bodies, offset: 0, index: 5)
-        e.setVertexBuffer(moves, offset: 0, index: 6)
+        e.setVertexBuffer(mapped, offset: places.moves, index: 6)
         e.setVertexBuffer(memory, offset: load.shapes, index: 7)
         e.setVertexBuffer(memory, offset: load.flesh, index: 8)
         if !shadow {
@@ -313,7 +323,7 @@ final class Crowd {
             let who = Self.file.contents.people[i], part = who.levels[level]
             if !shadow { e.setCullMode(level < 2 ? .back : .none) }  // cloth has an inside of its own, except on the simplest bodies
             e.drawIndexedPrimitives(
-                type: .triangle, indexCount: part[1], indexType: .uint16, indexBuffer: indices, indexBufferOffset: part[0] * 2, instanceCount: 1,
+                type: .triangle, indexCount: part[1], indexType: .uint16, indexBuffer: mapped, indexBufferOffset: places.indices + part[0] * 2, instanceCount: 1,
                 baseVertex: who.vertices[0], baseInstance: i)
         }
         e.setCullMode(.none)

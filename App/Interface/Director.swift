@@ -118,7 +118,7 @@ final class Director {
     }
 
     func begin() {
-        for p in Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
+        for p in Canvas.startsUpright ? Part.allUpright : Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
         if options.measure != nil || options.number != nil || options.plays { return play(options.number ?? progress.next) }
         showTitle()
     }

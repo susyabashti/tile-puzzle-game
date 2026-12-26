@@ -39,6 +39,8 @@ struct Ink {
 /// What has to be remembered between frames, such as how far a button is pressed, is kept here by name.
 final class Canvas {
     static let wide = SIMD2<Float>(1728, 1117), upright = SIMD2<Float>(620, 1344)
+    /// Whether the game starts on an upright screen. Set before anything is carved.
+    static var startsUpright = false
     static func design(for window: SIMD2<Float>) -> SIMD2<Float> { window.x < window.y ? upright : wide }
 
     enum Role: Equatable { case button, toggle(Bool), slider(Float) }
@@ -362,13 +364,17 @@ final class Canvas {
         let k = isStill ? 1 : 1 - 0.03 * f.press, up = isStill ? 0 : f.hover * (1 - f.press)
         return (Box(b.x + b.w * (1 - k) / 2, b.y + b.h * (1 - k) / 2 - up, b.w * k, b.h * k), 1 + 0.14 * f.hover - 0.10 * f.press)
     }
-    func button(_ id: String, _ label: String, _ x: Float, _ y: Float, _ style: Style = .lapis, sub: String? = nil, isDefault: Bool = false, isCancel: Bool = false) -> Bool {
-        let measures: SIMD3<Float> = switch style {
-        case .gold: [360, 84, 30]
-        case .lapis: [360, 66, 25]
-        case .small: [240, 62, 23]
-        case .goldSmall: [240, 62, 24]
+    /// Width, height and the size of the letters. A thumb needs more than a mouse.
+    static func measures(_ s: Style, isUpright: Bool) -> SIMD3<Float> {
+        switch s {
+        case .gold: isUpright ? [400, 92, 32] : [360, 84, 30]
+        case .lapis: isUpright ? [400, 72, 26] : [360, 66, 25]
+        case .small: isUpright ? [222, 72, 24] : [240, 62, 23]
+        case .goldSmall: isUpright ? [234, 72, 26] : [240, 62, 24]
         }
+    }
+    func button(_ id: String, _ label: String, _ x: Float, _ y: Float, _ style: Style = .lapis, sub: String? = nil, isDefault: Bool = false, isCancel: Bool = false) -> Bool {
+        let measures = Self.measures(style, isUpright: isUpright)
         let w = measures.x, h = measures.y, size = measures.z
         let gold = style == .gold || style == .goldSmall, p = Part.button(w, h, gold ? .gold : .lapis, seed: w < 300 ? 3 : 1), b = Box(x, y, w, h)
         let (f, clicked) = touch(id, sub.map { "\(label), \($0)" } ?? label, b, isDefault: isDefault, isCancel: isCancel), now = pressed(f, b)
@@ -385,11 +391,11 @@ final class Canvas {
         return clicked
     }
     func round(_ id: String, _ i: Icon, _ label: String, _ x: Float, _ y: Float, isCancel: Bool = false) -> Bool {
-        let b = Box(x, y, 64, 64), (f, clicked) = touch(id, label, b, isCancel: isCancel), now = pressed(f, b)
-        shape(Box(x + 4, y + 8, 56, 60), Ink(0x180800, 0.45), corner: 28, soft: 9)
-        picture(kit.texture(.round), now.box, bright: now.bright)
-        ring(id, b, 32)
-        icon(i, middle: now.box.middle)
+        let p = isUpright ? Part.largeRound : .round, d = p.width, b = Box(x, y, d, d), (f, clicked) = touch(id, label, b, isCancel: isCancel), now = pressed(f, b)
+        shape(Box(x + 4, y + 8, d - 8, d - 4), Ink(0x180800, 0.45), corner: d / 2 - 4, soft: 9)
+        picture(kit.texture(p), now.box, bright: now.bright)
+        ring(id, b, d / 2)
+        icon(i, middle: now.box.middle, size: d * 0.4375)
         return clicked
     }
     /// Any drawing of one's own that can be pressed. `body` gets how far it is hovered and pressed.

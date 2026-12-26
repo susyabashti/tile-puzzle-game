@@ -14,6 +14,7 @@ struct FrameWriter {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let began = CFAbsoluteTimeGetCurrent()
+            Canvas.startsUpright = options.width < options.height
             let renderer = try Renderer(device: device, output: .bgra8Unorm_srgb)
             print(String(format: "ready in %.2f s on %@", CFAbsoluteTimeGetCurrent() - began, device.name))
             let game = Game(number: options.number ?? 0, fractures: renderer.fractures), aspect = Float(options.width) / Float(options.height)

@@ -11,6 +11,13 @@ struct Scene {
     }
 
     var camera: Camera
+    /// What an upright picture shows above the temple: the wonder, as another camera sees it.
+    struct Above {
+        var camera: Camera
+        /// How much of the picture it takes, from the top.
+        var share: Float
+    }
+    var above: Above?
     /// The same camera without the sway that follows the pointer, so sun and moon stay put.
     var steadyCamera: Camera
     /// Where the moon stands when the hour alone does not decide it.

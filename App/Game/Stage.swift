@@ -30,6 +30,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     init(on layer: CAMetalLayer, options: LaunchOptions) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
         metal = layer
+        Canvas.startsUpright = layer.bounds.width < layer.bounds.height
         renderer = try Renderer(device: device, output: .rgba16Float)
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0) }

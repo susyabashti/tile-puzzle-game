@@ -1106,8 +1106,9 @@ final class Game {
             let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -2.75 + sway.y * 0.3 * calm
             return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -2.95, 0], near: 4, aspect: aspect)
         case .wonder(let aside):
-            // far enough for the tallest; whatever stands nearer than the yard, such as the temple, is not in the way
-            let k = max(1, (site.tall + 1.6) / 8.6), far = max(25.5, 13.2 / (0.425 * aspect)) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+            // far enough for the tallest, and in a squarer picture for the list of levels to stand beside it;
+            // whatever stands nearer than the yard, such as the temple, is not in the way
+            let k = max(1, (site.tall + 1.6) / 8.6), far = 25.5 * max(1, 1.547 / aspect) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
             // looks down a little more when the crew in front of the wonder would lose its feet
             var low: Float = 0

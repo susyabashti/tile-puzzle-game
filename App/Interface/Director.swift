@@ -68,6 +68,9 @@ final class Director {
     var score: Float = 0
     /// The stage that is chosen on the screen of a wonder.
     var chosen = 0
+    /// Where the journey map is cut off at the sides: what lies in the middle, and how fast it is being pushed along.
+    var mapMiddle: Float = 0
+    private var mapSpeed: Float = 0
     private var isRecorded = false
 
     /// `keeps` is false for tests and pictures, which neither read nor write what the player has saved.
@@ -134,6 +137,7 @@ final class Director {
     func showMap() {
         (screen, sheets) = (progress.isComplete && !progress.isCelebrated ? .journeyDone : .map, [])
         sound?.isAway = true
+        (mapMiddle, mapSpeed) = (Self.spots[progress.wonder.rawValue].x, 0)
     }
     func showStages(_ w: Wonder, stage: Int? = nil) {
         (screen, sheets) = (.stages(w), [])
@@ -209,6 +213,7 @@ final class Director {
         follow(calm)
         var s = game.scene(aspect: aspect)
         canvas.begin(width: width, height: height, calm)
+        if hidesWorld, sheets.isEmpty, mapBox.w > canvas.window.w + 1 { pushMap(calm) }
         write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
         canvas.end()
         listen(calm)
@@ -216,6 +221,20 @@ final class Director {
         s.soften = soft
         s.isHidden = hidesWorld || veil >= 1
         return s
+    }
+
+    /// The map follows the finger, and glides on when it is let go.
+    private func pushMap(_ dt: Float) {
+        guard dt > 0 else { return }
+        if let d = canvas.drag() {
+            mapMiddle -= d.x
+            mapSpeed = mix(mapSpeed, -d.x / dt, 0.35)
+        } else {
+            mapMiddle += mapSpeed * dt
+            mapSpeed *= canvas.isStill ? 0 : exp(-4 * dt)
+        }
+        let b = mapBox, k = b.w / Canvas.wide.x, half = canvas.window.w / k / 2, middle = clamp(mapMiddle, min(half, Canvas.wide.x / 2), max(Canvas.wide.x - half, Canvas.wide.x / 2))
+        if middle != mapMiddle { (mapMiddle, mapSpeed) = (middle, 0) }
     }
 
     private func turnPage(_ dt: Float) {

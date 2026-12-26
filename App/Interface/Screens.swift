@@ -7,7 +7,7 @@ extension Director {
     func write(_ s: Scene, isLive: Bool) {
         let w = canvas.window
         if screen == .map || screen == .journeyDone, let map = pictures.get(screen == .map ? "map-day" : "map-night") {
-            canvas.picture(map, canvas.cover)
+            canvas.picture(map, mapBox)
             let edge: Ink = screen == .map ? Ink(0x140802, 0.42) : Ink(0x040412, 0.62)
             canvas.glow(w, edge.faded(0), edge, reach: [1.5, 1.45], at: [0.53, 0.53])
         }
@@ -70,11 +70,19 @@ extension Director {
 
     // MARK: Journey map
 
-    /// Where the names stand on the map, in the design.
-    private static let spots: [SIMD2<Float>] = [[978, 1015], [1566, 742], [462, 124], [166, 548], [590, 530], [832, 672], [616, 856]]
+    /// The picture of the map is as wide as the wide design, and reaches past it at the top and the bottom for squarer windows.
+    private static let mapSize = SIMD2<Float>(1728, 1436), aboveMap: Float = 114
+    /// Where the names stand on the map, in the wide design.
+    static let spots: [SIMD2<Float>] = [[978, 1015], [1566, 742], [462, 124], [166, 548], [590, 530], [832, 672], [616, 856]]
+    /// Where the picture of the map lies. A window that is too narrow for all of it shows what `mapMiddle` says.
+    var mapBox: Box {
+        let w = canvas.window, k = max(w.w / Self.mapSize.x, w.h / Self.mapSize.y), s = Self.mapSize * k
+        let x = clamp(w.middle.x - mapMiddle * k, w.x + w.w - s.x, w.x), y = clamp(w.middle.y - (Self.aboveMap + Canvas.wide.y / 2) * k, w.y + w.h - s.y, w.y)
+        return Box(x, y, s.x, s.y)
+    }
     private func onMap(_ p: SIMD2<Float>) -> SIMD2<Float> {
-        let c = canvas.cover, k = c.w / Canvas.wide.x
-        return SIMD2(c.x, c.y) + p * k
+        let b = mapBox, k = b.w / Self.mapSize.x
+        return SIMD2(b.x, b.y) + SIMD2(p.x, p.y + Self.aboveMap) * k
     }
 
     private func map() {
@@ -308,24 +316,24 @@ extension Director {
     }
 
     private func wonderDone() {
-        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, 44, 1300, 170), words = Part.wonders[wonder.rawValue]
+        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, w.y + 44, 1300, 170), words = Part.wonders[wonder.rawValue]
         // the pyramid leaves room above it; the others reach up to their names
-        let y = wonder == .giza ? 278 : lower - 106
+        let y = wonder == .giza ? w.y + 278 : lower - 106
         canvas.shade(Box(w.x, w.y, w.w, 460), Ink(0x030618, 0.45), Ink(0x030618, 0))
         if wonder != .giza { canvas.shade(Box(w.x, w.y + w.h - 200, w.w, 200), Ink(0x030618, 0), Ink(0x030618, 0.6)) }
         canvas.halo(words, b, blur: 18, Ink(0x000210, 0.8), drop: 8)
         canvas.picture(canvas.kit.texture(words), b)
-        canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
+        canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, w.y + 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
         let goes = progress.isComplete ? "See the whole journey" : wonder.next.map { "Travel to \($0.place)" } ?? "Journey map"
         if canvas.button("go", goes, 492, y, .gold, isDefault: true) { turn(dark: true) { self.showMap() } }
         if canvas.button("again", "Build it again", 876, y + 9, isCancel: true) { turn(dark: true) { self.showStages(wonder, stage: 0) } }
     }
 
     private func journeyDone() {
-        let words = Part.allSeven, b = Box(560, 62, 900, 118)
+        let words = Part.allSeven, top = canvas.window.y, b = Box(560, top + 62, 900, 118)
         canvas.halo(words, b, blur: 14, Ink(0x000210, 0.95), drop: 6)
         canvas.picture(canvas.kit.texture(words), b)
-        canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))
+        canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, top + 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))
         let x = right - 532, y = lower - 371
         canvas.halo(.secondPanel, Box(x, y, 500, 346), blur: 14, Ink(0x000008, 0.6), drop: 8)
         canvas.part(.secondPanel, x, y)

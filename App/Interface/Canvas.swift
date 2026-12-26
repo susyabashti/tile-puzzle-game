@@ -108,11 +108,6 @@ final class Canvas {
 
     /// Where a point of the picture (-1...1, up is up) lies in the design.
     func point(onScreen p: SIMD2<Float>) -> SIMD2<Float> { (SIMD2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * pixels - origin) / scale }
-    /// A box in the shape of the wide design that covers the whole window.
-    var cover: Box {
-        let w = window, k = max(w.w / Self.wide.x, w.h / Self.wide.y), s = Self.wide * k
-        return Box(w.middle.x - s.x / 2, w.middle.y - s.y / 2, s.x, s.y)
-    }
     /// The whole window, in points of the design.
     var window: Box { Box(-origin.x / scale, -origin.y / scale, pixels.x / scale, pixels.y / scale) }
 
@@ -173,6 +168,24 @@ final class Canvas {
         showsFocus = false
     }
     func letGo() { wentUp = true }
+
+    private var isHeld = false
+    private var held: SIMD2<Float>?
+    private var travelled: Float = 0
+    /// How far whatever lies beneath the buttons has been dragged since the last frame, or nil while nobody holds it. A press that
+    /// has come some way is no longer meant for the button where it began. Ask before the buttons are written down.
+    func drag() -> SIMD2<Float>? {
+        if wentDown { (isHeld, held, travelled) = (true, nil, 0) }
+        defer { if wentUp { isHeld = false } }
+        guard isHeld, let p = pointer else { return nil }
+        let d = p - (held ?? p)
+        held = p
+        travelled += simd_length(d)
+        guard travelled > 14 else { return .zero }
+        active = nil
+        wentDown = false
+        return d
+    }
     /// Whether the interface wants this press, or the board may have it.
     func covers(_ p: SIMD2<Float>) -> Bool {
         let q = (p * pixels - origin) / scale

@@ -61,7 +61,13 @@ final class SiteModel {
             shownStones = settling ? -1 : standing
             scene.stones = stones(site)
         }
-        if moved || site.rampLevel != shownRamp {
+        let height = site.rampLevel * Worksite.courseHeight
+        if height < 0.05 || site.rampSunk >= 1 {  // no ramp yet, or no more
+            shownRamp = -1
+            scene.ramp.removeAll()
+            scene.sleepers.removeAll()
+            scene.kerb.removeAll()
+        } else if moved || site.rampLevel != shownRamp {
             shownRamp = site.rampLevel
             buildRamp(site)
         }
@@ -72,9 +78,7 @@ final class SiteModel {
             let high = full * Worksite.courseHeight
             return scene.base * .place(SIMD3(0, Float(c) * Worksite.courseHeight + high / 2 - 0.02, 0), size: SIMD3(2 * core + 0.02, high, 2 * core + 0.02))
         }
-        let height = site.rampLevel * Worksite.courseHeight
         scene.rampDrop = site.rampSunk * (height + 0.6)
-        if height < 0.05 || site.rampSunk >= 1 { (scene.ramp, scene.sleepers, scene.kerb) = ([], [], []); shownRamp = -1 }
 
         scene.capstones = []
         if site.capstone > 0 {

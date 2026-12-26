@@ -48,4 +48,5 @@ jobs:
         run: |
           python3 -m venv python && python/bin/pip -q install numpy pillow
           python/bin/python Tools/compare/compare.py frames/before frames/after
+          cmp frames/before/level10.wav frames/after/level10.wav && echo "the sound is the same, bit for bit"
           du -sk before.app build/Build/Products/Release/SevenWonders.app

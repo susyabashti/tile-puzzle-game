@@ -303,6 +303,7 @@ final class Sound {
         let sway: Float = isExact || e.isTuned ? 1 : dice.range(0.96, 1.04)
         let step = Double(r.pitch * sway) * take.rate / MixingDesk.rate, end = at + Int(Double(take.count) / step)
         let sides = Self.sides(r.side, isWide: take.channels > 1)
+        take.fetch()
         let voice = MixingDesk.Voice(
             samples: take.samples, count: take.count, channels: take.channels, begin: at, step: step, left: sides.left * volume, right: sides.right * volume, bus: e.bus.rawValue)
         guard desk.tell(.play(voice, seat: place)) else { return report("dropped", r, now) }

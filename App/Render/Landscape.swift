@@ -57,8 +57,10 @@ final class Landscape {
     private let shadowMap: MTLTexture
     private var lightFor = SIMD3<Float>.zero
     private weak var shadowsOf: Country?
+    /// Giza has no country, and neither has one that is gone.
+    private var areOfGiza = false
 
-    private static let shadowSize = 2048
+    private static let shadowSize = Quality.landShadows
     private static let boats: [(x: Float, z: Float, size: Float, turn: Float, speed: Float)] = [
         (-21, 5, 1.05, 0.2, 0.10), (-33, -4, 0.9, -0.1, -0.07), (13, 1, 0.85, 0.1, 0.12), (29, 6, 1, -0.2, 0.08),
     ]
@@ -75,7 +77,7 @@ final class Landscape {
         landShadow = try kit.shadow("landShadow")
         solidShadow = try kit.shadow("farSolidShadow")
         paintedShadow = try kit.shadow("farPaintedShadow")
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Quality.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = .private
         shadowMap = device.makeTexture(descriptor: d)!
@@ -204,9 +206,9 @@ final class Landscape {
 
     /// The shadows out there move so slowly that they are drawn only when the light has turned a little.
     func shadows(_ c: MTLCommandBuffer, _ u: FarUniforms, _ arena: Arena, depth: MTLDepthStencilState, in country: Country?) {
-        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country else { return }
+        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country || areOfGiza != (country == nil) else { return }
         lightFor = u.light
-        shadowsOf = country
+        (shadowsOf, areOfGiza) = (country, country == nil)
         let p = MTLRenderPassDescriptor()
         p.depthAttachment.texture = shadowMap
         p.depthAttachment.loadAction = .clear
@@ -219,13 +221,12 @@ final class Landscape {
         e.setDepthBias(2, slopeScale: 1.6, clamp: 0.01)
         e.setVertexBuffer(arena.buffer, offset: arena.push(u), index: 4)
         if let country {
-            let meshes = shapes.meshes
             e.setRenderPipelineState(landShadow)
             e.setVertexBuffer(country.land.vertices, offset: 0, index: 0)
             e.drawIndexedPrimitives(type: .triangle, indexCount: country.land.count, indexType: .uint32, indexBuffer: country.land.indices, indexBufferOffset: 0)
             for isStone in [true, false] {
                 e.setRenderPipelineState(isStone ? solidShadow : paintedShadow)
-                for r in country.away where (r.stuff != nil) == isStone { e.draw(meshes[r.shape], r.memory, count: r.count) }
+                for r in country.away where (r.stuff != nil) == isStone { e.draw(shapes[r.shape], r.memory, count: r.count) }
             }
             e.endEncoding()
             return
@@ -285,17 +286,16 @@ final class Landscape {
     }
     /// Front to back as far as possible: trees and houses hide much of the ground.
     private func draw(_ country: Country, _ e: MTLRenderCommandEncoder, time: Float, quarry: Carving, _ arena: Arena) {
-        let meshes = shapes.meshes
         e.setRenderPipelineState(paintedPipeline)
-        for r in country.away where r.stuff == nil { e.draw(meshes[r.shape], r.memory, count: r.count) }
-        for s in country.fleet(time) { e.draw(meshes[s.shape], arena.buffer, at: arena.push(s.instances), count: s.instances.count) }
+        for r in country.away where r.stuff == nil { e.draw(shapes[r.shape], r.memory, count: r.count) }
+        for s in country.fleet(time) { e.draw(shapes[s.shape], arena.buffer, at: arena.push(s.instances), count: s.instances.count) }
         e.setRenderPipelineState(stonePipeline)
         e.set(quarry)
         for r in country.away {
             guard let stuff = r.stuff else { continue }
             var m = shapes.materials[stuff]
             e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
-            e.draw(meshes[r.shape], r.memory, count: r.count)
+            e.draw(shapes[r.shape], r.memory, count: r.count)
         }
         e.setRenderPipelineState(countryPipeline)
         var look = country.look

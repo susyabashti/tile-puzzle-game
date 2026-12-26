@@ -192,7 +192,7 @@ fragment float4 domeFragment(DomeOut in [[stage_in]], constant SkyUniforms& u [[
     c += u.zenith * sstep(-.01, .26, ev) * (1. - .5 * exp(-ang * 3.));
     float3 dark = mix(mix(float3(.052, .092, .185), float3(.010, .024, .074), sstep(-.01, .20, ev)), float3(.004, .009, .034), sstep(.14, .36, ev));
     c += dark * u.night;
-    if (u.night > .02) {
+    if (u.night > .25) {  // before that no star is bright enough to be seen
         float past = acos(clamp(dot(n, u.moon), -1., 1.)) - .027;  // close to the moon its light drowns the stars
         c += nightSky(az, ev, u.night, u.time) * (1. - u.moonStrength * exp(-max(0., past) * 55.));
     }

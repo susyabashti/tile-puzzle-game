@@ -7,42 +7,50 @@ import Foundation
 /// of the hand; half way between hips and thigh; one and two thirds of the bend of the knee. `crowd/joints.py` makes the weights for them.
 extension Skeleton {
     public static let helperCount = 22
-    /// Where the collar bone meets the breast bone.
-    private static let collar = Vec3(0.022, 1.372, 0.020)
+    /// The joints of one side in the rest pose, and the ways between them.
+    private struct Joints {
+        let shoulder, elbow, wrist, hip, knee, collar, toShoulder, alongArm, alongForeArm: Vec3
+        init(_ side: Float) {
+            func own(_ p: Vec3) -> Vec3 { Vec3(p.x * side, p.y, p.z) }
+            (shoulder, elbow, wrist, hip, knee) = (own(Skeleton.shoulder), own(Skeleton.elbow), own(Skeleton.wrist), own(Skeleton.hip), own(Skeleton.knee))
+            collar = own(Vec3(0.022, 1.372, 0.020))  // where the collar bone meets the breast bone
+            (toShoulder, alongArm, alongForeArm) = (unit(shoulder - collar), unit(elbow - shoulder), unit(wrist - elbow))
+        }
+    }
+    private static let joints = (left: Joints(1), right: Joints(-1))
 
     /// `b` are the 17 bones of one person in the world.
     public static func helpers(_ b: UnsafePointer<Bone>, into out: UnsafeMutablePointer<Bone>) {
         var next = out
         func put(_ q: Turn, _ wide: Vec3, _ at: Vec3, _ rest: Vec3) {
-            let x = q.apply(Vec3(1, 0, 0)) * wide.x, y = q.apply(Vec3(0, 1, 0)) * wide.y, z = q.apply(Vec3(0, 0, 1)) * wide.z
+            let a = q.axes, x = a.x * wide.x, y = a.y * wide.y, z = a.z * wide.z
             next.pointee = Bone(x: x, y: y, z: z, t: at - (x * rest.x + y * rest.y + z * rest.z))
             next += 1
         }
         let breast = b[2], chest = Turn(of: breast), hips = Turn(of: b[0]), broad = breast.size, seat = b[0].size
-        for side in [Float(1), -1] {
-            func own(_ p: Vec3) -> Vec3 { Vec3(p.x * side, p.y, p.z) }
-            let first = side > 0 ? 0 : 3, shoulder = own(self.shoulder), elbow = own(self.elbow), wrist = own(self.wrist), hip = own(self.hip), knee = own(self.knee), collar = own(Self.collar)
+        for side in 0..<2 {
+            let first = side * 3, rest = side == 0 ? joints.left : joints.right
             let arm = b[5 + first], fore = b[6 + first], hand = b[7 + first], thigh = b[11 + first], shin = b[12 + first], wide = arm.size
             let upper = Turn(of: arm), lower = Turn(of: fore)
 
-            let at = arm.point(shoulder), d = at - breast.t, lies = Vec3(dot(breast.x, d), dot(breast.y, d), dot(breast.z, d)) / (broad * broad)
-            put(chest * Turn(from: unit(shoulder - collar), to: unit(lies - collar)), broad, breast.point(collar), collar)
-            let along = unit(elbow - shoulder), (swing, turn) = (chest.inverse * upper).apart(along), swung = chest * swing
-            put(chest * swing.part(0.5), (broad + wide) / 2, at, shoulder)
-            put(swung, wide, at, shoulder)
-            put(swung * Turn(axis: along, angle: turn / 2), wide, at, shoulder)
+            let at = arm.point(rest.shoulder), d = at - breast.t, lies = Vec3(dot(breast.x, d), dot(breast.y, d), dot(breast.z, d)) / (broad * broad)
+            put(chest * Turn(from: rest.toShoulder, to: unit(lies - rest.collar)), broad, breast.point(rest.collar), rest.collar)
+            let along = rest.alongArm, (swing, turn) = (chest.inverse * upper).apart(along), swung = chest * swing
+            put(chest * swing.part(0.5), (broad + wide) / 2, at, rest.shoulder)
+            put(swung, wide, at, rest.shoulder)
+            put(swung * Turn(axis: along, angle: turn / 2), wide, at, rest.shoulder)
 
-            let bend = upper.inverse * lower, middle = fore.point(elbow)
-            put(upper * bend.part(1 / 3), wide, middle, elbow)
-            put(upper * bend.part(2 / 3), wide, middle, elbow)
-            let down = unit(wrist - elbow), (_, twist) = (lower.inverse * Turn(of: hand)).apart(down), end = hand.point(wrist)
-            put(lower * Turn(axis: down, angle: twist / 2), wide, end, wrist)
-            put(lower * Turn(axis: down, angle: twist), wide, end, wrist)
+            let bend = (upper.inverse * lower).thirds, middle = fore.point(rest.elbow)
+            put(upper * bend.one, wide, middle, rest.elbow)
+            put(upper * bend.two, wide, middle, rest.elbow)
+            let down = rest.alongForeArm, (_, twist) = (lower.inverse * Turn(of: hand)).apart(down), end = hand.point(rest.wrist)
+            put(lower * Turn(axis: down, angle: twist / 2), wide, end, rest.wrist)
+            put(lower * Turn(axis: down, angle: twist), wide, end, rest.wrist)
 
-            let leg = Turn(of: thigh), a = thigh.size, z = shin.size, fold = leg.inverse * Turn(of: shin), here = shin.point(knee)
-            put(hips * (hips.inverse * leg).part(0.5), (seat + a) / 2, thigh.point(hip), hip)
-            put(leg * fold.part(1 / 3), mix(a, z, 1 / 3), here, knee)
-            put(leg * fold.part(2 / 3), mix(a, z, 2 / 3), here, knee)
+            let leg = Turn(of: thigh), a = thigh.size, z = shin.size, fold = (leg.inverse * Turn(of: shin)).thirds, here = shin.point(rest.knee)
+            put(hips * (hips.inverse * leg).part(0.5), (seat + a) / 2, thigh.point(rest.hip), rest.hip)
+            put(leg * fold.one, mix(a, z, 1 / 3), here, rest.knee)
+            put(leg * fold.two, mix(a, z, 2 / 3), here, rest.knee)
         }
     }
 }
@@ -80,6 +88,20 @@ extension Turn {
     func part(_ k: Float) -> Turn {
         let sign: Float = w < 0 ? -1 : 1, s = length(v), a = atan2(s, w * sign) * k
         return Turn(v: v * (sign * sin(a) / max(s, 1e-9)), w: cos(a))
+    }
+    /// One third and two thirds of the way.
+    var thirds: (one: Turn, two: Turn) {
+        let sign: Float = w < 0 ? -1 : 1, s = length(v), whole = atan2(s, w * sign)
+        func part(_ k: Float) -> Turn { let a = whole * k; return Turn(v: v * (sign * sin(a) / max(s, 1e-9)), w: cos(a)) }
+        return (part(1 / 3), part(2 / 3))
+    }
+    /// Where the three axes go, as `apply` has it, without all that is multiplied by nothing.
+    var axes: Axes {
+        let t = 2 * v
+        return Axes(
+            Vec3(1 - (v.y * t.y + v.z * t.z), w * t.z + v.x * t.y, v.x * t.z - w * t.y),
+            Vec3(v.y * t.x - w * t.z, 1 - (v.z * t.z + v.x * t.x), w * t.x + v.y * t.z),
+            Vec3(w * t.y + v.z * t.x, v.z * t.y - w * t.x, 1 - (v.x * t.x + v.y * t.y)))
     }
     /// How far it swings the direction `u`, and the angle by which it turns about it before that.
     func apart(_ u: Vec3) -> (swing: Turn, angle: Float) {

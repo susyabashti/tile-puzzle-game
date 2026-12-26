@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -67,3 +68,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.windowsMenu = windowMenu
     }
 }
+#endif

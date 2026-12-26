@@ -13,6 +13,27 @@ struct Settings: Codable, Equatable {
     var shake = true
     var lessMotion = false
     var marks = false
+    /// Whether a phone taps the hand when stones break.
+    var taps = true
+
+    init() {}
+    /// Whatever an older version did not know yet stays as it is by default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) throws { if let v = try c.decodeIfPresent(T.self, forKey: key) { value = v } }
+        try read(.isFullScreen, &isFullScreen)
+        try read(.isFast, &isFast)
+        try read(.hasHDR, &hasHDR)
+        try read(.isFinest, &isFinest)
+        try read(.music, &music)
+        try read(.effects, &effects)
+        try read(.isMuted, &isMuted)
+        try read(.hints, &hints)
+        try read(.shake, &shake)
+        try read(.lessMotion, &lessMotion)
+        try read(.marks, &marks)
+        try read(.taps, &taps)
+    }
 }
 
 /// The few things that outlive a game.

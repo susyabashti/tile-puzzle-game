@@ -92,14 +92,19 @@ kernel void bloomUp(texture2d<float> t [[texture(0)]], texture2d<float, access::
     out.write(float4(out.read(id).rgb + c / 16., 1.), id);
 }
 
-// Soft shade where things meet.
-static float3 viewPosition(depth2d<float> d, float2 uv, constant FrameUniforms& f) {
+// Soft shade where things meet. `part` is the part of the picture that this camera has, from the top: where its view begins and ends,
+// and where what shows of it begins and ends.
+static float3 viewPosition(depth2d<float> d, float2 uv, constant FrameUniforms& f, float4 part) {
+    float half_ = .5 / float(d.get_height());
+    uv.y = clamp(uv.y, part.z + half_, part.w - half_);
     float z = d.sample(sampler(filter::nearest, address::clamp_to_edge), uv);
     float v = f.near * f.far / (f.far - z * (f.far - f.near));
+    uv.y = (uv.y - part.x) / (part.y - part.x);
     return float3((float2(uv.x, 1. - uv.y) * 2. - 1.) / float2(f.projection[0][0], f.projection[1][1]) * v, -v);
 }
 kernel void contactShade(depth2d<float> d [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant FrameUniforms& f [[buffer(0)]],
-                         uint2 id [[thread_position_in_grid]]) {
+                         constant float4& part [[buffer(1)]], constant uint& firstRow [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {
+    id.y += firstRow;
     float2 size = float2(out.get_width(), out.get_height()), uv = (float2(id) + .5) / size, px = 1. / float2(d.get_width(), d.get_height());
     float z = d.sample(sampler(filter::nearest), uv);
     if (z > .99999) {
@@ -107,29 +112,31 @@ kernel void contactShade(depth2d<float> d [[texture(0)]], texture2d<float, acces
         return;
     }
     const float R = .6;
-    float3 p = viewPosition(d, uv, f);
-    float3 a = viewPosition(d, uv + float2(px.x, 0.), f) - p, b = p - viewPosition(d, uv - float2(px.x, 0.), f);
-    float3 c = viewPosition(d, uv - float2(0., px.y), f) - p, e = p - viewPosition(d, uv + float2(0., px.y), f);
+    float3 p = viewPosition(d, uv, f, part);
+    float3 a = viewPosition(d, uv + float2(px.x, 0.), f, part) - p, b = p - viewPosition(d, uv - float2(px.x, 0.), f, part);
+    float3 c = viewPosition(d, uv - float2(0., px.y), f, part) - p, e = p - viewPosition(d, uv + float2(0., px.y), f, part);
     float3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(e.z) ? c : e));
     float j = fract(52.9829189 * fract(dot(float2(id), float2(.06711056, .00583715)))), o = 0.;
-    float2 k = R * float2(f.projection[0][0], f.projection[1][1]) * .5 / -p.z;
+    float2 k = R * float2(f.projection[0][0], f.projection[1][1] * (part.y - part.x)) * .5 / -p.z;
     const int count = 10;
     for (int i = 0; i < count; i++) {
         float r = (float(i) + j) / float(count), g = float(i) * 2.4 + j * 6.2832;
-        float3 v = viewPosition(d, uv + float2(cos(g), sin(g)) * r * k, f) - p;
+        float3 v = viewPosition(d, uv + float2(cos(g), sin(g)) * r * k, f, part) - p;
         float vv = dot(v, v), fall = max(0., 1. - vv / (R * R));
         o += fall * fall * max(0., (dot(v, n) - .02 * R) / sqrt(vv + 1e-3));
     }
     out.write(float4(clamp(1. - o / float(count) * 2.3, 0., 1.)), id);
 }
 kernel void contactSmooth(texture2d<float> t [[texture(0)]], depth2d<float> d [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
-                          constant FrameUniforms& f [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+                          constant FrameUniforms& f [[buffer(0)]], constant float4& part [[buffer(1)]], constant uint& firstRow [[buffer(2)]],
+                          uint2 id [[thread_position_in_grid]]) {
+    id.y += firstRow;
     float2 px = 1. / float2(t.get_width(), t.get_height()), uv = (float2(id) + .5) * px;
-    float z = viewPosition(d, uv, f).z, s = 0., w = 0.;
+    float z = viewPosition(d, uv, f, part).z, s = 0., w = 0.;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++) {
             float2 u = uv + float2(x, y) * px * 1.6;
-            float k = max(.02, 1. - abs(viewPosition(d, u, f).z - z) * 3.);
+            float k = max(.02, 1. - abs(viewPosition(d, u, f, part).z - z) * 3.);
             s += t.sample(kLinear, u).r * k;
             w += k;
         }

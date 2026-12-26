@@ -1,6 +1,7 @@
-import AppKit
+import Foundation
 import GameCore
 import ImageIO
+import Metal
 import UniformTypeIdentifiers
 
 /// Plays without a window and saves pictures of it.
@@ -13,7 +14,9 @@ struct FrameWriter {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let began = CFAbsoluteTimeGetCurrent()
-            let renderer = try Renderer(device: device, output: .bgra8Unorm_srgb)
+            Canvas.startsUpright = options.width < options.height
+            Footprint.report("at the start", device)
+            let renderer = try Renderer(device: device, output: .bgra8Unorm_srgb) { Footprint.report(String(format: "at %.0f%% of getting ready", $0 * 100), device) }
             print(String(format: "ready in %.2f s on %@", CFAbsoluteTimeGetCurrent() - began, device.name))
             let game = Game(number: options.number ?? 0, fractures: renderer.fractures), aspect = Float(options.width) / Float(options.height)
             game.fit(aspect: aspect)
@@ -24,6 +27,7 @@ struct FrameWriter {
                 guard let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
                 CGImageDestinationAddImage(out, image, nil)
                 CGImageDestinationFinalize(out)
+                Footprint.report("after " + name, device)
                 print(String(format: "%@  gpu %.2f ms, %d tiles left, score %d", url.lastPathComponent, renderer.lastGPUTime() * 1000, game.board.tilesLeft, game.board.score))
                 fflush(stdout)
             }

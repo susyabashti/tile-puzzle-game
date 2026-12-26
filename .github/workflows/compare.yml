@@ -1,0 +1,54 @@
+# Builds the game twice, as it was and as it is, draws the same pictures with both and prints what differs and what each needs.
+name: Before and after
+on:
+  push:
+    branches: ["claude/project-thread-4hsa8o"]
+    paths: ["App/**", "Core/Sources/**", "Tools/compare/**", ".github/workflows/compare.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: compare-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BEFORE: f4eb5fd9004fbda591e9a3f3a5341a6845614712
+
+jobs:
+  compare:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Look for the build as it was
+        id: kept
+        uses: actions/cache@v4
+        with:
+          path: before.app
+          key: before-${{ env.BEFORE }}
+      - name: Build
+        run: |
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          build() { xcodebuild -project "$1/SevenWonders.xcodeproj" -scheme SevenWonders -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$1/build" -quiet build; }
+          if [ ! -d before.app ]; then
+            git worktree add before $BEFORE
+            build before
+            cp -R before/build/Build/Products/Release/SevenWonders.app before.app
+          fi
+          build .
+      - name: Draw
+        run: |
+          echo "=== before"; Tools/compare/draw.sh before.app frames/before
+          echo "=== after"; Tools/compare/draw.sh build/Build/Products/Release/SevenWonders.app frames/after
+          echo "=== after, once more"; Tools/compare/draw.sh build/Build/Products/Release/SevenWonders.app frames/again
+      - name: Compare
+        run: |
+          python3 -m venv python && python/bin/pip -q install numpy pillow
+          python/bin/python Tools/compare/compare.py frames/before frames/after
+          echo "=== the new build against itself"; python/bin/python Tools/compare/compare.py frames/after frames/again
+          cmp frames/before/level10.wav frames/after/level10.wav && echo "the sound is the same, bit for bit"
+          du -sk before.app build/Build/Products/Release/SevenWonders.app

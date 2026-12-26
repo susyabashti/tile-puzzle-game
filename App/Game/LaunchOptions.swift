@@ -42,11 +42,36 @@ struct LaunchOptions {
     var hasMusic = true
     var soundsFolder: URL?
 
+    /// Whether there is something to do that needs no window.
+    var isErrand: Bool { framesFolder != nil || bench || rehearses || recording != nil || soundsFolder != nil }
+    /// Does it, if there is.
+    func runErrand() -> Bool {
+        if framesFolder != nil {
+            FrameWriter(self).run()
+        } else if bench {
+            Bench(self).run()
+        } else if rehearses {
+            Rehearsal(self).run()
+        } else if recording != nil || soundsFolder != nil {
+            SoundRecorder(self).run()
+        }
+        return isErrand
+    }
+
+    /// On a phone or tablet an app can only write among its own documents.
+    private static func place(_ path: String, isDirectory: Bool = false) -> URL {
+        #if os(macOS)
+        URL(fileURLWithPath: path, isDirectory: isDirectory)
+        #else
+        URL.documentsDirectory.appending(path: path, directoryHint: isDirectory ? .isDirectory : .notDirectory)
+        #endif
+    }
+
     init(_ arguments: [String]) {
         var rest = arguments.dropFirst()
         while let a = rest.popFirst() {
             switch a {
-            case "--frames": framesFolder = rest.popFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }
+            case "--frames": framesFolder = rest.popFirst().map { Self.place($0, isDirectory: true) }
             case "--at": times = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? times
             case "--size":
                 let s = rest.popFirst()?.split(separator: "x").compactMap { Int($0) } ?? []
@@ -67,13 +92,13 @@ struct LaunchOptions {
             case "--lap": lap = max(rest.popFirst().flatMap { Int($0) } ?? 0, 0)
             case "--window": staysInWindow = true
             case "--record-sound":
-                recording = rest.popFirst().map { URL(fileURLWithPath: $0) }
+                recording = rest.popFirst().map { Self.place($0) }
                 if let seconds = rest.first.flatMap({ Double($0) }) {
                     recordedSeconds = seconds
                     rest = rest.dropFirst()
                 }
             case "--no-music": hasMusic = false
-            case "--list-sounds": soundsFolder = rest.popFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }
+            case "--list-sounds": soundsFolder = rest.popFirst().map { Self.place($0, isDirectory: true) }
             default: break
             }
         }

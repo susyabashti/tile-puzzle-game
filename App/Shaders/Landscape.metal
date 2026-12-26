@@ -20,7 +20,7 @@ static inline float3 throughFarAir(constant FrameUniforms& frame, constant FarUn
 static inline float3 farShade(constant FrameUniforms& frame, constant FarUniforms& u, thread const Finish& f, float3 world, float3 n, depth2d<float> map,
                               texturecube<float> environment) {
     float3 view = normalize(frame.camera - world);
-    float lit = farSunlight(u, map, world, n), nl = saturate(dot(n, u.light)), nv = clamp(dot(n, view), 1e-3, 1.);
+    float nl = saturate(dot(n, u.light)), lit = nl > 0. ? farSunlight(u, map, world, n) : 1., nv = clamp(dot(n, view), 1e-3, 1.);
     float3 diffuse = f.albedo * (1. - f.metallic), f0 = mix(float3(.04), f.albedo, f.metallic);
     float mips = float(environment.get_num_mip_levels() - 1);
     float3 around = mix(u.ground, u.sky, .5 * n.y + .5) / M_PI_F + environment.sample(kCube, n, level(mips)).rgb * u.environment;

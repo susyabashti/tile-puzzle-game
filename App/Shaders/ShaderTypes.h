@@ -145,6 +145,7 @@ struct CarvedMaterial {
     float depth;            // inner clouding of the gems
     int32_t glow;           // 0 none, 1 rune, 2 star rune, 3 keystone, 4 slab
     int32_t displaced;
+    float dropped;          // how many of the finest levels its textures do without
 };
 
 struct ParticleData {

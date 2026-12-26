@@ -76,16 +76,17 @@ struct Flares {
         }
         list.removeAll { $0.age >= $0.life }
     }
-    /// The brightest, together with those that somebody asks for in this frame. The last of them are dimmed, so that one that drops out is hardly missed.
-    func brightest(with steady: [Flare]) -> [Flare] {
-        var all: [Flare] = (list + steady).filter { $0.power > 0.02 }
-        guard all.count > Flare.most else { return all }
+    func show(in out: inout [Flare]) { out += list }
+    /// The brightest of all that burn in this frame. The last of them are dimmed, so that one that drops out is hardly missed.
+    static func keepBrightest(_ all: inout [Flare]) {
+        all.removeAll { !($0.power > 0.02) }
+        guard all.count > Flare.most else { return }
         all.sort { $0.power > $1.power }
         let next: Float = all[Flare.most].power
-        return all.prefix(Flare.most).map { (f: Flare) -> Flare in
-            var g = f
-            g.strength *= 0.5 + 0.5 * clamp((f.power - next) / (0.3 * f.power))
-            return g
+        all.removeLast(all.count - Flare.most)
+        for i in all.indices {
+            let power = all[i].power
+            all[i].strength *= 0.5 + 0.5 * clamp((power - next) / (0.3 * power))
         }
     }
 }

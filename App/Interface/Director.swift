@@ -35,8 +35,12 @@ final class Director {
     /// The window does what the settings ask of it.
     var onSettings: ((Settings) -> Void)?
     var onQuit: (() -> Void)?
-    /// How much of the top edge belongs to the window's own buttons, in points of the design.
-    var top: Float = 0
+    /// Music or a podcast from another app goes on while one plays; the game's own music keeps out of its way.
+    var isOtherSoundPlaying = false {
+        didSet { if isOtherSoundPlaying != oldValue { sound?.musicVolume = isOtherSoundPlaying ? 0 : settings.music } }
+    }
+    /// How much of each edge belongs to the system, in points of the design.
+    var edges = Edges()
 
     /// What a finished level brought in.
     struct Outcome {
@@ -54,7 +58,7 @@ final class Director {
     private let options: LaunchOptions
     // the change from one screen to the next
     private var pending: (() -> Void)?
-    private var isDark = false
+    private var isDark = false, leadsToMap = false
     private(set) var veil: Float = 1
     private(set) var shown: Float = 0
     // what eases along with it
@@ -64,6 +68,9 @@ final class Director {
     var score: Float = 0
     /// The stage that is chosen on the screen of a wonder.
     var chosen = 0
+    /// Where the journey map is cut off at the sides: what lies in the middle, and how fast it is being pushed along.
+    var mapMiddle: Float = 0
+    private var mapSpeed: Float = 0
     private var isRecorded = false
 
     /// `keeps` is false for tests and pictures, which neither read nor write what the player has saved.
@@ -84,7 +91,7 @@ final class Director {
         canvas.isStill = settings.lessMotion
         sound?.isMuted = settings.isMuted
         sound?.effects = settings.effects
-        sound?.musicVolume = settings.music
+        sound?.musicVolume = isOtherSoundPlaying ? 0 : settings.music
         onSettings?(settings)
     }
     private func save() { if keeps { Store.write(progress, "progress") } }
@@ -92,10 +99,10 @@ final class Director {
     // MARK: From screen to screen
 
     /// Fades out, does something, and fades in again; through darkness when the world changes as well.
-    func turn(dark: Bool = false, _ then: @escaping () -> Void) {
+    func turn(dark: Bool = false, toMap: Bool = false, _ then: @escaping () -> Void) {
         guard pending == nil else { return }
         pending = then
-        isDark = dark
+        (isDark, leadsToMap) = (dark, toMap)
     }
     func open(_ s: Sheet) {
         turn {
@@ -111,7 +118,7 @@ final class Director {
     }
 
     func begin() {
-        for p in Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
+        for p in Canvas.startsUpright ? Part.allUpright : Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
         if options.measure != nil || options.number != nil || options.plays { return play(options.number ?? progress.next) }
         showTitle()
     }
@@ -119,6 +126,7 @@ final class Director {
     /// The board plays by itself, far out of sight, so that the crew always has something to build behind the menu.
     func showTitle() {
         (screen, sheets) = (.title, [])
+        if progress.isComplete, !progress.isCelebrated { canvas.kit.expect(.lastHeading(isUpright: canvas.isUpright)) }
         sound?.isAway = true
         game.runsItself = true
         game.autoplay = true
@@ -130,6 +138,7 @@ final class Director {
     func showMap() {
         (screen, sheets) = (progress.isComplete && !progress.isCelebrated ? .journeyDone : .map, [])
         sound?.isAway = true
+        (mapMiddle, mapSpeed) = (Self.spots[progress.wonder.rawValue].x, 0)
     }
     func showStages(_ w: Wonder, stage: Int? = nil) {
         (screen, sheets) = (.stages(w), [])
@@ -156,6 +165,9 @@ final class Director {
         game.heldHour = options.hour
         game.begin(number, lap: progress.lap)
         game.look(at: .board)
+        canvas.kit.forget(Part.isForTheDay)
+        if game.site.isTopLayer { canvas.kit.expect(.heading(of: Journey.wonder(of: number), isUpright: canvas.isUpright)) }
+        if number == Journey.count - 1 { canvas.kit.expect(.lastHeading(isUpright: canvas.isUpright)) }
         (hud, score, isRecorded) = (0, 0, false)
         sound?.isAway = false
         isAnnounced = false
@@ -205,13 +217,36 @@ final class Director {
         follow(calm)
         var s = game.scene(aspect: aspect)
         canvas.begin(width: width, height: height, calm)
+        // the maps are large, and only seen on the way from one wonder to the next
+        if hidesWorld || (pending != nil && leadsToMap) {
+            pictures.expect(progress.isComplete && !progress.isCelebrated ? "map-night" : "map-day")
+        } else {
+            pictures.forget("map-day")
+            pictures.forget("map-night")
+        }
+        if hidesWorld, sheets.isEmpty, mapBox.w > canvas.window.w + 1 { pushMap(calm) }
         write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
         canvas.end()
         listen(calm)
         s.flats = canvas.flats
         s.soften = soft
+        s.moment = isWorldMoving || soft < 1 ? nil : game.moment
         s.isHidden = hidesWorld || veil >= 1
         return s
+    }
+
+    /// The map follows the finger, and glides on when it is let go.
+    private func pushMap(_ dt: Float) {
+        guard dt > 0 else { return }
+        if let d = canvas.drag() {
+            mapMiddle -= d.x
+            mapSpeed = mix(mapSpeed, -d.x / dt, 0.35)
+        } else {
+            mapMiddle += mapSpeed * dt
+            mapSpeed *= canvas.isStill ? 0 : exp(-4 * dt)
+        }
+        let b = mapBox, k = b.w / Canvas.wide.x, half = canvas.window.w / k / 2, middle = clamp(mapMiddle, min(half, Canvas.wide.x / 2), max(Canvas.wide.x - half, Canvas.wide.x / 2))
+        if middle != mapMiddle { (mapMiddle, mapSpeed) = (middle, 0) }
     }
 
     private func turnPage(_ dt: Float) {
@@ -229,7 +264,7 @@ final class Director {
         let top = sheets.last, isMenu = top != nil && top != .strike
         ease(&dim, to: isMenu ? 1 : 0, rate: 9, dt)
         ease(&soft, to: isMenu ? 1 : 0, rate: 9, dt)
-        if soft < 0.004 { soft = 0 }
+        if soft < 0.004 { soft = 0 } else if isMenu, soft > 0.996 { soft = 1 }
         let isUp = if screen == .play, sheets.isEmpty, case .playing = game.phase { true } else { false }
         ease(&hud, to: isUp && veil < 0.3 ? 1 : 0, rate: 7, dt)
         score += (Float(game.board.score) - score) * (1 - exp(-9 * dt))
@@ -370,14 +405,34 @@ final class Director {
 final class Pictures {
     private let loader: MTKTextureLoader
     private var done: [String: MTLTexture] = [:]
+    private var coming: Set<String> = []
+    private static let options: [MTKTextureLoader.Option: Any] = [
+        .SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
+    ]
     init(_ device: MTLDevice) { loader = MTKTextureLoader(device: device) }
 
+    private static func url(_ name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures")
+    }
     func get(_ name: String) -> MTLTexture? {
         if let t = done[name] { return t }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures"),
-            let t = try? loader.newTexture(URL: url, options: [.SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue)])
-        else { return nil }
+        coming.remove(name)
+        guard let url = Self.url(name), let t = try? loader.newTexture(URL: url, options: Self.options) else { return nil }
         done[name] = t
         return t
+    }
+    /// Reads pictures beside everything else, so that they are there when somebody asks for them.
+    func expect(_ name: String) {
+        guard done[name] == nil, coming.insert(name).inserted, let url = Self.url(name) else { return }
+        loader.newTexture(URL: url, options: Self.options) { t, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, coming.remove(name) != nil, let t else { return }
+                done[name] = t
+            }
+        }
+    }
+    func forget(_ name: String) {
+        coming.remove(name)
+        done[name] = nil
     }
 }

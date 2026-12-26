@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: compare-${{ github.ref }}
-  cancel-in-progress: true
+  group: compare-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
-  BEFORE: 63b205ed1b4a14877a7d7f2d7f61d0436224b955
+  BEFORE: f4eb5fd9004fbda591e9a3f3a5341a6845614712
 
 jobs:
   compare:

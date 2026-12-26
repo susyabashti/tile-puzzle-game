@@ -39,9 +39,10 @@ extension Director {
         if veil > 0 { canvas.shade(w.grown(2), Ink(0x080302, smooth(0, 1, veil)), Ink(0x080302, smooth(0, 1, veil))) }
     }
 
-    private var left: Float { canvas.window.x }
-    private var right: Float { canvas.window.x + canvas.window.w }
-    private var upper: Float { canvas.window.y + top }
+    private var left: Float { canvas.window.x + edges.left }
+    private var right: Float { canvas.window.x + canvas.window.w - edges.right }
+    private var upper: Float { canvas.window.y + edges.top }
+    private var lower: Float { canvas.window.y + canvas.window.h - edges.bottom }
     private func number(_ n: Int) -> String { n.formatted(.number) }
     private func time(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
     private func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(number(n)) \(n == 1 ? one : many)" }
@@ -64,7 +65,7 @@ extension Director {
         if canvas.button("map", "Journey map", 330, 522) { turn(dark: true) { self.showMap() } }
         if canvas.button("help", "How to play", 330, 602) { open(.help) }
         if canvas.button("settings", "Settings", 330, 682) { open(.settings) }
-        if canvas.button("quit", "Quit", 330, 762) { onQuit?() }
+        if let onQuit, canvas.button("quit", "Quit", 330, 762) { onQuit() }  // only a Mac app is quit by its own button
     }
 
     // MARK: Journey map
@@ -72,7 +73,7 @@ extension Director {
     /// Where the names stand on the map, in the design.
     private static let spots: [SIMD2<Float>] = [[978, 1015], [1566, 742], [462, 124], [166, 548], [590, 530], [832, 672], [616, 856]]
     private func onMap(_ p: SIMD2<Float>) -> SIMD2<Float> {
-        let c = canvas.cover, k = c.w / Canvas.size.x
+        let c = canvas.cover, k = c.w / Canvas.wide.x
         return SIMD2(c.x, c.y) + p * k
     }
 
@@ -106,7 +107,7 @@ extension Director {
         }
 
         // the wonder that is next
-        let x = right - 492, y = canvas.window.y + canvas.window.h - 337, isReady = now.rawValue < Self.ready, stages = progress.stagesBuilt(of: now)
+        let x = right - 492, y = lower - 337, isReady = now.rawValue < Self.ready, stages = progress.stagesBuilt(of: now)
         canvas.halo(.mapPanel, Box(x, y, 460, 312), blur: 14, Ink(0x180800, 0.5), drop: 8)
         canvas.part(.mapPanel, x, y)
         canvas.text(now.name, x + 30, y + 54, 400, size: now.name.count > 26 ? 25 : 28, .cream, .middle)
@@ -218,7 +219,7 @@ extension Director {
         }
         if case .building = game.phase, sheets.isEmpty, a < 0.05 {
             canvas.group(live: isLive) {
-                if canvas.button("skip", "Skip", right - 272, canvas.window.y + canvas.window.h - 94, .small, isCancel: true) { hurry() }
+                if canvas.button("skip", "Skip", right - 272, lower - 94, .small, isCancel: true) { hurry() }
             }
         }
         wrath()
@@ -237,7 +238,7 @@ extension Director {
     }
     /// One to six dots in a corner of every rune.
     private func marks(_ s: Scene) {
-        let cell = canvas.window.h / 13.1
+        let cell = canvas.window.h / Game.height(canvas.window.w / canvas.window.h)
         for m in game.marks() {
             let at = canvas.point(onScreen: s.camera.project(m.at)), n = m.kind + 1, k = cell / 85, columns = min(n, 3), rows = (n + 2) / 3
             let w = (Float(columns) * 8 + 6) * k, h = (Float(rows) * 8 + 6) * k, x = at.x + 31 * k - w, y = at.y + 31 * k - h
@@ -309,7 +310,7 @@ extension Director {
     private func wonderDone() {
         let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, 44, 1300, 170), words = Part.wonders[wonder.rawValue]
         // the pyramid leaves room above it; the others reach up to their names
-        let y = wonder == .giza ? 278 : w.y + w.h - 106
+        let y = wonder == .giza ? 278 : lower - 106
         canvas.shade(Box(w.x, w.y, w.w, 460), Ink(0x030618, 0.45), Ink(0x030618, 0))
         if wonder != .giza { canvas.shade(Box(w.x, w.y + w.h - 200, w.w, 200), Ink(0x030618, 0), Ink(0x030618, 0.6)) }
         canvas.halo(words, b, blur: 18, Ink(0x000210, 0.8), drop: 8)
@@ -325,7 +326,7 @@ extension Director {
         canvas.halo(words, b, blur: 14, Ink(0x000210, 0.95), drop: 6)
         canvas.picture(canvas.kit.texture(words), b)
         canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))
-        let x = right - 532, y = canvas.window.y + canvas.window.h - 371
+        let x = right - 532, y = lower - 371
         canvas.halo(.secondPanel, Box(x, y, 500, 346), blur: 14, Ink(0x000008, 0.6), drop: 8)
         canvas.part(.secondPanel, x, y)
         canvas.text("The second journey", x + 50, y + 58, 400, size: 34, .cream, .middle, height: 1.1)
@@ -400,7 +401,11 @@ extension Director {
             _ = canvas.slider(id, t, r + 184, y + hy - 6, &v)
         }
         head(l, 150, "Picture")
+        #if os(macOS)
         toggle("full", l, 212, "Full screen", "", &s.isFullScreen)
+        #else
+        toggle("taps", l, 212, "Vibration", "", &s.taps)
+        #endif
         toggle("fast", l, 280, "Up to 120 frames a second", "Smoothest on a ProMotion display", &s.isFast)
         toggle("hdr", l, 372, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
         toggle("fine", l, 464, "Highest detail", "Turn off to save battery", &s.isFinest)

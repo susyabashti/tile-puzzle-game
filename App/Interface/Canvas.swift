@@ -34,10 +34,12 @@ struct Ink {
     static let shadow = Ink(0x140802, 0.65), night = Ink(0x010A1C, 0.9), line = Ink(0xD9A24A)
 }
 
-/// The interface is written down anew for every frame, in points of a 1728 by 1117 design that is fitted into the window.
+/// The interface is written down anew for every frame, in points of a design that is fitted into the window: 1728 by 1117 where
+/// the window is wide, 620 by 1344 where it stands upright, as a phone does.
 /// What has to be remembered between frames, such as how far a button is pressed, is kept here by name.
 final class Canvas {
-    static let size = SIMD2<Float>(1728, 1117)
+    static let wide = SIMD2<Float>(1728, 1117), upright = SIMD2<Float>(620, 1344)
+    static func design(for window: SIMD2<Float>) -> SIMD2<Float> { window.x < window.y ? upright : wide }
 
     enum Role: Equatable { case button, toggle(Bool), slider(Float) }
     struct Item {
@@ -61,6 +63,9 @@ final class Canvas {
 
     private(set) var pixels = SIMD2<Float>(1, 1)
     private(set) var scale: Float = 1
+    /// The design in use.
+    private(set) var size = Canvas.wide
+    var isUpright: Bool { size.x < size.y }
     private var origin = SIMD2<Float>.zero
     private var dt: Float = 0
     private var clock: Float = 0
@@ -89,6 +94,10 @@ final class Canvas {
     private var hovering: String?
     /// Nothing slides or grows for people who prefer it that way.
     var isStill = false
+    /// Fingers do the pointing: they are nowhere until they touch, and need more room than a mouse.
+    var isTouched = false
+    /// The least width and height of anything that can be pressed, whatever size it is drawn.
+    var leastTouch: Float = 0
 
     init(kit: KitBaker, words: Lettering) {
         self.kit = kit
@@ -99,9 +108,9 @@ final class Canvas {
 
     /// Where a point of the picture (-1...1, up is up) lies in the design.
     func point(onScreen p: SIMD2<Float>) -> SIMD2<Float> { (SIMD2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * pixels - origin) / scale }
-    /// A box in the shape of the design that covers the whole window.
+    /// A box in the shape of the wide design that covers the whole window.
     var cover: Box {
-        let w = window, k = max(w.w / Self.size.x, w.h / Self.size.y), s = Self.size * k
+        let w = window, k = max(w.w / Self.wide.x, w.h / Self.wide.y), s = Self.wide * k
         return Box(w.middle.x - s.x / 2, w.middle.y - s.y / 2, s.x, s.y)
     }
     /// The whole window, in points of the design.
@@ -109,8 +118,9 @@ final class Canvas {
 
     func begin(width: Int, height: Int, _ dt: Float) {
         pixels = SIMD2(Float(width), Float(height))
-        scale = min(pixels.x / Self.size.x, pixels.y / Self.size.y)
-        origin = (pixels - Self.size * scale) / 2
+        size = Self.design(for: pixels)
+        scale = min(pixels.x / size.x, pixels.y / size.y)
+        origin = (pixels - size * scale) / 2
         self.dt = dt
         clock += dt
         flats.removeAll(keepingCapacity: true)
@@ -121,12 +131,15 @@ final class Canvas {
     }
     func end() {
         items = coming
-        if wentUp { active = nil }
+        if wentUp {
+            active = nil
+            if isTouched { pointer = nil }  // a finger that is lifted points at nothing
+        }
         (wentDown, wentUp, fired, nudge) = (false, false, nil, nil)
         let over = pointer.flatMap { p in items.last { $0.isEnabled && $0.box.contains(p) } }?.id
         if over != hovering {
             hovering = over
-            if over != nil { onTouch?(.hover) }
+            if over != nil, !isTouched { onTouch?(.hover) }
         }
         if let f = focus, !items.contains(where: { $0.id == f }) { focus = nil }
         if feels.count > 80 { feels = feels.filter { f in items.contains { $0.id == f.key } } }
@@ -145,7 +158,7 @@ final class Canvas {
     }
 
     /// From points of the design to pixels.
-    private func place(_ p: SIMD2<Float>) -> SIMD2<Float> { ((p - Self.size / 2) * zoom + Self.size / 2 + shift) * scale + origin }
+    private func place(_ p: SIMD2<Float>) -> SIMD2<Float> { ((p - size / 2) * zoom + size / 2 + shift) * scale + origin }
     private func place(_ b: Box) -> SIMD4<Float> {
         let a = place(SIMD2(b.x, b.y)), k = scale * zoom
         return SIMD4(a.x, a.y, b.w * k, b.h * k)
@@ -163,7 +176,7 @@ final class Canvas {
     /// Whether the interface wants this press, or the board may have it.
     func covers(_ p: SIMD2<Float>) -> Bool {
         let q = (p * pixels - origin) / scale
-        return items.contains { $0.box.contains(q) }
+        return items.contains { $0.box.grown(max(0, (leastTouch - min($0.box.w, $0.box.h)) / 2)).contains(q) }
     }
     func key(_ k: Key) { keys.append(k) }
     /// For assistive technology.
@@ -212,7 +225,7 @@ final class Canvas {
         let a = place(SIMD2(box.x, box.y)), k = scale * zoom, seen = Box((a.x - origin.x) / scale, (a.y - origin.y) / scale, box.w * k / scale, box.h * k / scale)
         coming.append(Item(id: id, label: label, box: seen, role: role, isEnabled: isEnabled, isDefault: isDefault, isCancel: isCancel))
         var f = feels[id] ?? Feel()
-        let inside = isEnabled && pointer.map(seen.contains) ?? false
+        let room = seen.grown(max(0, (leastTouch - min(seen.w, seen.h)) / 2)), inside = isEnabled && pointer.map(room.contains) ?? false
         if inside, wentDown {
             active = id
             focus = id

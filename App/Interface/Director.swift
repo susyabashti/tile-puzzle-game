@@ -35,8 +35,12 @@ final class Director {
     /// The window does what the settings ask of it.
     var onSettings: ((Settings) -> Void)?
     var onQuit: (() -> Void)?
-    /// How much of the top edge belongs to the window's own buttons, in points of the design.
-    var top: Float = 0
+    /// Music or a podcast from another app goes on while one plays; the game's own music keeps out of its way.
+    var isOtherSoundPlaying = false {
+        didSet { if isOtherSoundPlaying != oldValue { sound?.musicVolume = isOtherSoundPlaying ? 0 : settings.music } }
+    }
+    /// How much of each edge belongs to the system, in points of the design.
+    var edges = Edges()
 
     /// What a finished level brought in.
     struct Outcome {
@@ -84,7 +88,7 @@ final class Director {
         canvas.isStill = settings.lessMotion
         sound?.isMuted = settings.isMuted
         sound?.effects = settings.effects
-        sound?.musicVolume = settings.music
+        sound?.musicVolume = isOtherSoundPlaying ? 0 : settings.music
         onSettings?(settings)
     }
     private func save() { if keeps { Store.write(progress, "progress") } }

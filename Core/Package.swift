@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "GameCore",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [.library(name: "GameCore", targets: ["GameCore"])],
     targets: [
         .target(name: "GameCore", swiftSettings: [.swiftLanguageMode(.v5)]),

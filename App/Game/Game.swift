@@ -111,6 +111,7 @@ final class Game {
 
     private var shake: Float = 0
     private var pointer = SIMD2<Float>.zero
+    private var isLeaning = false
     private var sway = SIMD2<Float>.zero
     private var gems = SIMD4<Float>.zero
     private var patience: Float = 1
@@ -122,6 +123,8 @@ final class Game {
     /// Chance, for whatever stones do: with the same seed a level goes, and sounds, the same again.
     private var dice: Dice
     var sound: Sound?
+    /// Hears of every sound as it is made, and how loud it is meant to be, for whoever wants it to be felt as well.
+    var onRing: ((Sound.Name, Float) -> Void)?
     /// Time is only being skipped: nobody hears what happens in it.
     private var isSkipping = false
     /// The rune that was moved last.
@@ -189,7 +192,7 @@ final class Game {
     }
     private func settleDown() {
         guard aspect > 0 else { return }
-        let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * aspect
+        let height = Self.height(aspect), distance: Float = height / 2 / tan(12 * .pi / 180), half = height / 2 * aspect
         halfWidth = half
         switch model {
         case .pyramid:
@@ -341,7 +344,7 @@ final class Game {
         updateCovers(1)
         site.begin(layer: layer, loads: loads)
         crew.reset()
-        crew.fit(halfWidth: 6.55 * aspect)
+        crew.fit(halfWidth: halfWidth)
         stage = .playing
         broken = 0
         stonesMade = 0
@@ -445,7 +448,7 @@ final class Game {
     private var hold: Hold?
 
     func point(at screen: SIMD2<Float>?, _ camera: Camera) {
-        pointer = screen ?? .zero
+        if !isLeaning { pointer = screen ?? .zero }
         board.hovered = isWaiting || board.isLocked ? nil : screen.flatMap { rune(under: $0, camera) }
     }
     private func spot(_ screen: SIMD2<Float>, _ camera: Camera) -> SIMD2<Float> {
@@ -469,7 +472,7 @@ final class Game {
         board.selected = r
     }
     func move(_ screen: SIMD2<Float>, _ camera: Camera) {
-        pointer = screen
+        if !isLeaning { pointer = screen }
         hold?.now = spot(screen, camera)
     }
     func release() {
@@ -480,6 +483,18 @@ final class Game {
         let along = amount(h, d), quick = time - h.began < 0.25
         board.endDrag(commit: along > (quick ? 0.16 : 0.34))
         board.selected = nil
+    }
+    /// The hold ends and nothing was meant by it.
+    func forget() {
+        guard let h = hold else { return }
+        hold = nil
+        if !h.isSpent, h.direction != nil { board.endDrag(commit: false) }
+        board.selected = nil
+    }
+    /// The camera follows how the device is held (-1...1) and no longer the pointer.
+    func lean(_ p: SIMD2<Float>) {
+        isLeaning = true
+        pointer = p
     }
     private func amount(_ h: Hold, _ d: SIMD2<Int>) -> Float { simd_dot(h.now - h.from, SIMD2(Float(d.x), Float(d.y))) }
 
@@ -516,7 +531,9 @@ final class Game {
 
     /// Lets something be heard from where it happens: to the left or to the right, and softer the farther it is away.
     private func ring(_ name: Sound.Name, step: Int = 0, at p: SIMD3<Float>? = nil, volume: Float = 1, pitch: Float = 1, after: Float = 0) {
-        guard let sound, !isSkipping else { return }
+        guard !isSkipping else { return }
+        onRing?(name, volume)
+        guard let sound else { return }
         if let p {
             sound.play(name, step: step, volume: volume * nearness(p), side: lens.project(p).x, pitch: pitch, after: after)
         } else {
@@ -1110,8 +1127,11 @@ final class Game {
         }
     }
 
+    /// How much of the world the picture shows from top to bottom, where the board is. A little more on the squarer screen of a tablet,
+    /// so that there is room beside the temple.
+    static func height(_ aspect: Float) -> Float { 13.1 * clamp(1.547 / max(aspect, 0.1), 1, 1.1) }
     static func camera(aspect: Float, sway: SIMD2<Float> = .zero, shake: Float = 0, time: Float = 0) -> Camera {
-        let height: Float = 13.1, distance = height / 2 / tan(12 * .pi / 180), cy: Float = -0.62, j = shake * 0.13
+        let height = height(aspect), distance = height / 2 / tan(12 * .pi / 180), cy: Float = -0.62, j = shake * 0.13
         return Camera(
             position: [sway.x * 1.5 + sin(time * 71) * j, cy + 0.5 + sway.y * 0.8 + cos(time * 83) * j, distance],
             target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - 15, aspect: aspect)

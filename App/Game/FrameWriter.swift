@@ -1,6 +1,7 @@
-import AppKit
+import Foundation
 import GameCore
 import ImageIO
+import Metal
 import UniformTypeIdentifiers
 
 /// Plays without a window and saves pictures of it.

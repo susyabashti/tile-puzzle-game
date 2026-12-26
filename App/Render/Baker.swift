@@ -190,15 +190,16 @@ final class Baker {
     }
 
     /// Everything is carved once, so what the GPU could not finish, because it was reset for example, is done again.
-    private func submit(tries: Int = 3, _ encode: @escaping (MTLCommandBuffer) -> Void) {
+    private func submit(tries: Int = 60, _ encode: @escaping (MTLCommandBuffer) -> Void) {
         let c = queue.makeCommandBuffer()!
         encode(c)
         c.addCompletedHandler { [self] c in
             guard let error = c.error else { return }
             print("Carving failed:", error)
-            if tries > 1 { submit(tries: tries - 1, encode) }
+            // an app that was sent to the background may not carve, and needs a while to come back
+            if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in submit(tries: tries - 1, encode) } }
         }
-        if tries == 3 { last = c }
+        if tries == 60 { last = c }
         c.commit()
     }
     private func run(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int, _ depth: Int = 1) {

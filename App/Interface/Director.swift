@@ -58,7 +58,7 @@ final class Director {
     private let options: LaunchOptions
     // the change from one screen to the next
     private var pending: (() -> Void)?
-    private var isDark = false
+    private var isDark = false, leadsToMap = false
     private(set) var veil: Float = 1
     private(set) var shown: Float = 0
     // what eases along with it
@@ -99,10 +99,10 @@ final class Director {
     // MARK: From screen to screen
 
     /// Fades out, does something, and fades in again; through darkness when the world changes as well.
-    func turn(dark: Bool = false, _ then: @escaping () -> Void) {
+    func turn(dark: Bool = false, toMap: Bool = false, _ then: @escaping () -> Void) {
         guard pending == nil else { return }
         pending = then
-        isDark = dark
+        (isDark, leadsToMap) = (dark, toMap)
     }
     func open(_ s: Sheet) {
         turn {
@@ -126,6 +126,7 @@ final class Director {
     /// The board plays by itself, far out of sight, so that the crew always has something to build behind the menu.
     func showTitle() {
         (screen, sheets) = (.title, [])
+        if progress.isComplete, !progress.isCelebrated { canvas.kit.expect(.lastHeading(isUpright: canvas.isUpright)) }
         sound?.isAway = true
         game.runsItself = true
         game.autoplay = true
@@ -165,10 +166,8 @@ final class Director {
         game.begin(number, lap: progress.lap)
         game.look(at: .board)
         canvas.kit.forget(Part.isForTheDay)
-        if game.site.isTopLayer {
-            canvas.kit.expect(.heading(of: Journey.wonder(of: number)))
-            if number == Journey.count - 1 { canvas.kit.expect(Part.lastHeading) }
-        }
+        if game.site.isTopLayer { canvas.kit.expect(.heading(of: Journey.wonder(of: number), isUpright: canvas.isUpright)) }
+        if number == Journey.count - 1 { canvas.kit.expect(.lastHeading(isUpright: canvas.isUpright)) }
         (hud, score, isRecorded) = (0, 0, false)
         sound?.isAway = false
         isAnnounced = false
@@ -219,7 +218,7 @@ final class Director {
         var s = game.scene(aspect: aspect)
         canvas.begin(width: width, height: height, calm)
         // the maps are large, and only seen on the way from one wonder to the next
-        if hidesWorld || (pending != nil && isDark) {
+        if hidesWorld || (pending != nil && leadsToMap) {
             pictures.expect(progress.isComplete && !progress.isCelebrated ? "map-night" : "map-day")
         } else {
             pictures.forget("map-day")
@@ -301,7 +300,6 @@ final class Director {
         guard !isRecorded else { return }
         isRecorded = true
         let n = game.number
-        if game.site.isTopLayer { _ = canvas.kit.texture(.heading(of: Journey.wonder(of: n))) }  // for the screen that comes next
         result = Outcome(number: n, stone: game.board.score, seconds: game.secondsLeft, isNew: !progress.isBuilt(n))
         result.isBest = progress.finish(n, score: result.total)
         save()

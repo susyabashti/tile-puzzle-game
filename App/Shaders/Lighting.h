@@ -120,7 +120,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     float nv = clamp(dot(n, v), 1e-3, 1.);
     float roughness = clamp(f.roughness, .0525, 1.), alpha = roughness * roughness;
     float3 diffuseColour = f.albedo * (1. - f.metallic), f0 = mix(float3(.04), f.albedo, f.metallic);
-    float lit = shadowed ? sunlight(c, world, n, pixel) : 1.;
+    float lit = shadowed && dot(n, c.frame.lightDirection) > 0. ? sunlight(c, world, n, pixel) : 1.;  // what is turned away gets no sun anyway
 
     Lobe direct = {float3(0.), float3(0.), float3(0.)};
     addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);

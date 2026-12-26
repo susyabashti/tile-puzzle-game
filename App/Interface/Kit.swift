@@ -55,9 +55,10 @@ struct Part: Hashable {
     static var headings: [Part] { Canvas.startsUpright ? [.uprightTitle, .uprightWrath] : [.title, .wrath] }
     /// Those for the day a wonder is finished, and for the day all of them are. There is one more with every new building, so each is
     /// made in the last level before it is needed, and none is kept.
-    static func heading(of w: Wonder) -> Part { Canvas.startsUpright ? uprightWonders[w.rawValue] : wonders[w.rawValue] }
-    static var lastHeading: Part { Canvas.startsUpright ? .uprightAllSeven : .allSeven }
-    static func isForTheDay(_ p: Part) -> Bool { p == lastHeading || Wonder.allCases.contains { p == heading(of: $0) } }
+    static func heading(of w: Wonder, isUpright: Bool) -> Part { isUpright ? uprightWonders[w.rawValue] : wonders[w.rawValue] }
+    static func lastHeading(isUpright: Bool) -> Part { isUpright ? .uprightAllSeven : .allSeven }
+    private static let forTheDay = Set(wonders + uprightWonders + [.allSeven, .uprightAllSeven])
+    static func isForTheDay(_ p: Part) -> Bool { forTheDay.contains(p) }
     /// Everything else that is needed sooner or later.
     static let all: [Part] = [.title, .wrath] + (0..<7).map(Part.rune) + [
         .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
@@ -83,13 +84,14 @@ final class WordShapes: @unchecked Sendable {
     private let group = DispatchGroup(), lock = NSLock()
     private var ready: [Part: [Float16]] = [:]
 
-    init(_ parts: [Part], scale: Float) { expect(parts, scale: scale) }
-    /// Begins to measure words that will be asked for soon.
-    func expect(_ parts: [Part], scale: Float) {
+    init(_ parts: [Part], scale: Float) { expect(parts, scale: scale) {} }
+    /// Begins to measure words that will be asked for soon, and says on the main thread when each is ready.
+    func expect(_ parts: [Part], scale: Float, _ then: @escaping () -> Void) {
         for p in parts {
             DispatchQueue.global(qos: .userInitiated).async(group: group) {
                 let s = Self.measure(p, scale)
                 self.lock.withLock { self.ready[p] = s }
+                DispatchQueue.main.async(execute: then)
             }
         }
     }
@@ -132,8 +134,9 @@ final class KitBaker {
     private let words: WordShapes
     /// Pixels to a point.
     let scale: Float
-    /// How many bytes the parts need that are being carved just now, beside the finished ones.
-    private var underWay = 0
+    /// The parts that are being carved just now, and how many bytes each needs for it beside its picture.
+    private var underWay: [(work: MTLCommandBuffer, bytes: Int)] = []
+    private var isWanted: Set<Part> = []
 
     init(_ kit: PipelineKit, queue: MTLCommandQueue, glyphs: [MTLTexture], words: WordShapes, scale: Float) throws {
         device = kit.device
@@ -149,15 +152,23 @@ final class KitBaker {
         blank.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [Float(1)], bytesPerRow: 4)
     }
 
-    /// Gets ready for a part that will be asked for in a while.
-    func expect(_ part: Part) { if done[part] == nil, !part.lines.isEmpty { words.expect([part], scale: scale) } }
+    /// Carves a heading as soon as its words are measured, which happens beside everything else.
+    func expect(_ part: Part) {
+        guard done[part] == nil, isWanted.insert(part).inserted else { return }
+        words.expect([part], scale: scale) { [weak self] in
+            guard let self, isWanted.contains(part) else { return }
+            _ = texture(part)
+        }
+    }
     func forget(_ isUnwanted: (Part) -> Bool) {
+        isWanted = isWanted.filter { !isUnwanted($0) }
         done = done.filter { !isUnwanted($0.key) }
         words.forget(isUnwanted)
     }
 
     func texture(_ part: Part) -> MTLTexture {
         if let t = done[part] { return t }
+        isWanted.remove(part)
         let w = Int((part.width * scale).rounded()), h = Int((part.height * scale).rounded())
         func make(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, mips: Bool = false) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: mips)
@@ -195,13 +206,15 @@ final class KitBaker {
         let b = c.makeBlitCommandEncoder()!
         b.generateMipmaps(for: out)
         b.endEncoding()
+        c.addCompletedHandler { [weak self] c in
+            guard c.error != nil else { return }  // an app in the background may not carve: next time somebody looks, it is tried again
+            DispatchQueue.main.async { if self?.done[part] === out { self?.done[part] = nil } }
+        }
         c.commit()
         // relief, paint and finish take five times as much as the part itself, so not too many at once
-        underWay += w * h * 24
-        if underWay > 100 << 20 {
-            c.waitUntilCompleted()
-            underWay = 0
-        }
+        underWay.append((c, w * h * 24))
+        underWay.removeAll { $0.work.status == .completed || $0.work.status == .error }
+        while underWay.count > 1, underWay.reduce(0, { $0 + $1.bytes }) > 100 << 20 { underWay.removeFirst().work.waitUntilCompleted() }
         done[part] = out
         return out
     }

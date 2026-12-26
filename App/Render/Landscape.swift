@@ -57,6 +57,8 @@ final class Landscape {
     private let shadowMap: MTLTexture
     private var lightFor = SIMD3<Float>.zero
     private weak var shadowsOf: Country?
+    /// Giza has no country, and neither has one that is gone.
+    private var areOfGiza = false
 
     private static let shadowSize = Quality.landShadows
     private static let boats: [(x: Float, z: Float, size: Float, turn: Float, speed: Float)] = [
@@ -204,9 +206,9 @@ final class Landscape {
 
     /// The shadows out there move so slowly that they are drawn only when the light has turned a little.
     func shadows(_ c: MTLCommandBuffer, _ u: FarUniforms, _ arena: Arena, depth: MTLDepthStencilState, in country: Country?) {
-        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country else { return }
+        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country || areOfGiza != (country == nil) else { return }
         lightFor = u.light
-        shadowsOf = country
+        (shadowsOf, areOfGiza) = (country, country == nil)
         let p = MTLRenderPassDescriptor()
         p.depthAttachment.texture = shadowMap
         p.depthAttachment.loadAction = .clear

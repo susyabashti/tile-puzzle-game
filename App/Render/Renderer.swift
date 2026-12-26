@@ -58,6 +58,8 @@ final class Renderer {
     /// How far past paper white the display can go at the moment.
     var headroom: Float = 1
     private(set) var gpuTime: Double = 0
+    /// Whether the last frame had the world in it. Those with nothing but a menu say nothing about how large a picture the GPU can manage.
+    private(set) var drewWorld = false
     private let timeLock = NSLock()
 
     var governor = Governor()
@@ -473,12 +475,14 @@ final class Renderer {
         let arena = arenas[frameIndex], memory = arena.buffer
         arena.reset()
         clock?.begin(frameIndex)
+        drewWorld = false
         if scene.isHidden { return finish(scene, c, output, pipelines, nil, arena) }
         if var s = still, s.moment == scene.moment {  // nothing has moved behind the menu, so only the menu is drawn
             (s.grade.fade, s.grade.headroom) = (scene.fade, headroom)
             return finish(scene, c, output, pipelines, s.grade, arena)
         }
 
+        drewWorld = true
         var scene = scene
         if !leftOut.isEmpty { strip(&scene) }
         let hour = Hour.at(scene.hour), h = hour.hour, places = heavens(scene.hour)

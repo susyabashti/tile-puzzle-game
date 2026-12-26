@@ -98,7 +98,10 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         let shown = update.targetPresentationTimestamp, dt = lastShown > 0 ? shown - lastShown : 1 / 120
         lastShown = shown
         let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
-        renderer.governor.add(refresh: dt, wanted: 1 / Double(isFast ? max(display.fastest, 60) : 60), gpu: renderer.lastGPUTime())
+        if renderer.drewWorld {
+            let isSlow = !isFast || ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
+            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(display.fastest, 60)), gpu: renderer.lastGPUTime())
+        }
         renderer.fit(t.width, t.height)
         renderer.headroom = metal.wantsExtendedDynamicRangeContent ? min(max(display.headroom, 1), 2.5) : 1
         let scene = director.frame(Float(dt), width: t.width, height: t.height)

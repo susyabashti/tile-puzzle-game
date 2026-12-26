@@ -60,9 +60,9 @@ extension Director {
         let sub = progress.isComplete || waits ? nil : "\(wonder.place), level \(n % Wonder.levels + 1)"
         if canvas.button("go", progress.isFresh ? "Begin the journey" : "Continue", 330, 420, .gold, sub: sub, isDefault: true) {
             let goesToMap = progress.isComplete || waits
-            turn(dark: true) { if goesToMap { self.showMap() } else { self.showStages(wonder) } }
+            turn(dark: true, toMap: goesToMap) { if goesToMap { self.showMap() } else { self.showStages(wonder) } }
         }
-        if canvas.button("map", "Journey map", 330, 522) { turn(dark: true) { self.showMap() } }
+        if canvas.button("map", "Journey map", 330, 522) { turn(dark: true, toMap: true) { self.showMap() } }
         if canvas.button("help", "How to play", 330, 602) { open(.help) }
         if canvas.button("settings", "Settings", 330, 682) { open(.settings) }
         if let onQuit, canvas.button("quit", "Quit", 330, 762) { onQuit() }  // only a Mac app is quit by its own button
@@ -144,7 +144,7 @@ extension Director {
         }
         if !isDone, w == .giza { outline(p, built: built) }
 
-        if canvas.round("back", .back, "Back to the journey map", left + 32, upper + 32, isCancel: true) { turn(dark: true) { self.showMap() } }
+        if canvas.round("back", .back, "Back to the journey map", left + 32, upper + 32, isCancel: true) { turn(dark: true, toMap: true) { self.showMap() } }
         canvas.text(w.name, left + 124, upper + 34, 900, size: 50, .cream, height: 1.15, cast: .soft(Ink(0x040A1E, 0.85)))
 
         // the levels stand along the edge of the wonder, from its foot to its tip
@@ -319,7 +319,7 @@ extension Director {
         if canvas.button("next", "Next level", x + 130, y + 400, .gold, sub: i + 1 < stages.count ? stages[i + 1].name : nil, isDefault: true) {
             turn(dark: true) { self.showStages(Journey.wonder(of: r.number), stage: min(i + 1, Wonder.levels - 1)) }
         }
-        if canvas.button("map", "Journey map", x + 130, y + 498, isCancel: true) { turn(dark: true) { self.showMap() } }
+        if canvas.button("map", "Journey map", x + 130, y + 498, isCancel: true) { turn(dark: true, toMap: true) { self.showMap() } }
     }
 
     private func wonderDone() {
@@ -332,7 +332,7 @@ extension Director {
         canvas.picture(canvas.kit.texture(words), b)
         canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, w.y + 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
         let goes = progress.isComplete ? "See the whole journey" : wonder.next.map { "Travel to \($0.place)" } ?? "Journey map"
-        if canvas.button("go", goes, 492, y, .gold, isDefault: true) { turn(dark: true) { self.showMap() } }
+        if canvas.button("go", goes, 492, y, .gold, isDefault: true) { turn(dark: true, toMap: true) { self.showMap() } }
         if canvas.button("again", "Build it again", 876, y + 9, isCancel: true) { turn(dark: true) { self.showStages(wonder, stage: 0) } }
     }
 

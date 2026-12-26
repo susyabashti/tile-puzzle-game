@@ -31,6 +31,14 @@ final class SiteDrawing {
         /// What the next level brings.
         fileprivate var nextStones, nextCapstone: Thing?
         fileprivate var fixed: [Run] = []
+
+        /// Empty again, but the lists keep their memory.
+        fileprivate mutating func clear() {
+            stones.removeAll(keepingCapacity: true)
+            painted.removeAll(keepingCapacity: true)
+            fixed.removeAll(keepingCapacity: true)
+            (ramp, rampCount, rampPlace, casing, nextStones, nextCapstone) = (0, 0, 0, nil, nil, nil)
+        }
     }
 
     private let device: MTLDevice
@@ -40,6 +48,8 @@ final class SiteDrawing {
     private let block, bed, casingShape, capstone, sleeper, crane, line, bowl, coals: Mesh
     private var fixed: [Run] = []
     private var fixedPainted: [Thing] = []
+    /// The last frame's list, whose memory is filled again.
+    private var last = Load()
 
     init(_ kit: PipelineKit) throws {
         device = kit.device
@@ -96,34 +106,39 @@ final class SiteDrawing {
     }
 
     func load(_ s: SiteScene, bowls: [(at: SIMD3<Float>, size: Float, heat: Float)], goldGlow: Float, forecourt: Bool, _ arena: Arena) -> Load {
-        var out = Load()
+        last.clear()
+        fill(&last, s, bowls, goldGlow, forecourt, arena)
+        return last
+    }
+    private func fill(_ out: inout Load, _ s: SiteScene, _ bowls: [(at: SIMD3<Float>, size: Float, heat: Float)], _ goldGlow: Float, _ forecourt: Bool, _ arena: Arena) {
         let memory = arena.buffer
-        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: [InstanceData]) {
-            if !list.isEmpty { out.stones.append(Run(mesh: mesh, material: m, memory: memory, offset: arena.push(list), count: list.count)) }
+        func run(_ mesh: Mesh, _ m: StoneMaterial, _ list: some Collection<InstanceData>) {
+            if !list.isEmpty { out.stones.append(Run(mesh: mesh, material: m, memory: memory, offset: arena.push(each: list), count: list.count)) }
         }
-        func paint(_ mesh: Mesh, _ list: [InstanceData], near: Bool = false) {
-            if !list.isEmpty { out.painted.append(Thing(mesh: mesh, memory: memory, offset: arena.push(list), count: list.count, isNear: near)) }
+        func paint(_ mesh: Mesh, _ list: some Collection<InstanceData>, near: Bool = false) {
+            if !list.isEmpty { out.painted.append(Thing(mesh: mesh, memory: memory, offset: arena.push(each: list), count: list.count, isNear: near)) }
         }
 
-        paint(bowl, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
-        paint(coals, bowls.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
-        out.fixed = fixed.filter { $0.isEgyptian ? s.isThere : forecourt }
+        paint(bowl, bowls.lazy.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size))) }, near: true)
+        paint(coals, bowls.lazy.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
+        for r in fixed where r.isEgyptian ? s.isThere : forecourt { out.fixed.append(r) }
         if forecourt { out.painted += fixedPainted }
-        guard s.isThere else { return out }
+        guard s.isThere else { return }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
         if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
-        run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), [InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)] + s.sand.map { InstanceData($0, vary: 0.61, tint: [0.62, 0.45, 0.28]) })
-        run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
-        paint(sleeper, s.sleepers.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
+        let ground = InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)
+        run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), (0...s.sand.count).lazy.map { $0 == 0 ? ground : InstanceData(s.sand[$0 - 1], vary: 0.61, tint: [0.62, 0.45, 0.28]) })
+        run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.lazy.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
+        paint(sleeper, s.sleepers.lazy.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
         if !s.ramp.isEmpty {
             out.ramp = arena.push(s.ramp)
             out.rampCount = s.ramp.count / 6
             out.rampPlace = arena.push(InstanceData(.translation([0, -s.rampDrop, 0]), vary: 0.37, tint: [0.40, 0.27, 0.16]))
         }
-        if s.showsCrane { paint(crane, [InstanceData(s.base * .translation([5.2, 0, -6.2]))]) }
-        if s.showsSurveyLine { paint(line, [InstanceData(s.base)]) }
-        paint(capstone, s.capstones.map { InstanceData($0, glow: goldGlow) }, near: true)
+        if s.showsCrane { paint(crane, CollectionOfOne(InstanceData(s.base * .translation([5.2, 0, -6.2])))) }
+        if s.showsSurveyLine { paint(line, CollectionOfOne(InstanceData(s.base))) }
+        paint(capstone, s.capstones.lazy.map { InstanceData($0, glow: goldGlow) }, near: true)
         if !s.nextStones.isEmpty { out.nextStones = Thing(mesh: block, memory: memory, offset: arena.push(s.nextStones), count: s.nextStones.count) }
         if let c = s.nextCapstone { out.nextCapstone = Thing(mesh: capstone, memory: memory, offset: arena.push(c)) }
         if s.casing > 0 {
@@ -131,7 +146,6 @@ final class SiteDrawing {
             m.cut = mix(Worksite.apex - 0.9, -0.01, s.casing)
             out.casing = Run(mesh: casingShape, material: m, memory: memory, offset: arena.push(InstanceData(s.base, vary: 0.37, tint: [0.80, 0.74, 0.62])))
         }
-        return out
     }
 
     func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {

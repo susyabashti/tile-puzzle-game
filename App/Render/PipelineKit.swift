@@ -63,6 +63,12 @@ final class Arena {
         list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: $0.count) } }
         return start
     }
+    /// Things that are only made as they are written.
+    func push<L: Collection>(each list: L) -> Int {
+        let (at, place) = room(for: list.count, L.Element.self)
+        for (i, e) in list.enumerated() { (place + i).initialize(to: e) }
+        return at
+    }
     /// Room for so many, to be written in place.
     func room<T>(for count: Int, _ type: T.Type) -> (at: Int, list: UnsafeMutablePointer<T>) {
         let start = take(MemoryLayout<T>.stride * count)
@@ -74,7 +80,11 @@ final class Arena {
         used = start + bytes
         return start
     }
-    func push<T>(_ value: T) -> Int { push([value]) }
+    func push<T>(_ value: T) -> Int {
+        let (at, one) = room(for: 1, T.self)
+        one.initialize(to: value)
+        return at
+    }
 }
 
 extension MTLRenderCommandEncoder {

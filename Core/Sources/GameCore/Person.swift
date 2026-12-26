@@ -176,9 +176,15 @@ public enum Skeleton {
         /// How far the whole body has tipped over backwards.
         public var tilt: Float = 0
         func point(_ p: Vec3) -> Vec3 { at + turned(p) * scale }
-        func turned(_ v: Vec3) -> Vec3 {
-            let c = cos(yaw), s = sin(yaw), ct = cos(tilt), st = sin(tilt), y = v.y * ct + v.z * st, z = v.z * ct - v.y * st
-            return Vec3(v.x * c + z * s, y, z * c - v.x * s)
+        func turned(_ v: Vec3) -> Vec3 { way.turned(v) }
+        /// Its two angles worked out, for whoever has many points to turn.
+        fileprivate var way: Way { Way(c: cos(yaw), s: sin(yaw), ct: cos(tilt), st: sin(tilt)) }
+        fileprivate struct Way {
+            let c, s, ct, st: Float
+            func turned(_ v: Vec3) -> Vec3 {
+                let y = v.y * ct + v.z * st, z = v.z * ct - v.y * st
+                return Vec3(v.x * c + z * s, y, z * c - v.x * s)
+            }
         }
     }
 
@@ -186,9 +192,10 @@ public enum Skeleton {
     @discardableResult
     public static func solve(_ p: Pose, _ root: Root, girth: Float, into out: UnsafeMutablePointer<Bone>) -> (left: Vec3, right: Vec3) {
         var next = 0
+        let way = root.way
         func put(_ r: Axes, _ at: Vec3, _ rest: Vec3, _ wide: Float = 1) {
-            let x = root.turned(r.x) * (root.scale * wide), y = root.turned(r.y) * root.scale, z = root.turned(r.z) * (root.scale * wide)
-            out[next] = Bone(x: x, y: y, z: z, t: root.point(at) - (x * rest.x + y * rest.y + z * rest.z))
+            let x = way.turned(r.x) * (root.scale * wide), y = way.turned(r.y) * root.scale, z = way.turned(r.z) * (root.scale * wide)
+            out[next] = Bone(x: x, y: y, z: z, t: root.at + way.turned(at) * root.scale - (x * rest.x + y * rest.y + z * rest.z))
             next += 1
         }
         let hips = Axes(turn: p.hipTurn), h = pelvis + p.hip

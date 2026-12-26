@@ -29,6 +29,10 @@ final class TouchView: UIView {
         stage.game.onRing = { [weak self] in self?.taps.feel($0, $1) }
         apply(director.settings)
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
+        for name in [AVAudioSession.silenceSecondaryAudioHintNotification, UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(listen), name: name, object: nil)
+        }
+        listen()
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
@@ -52,6 +56,12 @@ final class TouchView: UIView {
         stage.apply(s)
         taps.isOn = s.taps
     }
+    /// Whether the player has music of their own on. The first of the two notes may come on any thread.
+    @objc nonisolated private func listen() {
+        DispatchQueue.main.async { [weak self] in
+            self?.director.isOtherSoundPlaying = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+        }
+    }
     private var isPlaying = false
     private func everyFrame() {
         if director.isPlaying != isPlaying {
@@ -59,7 +69,6 @@ final class TouchView: UIView {
             UIApplication.shared.isIdleTimerDisabled = isPlaying  // one may think about a move for longer than the screen would stay on
         }
         stage.game.lean(director.settings.lessMotion ? .zero : tilt.lean(window?.windowScene?.interfaceOrientation ?? .portrait))
-        director.isOtherSoundPlaying = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
         tellWhatIsThere()
     }
 

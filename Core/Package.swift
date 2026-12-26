@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [.library(name: "GameCore", targets: ["GameCore"])],
     targets: [
-        .target(name: "GameCore", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // one thread runs the whole game: asking at every access whether another one is under way costs a quarter of the time. Debug builds still ask
+        .target(name: "GameCore", swiftSettings: [.swiftLanguageMode(.v5), .unsafeFlags(["-enforce-exclusivity=unchecked"], .when(configuration: .release))]),
         .testTarget(name: "GameCoreTests", dependencies: ["GameCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

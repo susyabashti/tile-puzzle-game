@@ -11,6 +11,8 @@ struct Carving {
     let domain: Float
     /// The level of detail at which one texel is about as big as one step of the mesh.
     let displacementLod: Float
+    /// How many of the finest levels are not there.
+    let dropped: Int
 }
 
 /// Carves every surface on the GPU, once, when the game starts.
@@ -21,6 +23,10 @@ final class Baker {
     private let queue: MTLCommandQueue
     private let height, occlusion, colour, detail, room, prefilter, driftNoise: MTLComputePipelineState
     private let blank: MTLTexture
+    /// Where a surface lies while it is being carved. The next one of the same size may lie there as well, since the GPU does one after the other.
+    private struct Bench { let size: Int, rough, relief, colour, finish: MTLTexture }
+    private var bench: Bench?
+    private var last: MTLCommandBuffer?
 
     init(device: MTLDevice, library: MTLLibrary, queue: MTLCommandQueue) throws {
         self.device = device
@@ -45,7 +51,39 @@ final class Baker {
         return device.makeTexture(descriptor: d)!
     }
 
-    func carve(kind: Int32, size: Int, domain: Float = 1, seed: Float = 0, glyph: MTLTexture? = nil, ink: MTLTexture? = nil) -> Carving {
+    /// Waits until the bench is free and clears it, so that two large surfaces never need their room at the same time.
+    func tidy() {
+        last?.waitUntilCompleted()
+        (last, bench) = (nil, nil)
+    }
+    private func bench(_ size: Int) -> Bench {
+        if let b = bench, b.size == size { return b }
+        tidy()
+        let b = Bench(
+            size: size, rough: texture(size, .rgba16Float, mips: false), relief: texture(size, .rgba16Float, mips: true), colour: texture(size, .rgba8Unorm, mips: true),
+            finish: texture(size, .rgba8Unorm, mips: true))
+        bench = b
+        return b
+    }
+    /// Copies what was carved to where it will stay: without its finest levels, if so wanted, and where only shaders look at it.
+    /// The GPU keeps such a texture compressed and reads less memory for it.
+    private func keep(_ textures: [MTLTexture], dropping n: Int = 0, _ c: MTLCommandBuffer, in places: [MTLTexture]) {
+        let b = c.makeBlitCommandEncoder()!
+        for (from, to) in zip(textures, places) {
+            b.copy(from: from, sourceSlice: 0, sourceLevel: n, to: to, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: to.mipmapLevelCount)
+            b.optimizeContentsForGPUAccess(texture: to)
+        }
+        b.endEncoding()
+    }
+    private func place(for t: MTLTexture, dropping n: Int = 0) -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.pixelFormat, width: t.width >> n, height: t.height >> n, mipmapped: true)
+        d.usage = .shaderRead
+        d.storageMode = .private
+        return device.makeTexture(descriptor: d)!
+    }
+
+    /// Carves a surface with `size` texels along each side and keeps it without the `dropped` finest levels.
+    func carve(kind: Int32, size: Int, domain: Float = 1, seed: Float = 0, glyph: MTLTexture? = nil, ink: MTLTexture? = nil, dropping dropped: Int = 0) -> Carving {
         var u = BakeUniforms()
         u.kind = kind
         u.domain = domain
@@ -53,18 +91,18 @@ final class Baker {
         u.pixel = 1 / Float(size)
         u.glyphSize = Float(Glyph.size)
         u.inkSize = Float(ink?.width ?? 1)
-        let rough = texture(size, .rgba16Float, mips: false), relief = texture(size, .rgba16Float, mips: true)
-        let albedo = texture(size, .rgba8Unorm, mips: true), finish = texture(size, .rgba8Unorm, mips: true)
+        let b = bench(size), carved = [b.relief, b.colour, b.finish], kept = carved.map { place(for: $0, dropping: dropped) }
         submit { [self, u] c in
             let e = c.makeComputeCommandEncoder()!
             withUnsafeBytes(of: u) { e.setBytes($0.baseAddress!, length: MemoryLayout<BakeUniforms>.stride, index: 0) }
-            run(e, height, [glyph ?? blank, ink ?? blank, rough], size, size)
-            run(e, occlusion, [rough, relief], size, size)
-            run(e, colour, [glyph ?? blank, ink ?? blank, albedo, finish], size, size)
+            run(e, height, [glyph ?? blank, ink ?? blank, b.rough], size, size)
+            run(e, occlusion, [b.rough, b.relief], size, size)
+            run(e, colour, [glyph ?? blank, ink ?? blank, b.colour, b.finish], size, size)
             e.endEncoding()
-            finishMips(c, [relief, albedo, finish])
+            finishMips(c, carved)
+            keep(carved, dropping: dropped, c, in: kept)
         }
-        return Carving(relief: relief, colour: albedo, finish: finish, domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)))
+        return Carving(relief: kept[0], colour: kept[1], finish: kept[2], domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)) - Float(dropped), dropped: dropped)
     }
 
     /// Close-up grain: stone in one texture, metal in the other.
@@ -72,27 +110,29 @@ final class Baker {
         var u = BakeUniforms()
         u.domain = 2
         u.pixel = 1 / Float(size)
-        let stone = texture(size, .rgba8Unorm, mips: true), metal = texture(size, .rgba8Unorm, mips: true)
+        let made = [texture(size, .rgba8Unorm, mips: true), texture(size, .rgba8Unorm, mips: true)], kept = made.map { place(for: $0) }
         submit { [self, u] c in
             let e = c.makeComputeCommandEncoder()!
             withUnsafeBytes(of: u) { e.setBytes($0.baseAddress!, length: MemoryLayout<BakeUniforms>.stride, index: 0) }
-            run(e, detail, [stone, metal], size, size)
+            run(e, detail, made, size, size)
             e.endEncoding()
-            finishMips(c, [stone, metal])
+            finishMips(c, made)
+            keep(made, c, in: kept)
         }
-        return (stone, metal)
+        return (kept[0], kept[1])
     }
 
     /// Wide, slow noise for sand and dust.
     func drift(size: Int = 1024) -> MTLTexture {
-        let t = texture(size, .r16Float, mips: true)
+        let t = texture(size, .r16Float, mips: true), kept = place(for: t)
         submit { [self] c in
             let e = c.makeComputeCommandEncoder()!
             run(e, driftNoise, [t], size, size)
             e.endEncoding()
             finishMips(c, [t])
+            keep([t], c, in: [kept])
         }
-        return t
+        return kept
     }
 
     func texture(glyph: Glyph) -> MTLTexture {
@@ -157,6 +197,7 @@ final class Baker {
             print("Carving failed:", error)
             if tries > 1 { submit(tries: tries - 1, encode) }
         }
+        if tries == 3 { last = c }
         c.commit()
     }
     private func run(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int, _ depth: Int = 1) {

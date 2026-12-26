@@ -42,7 +42,7 @@ struct PipelineKit {
         let d = MTLRenderPipelineDescriptor()
         d.label = v
         d.vertexFunction = try function(v)
-        d.depthAttachmentPixelFormat = .depth32Float
+        d.depthAttachmentPixelFormat = Quality.shadowFormat
         return try device.makeRenderPipelineState(descriptor: d)
     }
     func compute(_ name: String) throws -> MTLComputePipelineState {

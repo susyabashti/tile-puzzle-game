@@ -58,7 +58,7 @@ final class Landscape {
     private var lightFor = SIMD3<Float>.zero
     private weak var shadowsOf: Country?
 
-    private static let shadowSize = 2048
+    private static let shadowSize = Quality.landShadows
     private static let boats: [(x: Float, z: Float, size: Float, turn: Float, speed: Float)] = [
         (-21, 5, 1.05, 0.2, 0.10), (-33, -4, 0.9, -0.1, -0.07), (13, 1, 0.85, 0.1, 0.12), (29, 6, 1, -0.2, 0.08),
     ]
@@ -75,7 +75,7 @@ final class Landscape {
         landShadow = try kit.shadow("landShadow")
         solidShadow = try kit.shadow("farSolidShadow")
         paintedShadow = try kit.shadow("farPaintedShadow")
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Quality.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = .private
         shadowMap = device.makeTexture(descriptor: d)!

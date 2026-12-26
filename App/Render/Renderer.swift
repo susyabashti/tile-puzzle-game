@@ -69,7 +69,7 @@ final class Renderer {
     }
     var leftOut: Set<Part> = []
 
-    static let shadowSize = 4096
+    static let shadowSize = Quality.shadows
     private static let hdr = MTLPixelFormat.rgba16Float
 
     init(device: MTLDevice, output: MTLPixelFormat, progress: (Float) -> Void = { _ in }) throws {
@@ -152,7 +152,7 @@ final class Renderer {
             d.storageMode = .private
             return device.makeTexture(descriptor: d)!
         }
-        let maps = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+        let maps = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Quality.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
         maps.textureType = .type2DArray
         maps.arrayLength = 2
         maps.usage = [.renderTarget, .shaderRead]
@@ -174,12 +174,14 @@ final class Renderer {
         }
         progress(0.3)
         let artwork = glyphs.map { baker.texture(glyph: $0!) }
-        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: artwork[i])) }
-        for i in 0..<3 { slabs.append(baker.carve(kind: Baker.Kind.slab.rawValue, size: 1024, seed: 3 + Float(i) * 11.7)) }
-        floor = baker.carve(kind: Baker.Kind.floor.rawValue, size: 512)
-        frame = baker.carve(kind: Baker.Kind.frame.rawValue, size: 3072, domain: 12, ink: baker.inscription(size: 4096))
+        // the largest first, while there is room for its bench
+        frame = baker.carve(kind: Baker.Kind.frame.rawValue, size: 3072, domain: 12, ink: baker.inscription(size: 4096), dropping: Quality.droppedOfTemple)
         paving = baker.carve(kind: Baker.Kind.paving.rawValue, size: 2048, domain: 8)
         quarry = baker.carve(kind: Baker.Kind.quarry.rawValue, size: 1024, domain: 4)
+        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: artwork[i], dropping: Quality.droppedOfTiles)) }
+        for i in 0..<3 { slabs.append(baker.carve(kind: Baker.Kind.slab.rawValue, size: 1024, seed: 3 + Float(i) * 11.7, dropping: Quality.droppedOfTiles)) }
+        floor = baker.carve(kind: Baker.Kind.floor.rawValue, size: 512)
+        baker.tidy()
         progress(0.8)
         reflections = baker.reflections(hours: Hour.all.count)
         drifts = baker.drift()
@@ -359,6 +361,7 @@ final class Renderer {
         m.domain = c.domain
         m.base = base
         m.displacementLod = c.displacementLod
+        m.dropped = Float(c.dropped)
         m.coat = coat
         m.coatRoughness = 0.05
         m.environment = environment

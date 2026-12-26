@@ -67,12 +67,12 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float4 carving = kGround ? relief.sample(kRepeat, in.uv) : relief.sample(kSharp, in.uv);
     float ao = mix(carving.w, .75, in.wall);
     float3 n = float3(carving.xy, sqrt(max(0., 1. - dot(carving.xy, carving.xy))));
-    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4.)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
-    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4.)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
+    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4. - m.dropped)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
+    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4. - m.dropped)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
     // the sides of a keystone and its worn edges: too steep for a picture that was painted from the front
     float3 facet = cross(dfdx(in.world), dfdy(in.world));
     bool isSteep = m.glow == 3 && (onWall || abs(dot(facet, in.axisZ)) < .55 * length(facet));
-    if (isSteep) colour = colourMap.sample(kLinear, in.uv, level(7.)).rgb;  // plain stone, or every speck at the edge would run down the side
+    if (isSteep) colour = colourMap.sample(kLinear, in.uv, level(7. - m.dropped)).rgb;  // plain stone, or every speck at the edge would run down the side
     colour *= colour * m.tint;
     float deep = 0., embers = 0.;
     if (m.glow == 4) {  // what shines through the cracks of a tile, not a gem

@@ -235,7 +235,7 @@ public final class Crew {
     // MARK: From outside
 
     public func takeEvents() -> [Event] {
-        defer { events.removeAll(keepingCapacity: true) }
+        defer { events = [] }
         return events
     }
     /// Something broke on the board: everyone looks up.

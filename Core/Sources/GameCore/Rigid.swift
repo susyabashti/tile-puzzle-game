@@ -219,7 +219,7 @@ public final class RigidWorld {
     }
     public func removeAll() { bodies = [] }
     public func takeImpacts() -> [Impact] {
-        defer { impacts.removeAll(keepingCapacity: true) }
+        defer { impacts = [] }  // to keep the room it would need a new array every time, as the old one is given away
         return impacts
     }
     public func wakeNear(_ body: Body) {

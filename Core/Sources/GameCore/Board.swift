@@ -140,7 +140,7 @@ public final class Board {
         for column in grid { for cell in column { if let cell { body(cell) } } }
     }
     public func takeEvents() -> [BoardEvent] {
-        defer { events.removeAll(keepingCapacity: true) }
+        defer { events = [] }
         return events
     }
 

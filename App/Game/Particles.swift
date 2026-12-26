@@ -58,14 +58,13 @@ struct Particles {
         list.removeLast(list.count - n)
     }
 
-    func instances() -> [ParticleData] {
-        list.compactMap { p in
-            guard p.delay <= 0 else { return nil }
+    func show(in out: inout [ParticleData]) {
+        for p in list where p.delay <= 0 {
             let u = p.age / p.life, size = p.endSize.map { p.size + ($0 - p.size) * (1 - (1 - u) * (1 - u)) } ?? p.size
             let fade = p.steady ? 1 : min(1, p.age / p.fadeIn) * powf(1 - u, p.kind == .spark ? 0.8 : 1.3)
             let angle = p.alongPath ? atan2(p.velocity.y, p.velocity.x) : p.angle
-            return ParticleData(
-                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed))
+            out.append(ParticleData(
+                positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed)))
         }
     }
 }

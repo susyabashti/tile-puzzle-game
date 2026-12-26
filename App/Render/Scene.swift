@@ -58,6 +58,29 @@ struct Scene {
     var isHidden = false
     /// The interface.
     var flats: [Flat] = []
+
+    /// Ready for the next picture: everything that comes one by one is gone, but the lists keep their memory, so that filling them again takes none.
+    mutating func clear() {
+        for i in runes.indices { runes[i].removeAll(keepingCapacity: true) }
+        for i in slabs.indices { slabs[i].removeAll(keepingCapacity: true) }
+        var i = tools.startIndex
+        while i != tools.endIndex {
+            tools.values[i].removeAll(keepingCapacity: true)
+            tools.formIndex(after: &i)
+        }
+        shards.removeAll(keepingCapacity: true)
+        blocks.removeAll(keepingCapacity: true)
+        chips.removeAll(keepingCapacity: true)
+        contacts.removeAll(keepingCapacity: true)
+        groundContacts.removeAll(keepingCapacity: true)
+        particles.removeAll(keepingCapacity: true)
+        people.removeAll(keepingCapacity: true)
+        reach.removeAll(keepingCapacity: true)
+        bowls.removeAll(keepingCapacity: true)
+        lights.removeAll(keepingCapacity: true)
+        flares.removeAll(keepingCapacity: true)
+        (moon, site, wonder) = (nil, SiteScene(), nil)
+    }
 }
 
 extension InstanceData {

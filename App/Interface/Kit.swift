@@ -163,6 +163,7 @@ final class KitBaker {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: mips)
             d.usage = usage
             d.storageMode = .private
+            d.squeeze(on: device)
             return device.makeTexture(descriptor: d)!
         }
         let relief = make(.rgba16Float, [.shaderRead, .shaderWrite]), paint = make(.rgba16Float, [.shaderRead, .shaderWrite]), finish = make(.rgba16Float, [.shaderRead, .shaderWrite])

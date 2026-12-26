@@ -22,3 +22,12 @@ enum Quality {
     /// Sixteen bits tell depths apart to half a millimetre at the board, far less than the shadows leave as a margin.
     static let shadowFormat = MTLPixelFormat.depth16Unorm
 }
+
+extension MTLTextureDescriptor {
+    /// Half the memory for a large picture that only the GPU writes and reads, where the chip can do that (A15 and M2, and everything
+    /// after them). It leaves out what nobody sees, block by block, and only where there is more in a block than fits in half of it.
+    /// Not for what compute shaders write.
+    func squeeze(on device: MTLDevice) {
+        if device.supportsFamily(.apple8), storageMode == .private, !usage.contains(.shaderWrite), pixelFormat != .r16Float { compressionType = .lossy }
+    }
+}

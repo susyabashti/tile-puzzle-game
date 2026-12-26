@@ -79,6 +79,7 @@ final class Baker {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.pixelFormat, width: t.width >> n, height: t.height >> n, mipmapped: true)
         d.usage = .shaderRead
         d.storageMode = .private
+        d.squeeze(on: device)
         return device.makeTexture(descriptor: d)!
     }
 

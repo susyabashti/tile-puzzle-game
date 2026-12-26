@@ -41,6 +41,8 @@ public final class Crew {
         var homeTurn: Float = 0
 
         var at: Vec3
+        /// Where they were a frame ago.
+        var before = Vec3.zero
         var turn: Float = 0
         var facing: Float = 0
         /// How fast they really get along, a little smoothed. The legs follow this.
@@ -143,6 +145,8 @@ public final class Crew {
     /// Where the way to the site leaves the forecourt.
     public var corner = Vec3(7.4, -5.55, 1.55)
     private var spread: Float = 1
+    /// What whoever is looking for their way sees. The array keeps its room.
+    var things: [Obstacle] = []
     private var time: Float = 0
     /// Counts down while everyone looks up at the board after something broke.
     private var alert: Float = 0
@@ -191,6 +195,7 @@ public final class Crew {
         self.site = site
         self.stones = stones
         ground = stones.ground
+        precondition(carriers + masons <= 64)  // `walk` has one bit for each
         workers = (0..<carriers + masons).map { i in
             let h = Self.homes[i % Self.homes.count]
             return Worker(i, mason: i >= carriers ? i - carriers : nil, home: Vec3(h.0, stones.ground, h.1))
@@ -329,7 +334,8 @@ public final class Crew {
             for w in rescue?.bearers ?? [] { fit(w) }
             if let rescue { faint(rescue.patient, dropsAt: rescue.dropsAt) }
         }
-        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
+        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n)
+        for w in workers { w.before = w.at }
         for _ in 0..<n {
             time += part
             alert = max(0, alert - part)
@@ -343,8 +349,8 @@ public final class Crew {
             }
             keepApart(part)
         }
-        for (w, was) in zip(workers, before) where !w.isTreading && dt > 0 {
-            let way = Vec3(w.at.x - was.x, 0, w.at.z - was.z), real = length(way) / (dt * rush)
+        for w in workers where !w.isTreading && dt > 0 {
+            let way = Vec3(w.at.x - w.before.x, 0, w.at.z - w.before.z), real = length(way) / (dt * rush)
             w.speed += (real - w.speed) * (1 - exp(-14 * dt * rush))
             w.isMoving = w.task != .lift && w.speed > (w.isMoving ? 0.06 : 0.12)
         }
@@ -368,7 +374,8 @@ public final class Crew {
         } else {
             (rescue, dropped) = (nil, nil)
         }
-        for w in workers + (rescue?.bearers ?? []) {
+        for i in 0..<count {
+            let w = person(i)
             choosePose(w, dt * rush, mood)
             show(w, mood)
             let now = doing(w, mood)
@@ -1068,7 +1075,7 @@ public final class Crew {
         guard w.doing != .order else { return }
         switch w.way {
         case .talk:
-            let near = workers.filter { $0 !== w && $0.task == .rest && length($0.at - w.at) < 3 }.min { length($0.at - w.at) < length($1.at - w.at) }
+            let near = workers.lazy.filter { $0 !== w && $0.task == .rest && length($0.at - w.at) < 3 }.min { length($0.at - w.at) < length($1.at - w.at) }
             d.sight = near.map { $0.at + Vec3(0, 1.6 * $0.scale, 0) }
             // while the hand moves
             if sin((time + w.own * 40) * 0.55 + w.own * 6) > 0 { d.voice = 0.45 }

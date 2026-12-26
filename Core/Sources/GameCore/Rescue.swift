@@ -235,12 +235,11 @@ final class Rescue {
         default: (from, to) = (spot.x - Self.arm, spot.x + Self.arm)
         }
         let lane = Vec3(clamp(p.x, from, to), 0, spot.z)
-        let taken = stage == .leaving ? [lane] : [lane, lying]
-        for q in taken {
+        func away(_ q: Vec3) -> Vec3? {
             let d = Vec3(p.x - q.x, 0, p.z - q.z), l = length(d)
-            if l < need { return l > 0.05 ? d / l : Vec3(0, 0, p.z > q.z ? 1 : -1) }
+            return l >= need ? nil : l > 0.05 ? d / l : Vec3(0, 0, p.z > q.z ? 1 : -1)
         }
-        return nil
+        return away(lane) ?? (stage == .leaving ? nil : away(lying))
     }
 
     // MARK: Acting

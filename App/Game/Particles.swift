@@ -35,7 +35,8 @@ struct Particles {
 
     mutating func update(_ dt: Float) {
         var n = 0
-        for var p in list {
+        for i in list.indices {  // in place: whatever is left moves up
+            var p = list[i]
             if p.delay > 0 {
                 p.delay -= dt
             } else {
@@ -66,6 +67,19 @@ struct Particles {
             out.append(ParticleData(
                 positionSize: SIMD4(p.at, size), colour: SIMD4(p.colour, p.opacity * fade), shape: SIMD4(p.kind.rawValue + min(u, 0.99), angle, p.aspect, p.seed)))
         }
+    }
+}
+
+extension [Chip] {
+    mutating func update(_ dt: Float) {
+        var n = 0
+        for i in indices {
+            var c = self[i]
+            guard c.update(dt) else { continue }
+            self[n] = c
+            n += 1
+        }
+        removeLast(count - n)
     }
 }
 

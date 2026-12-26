@@ -224,7 +224,7 @@ final class Game {
         for e in crew.takeEvents() { answer(e) }
 
         particles.update(dt)
-        chips = chips.compactMap { var c = $0; return c.update(dt) ? c : nil }
+        chips.update(dt)
         updateLoose(dt)
         updateCovers(dt)
         ambience(dt)

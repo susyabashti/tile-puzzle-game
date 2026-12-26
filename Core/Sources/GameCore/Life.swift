@@ -654,8 +654,9 @@ final class Kilt {
 
     /// One bone of one leg as it stands: the way back into the rest pose, where its shape is known.
     private struct Limb {
+        let shape: Shape
         var bone = Bone.zero
-        /// The bone's axes over their length squared.
+        /// The bone's axes over their length squared, as columns: `x * d.x + y * d.y + z * d.z` is where a point at `d` from the bone lies in the rest pose.
         var x = Vec3.zero, y = Vec3.zero, z = Vec3.zero
         /// How far this leg's thigh is raised, 1 when squatting or sitting, and how far the back of the cloth is under it when they sit.
         var bent: Float = 0, low: Float = 0
@@ -663,14 +664,19 @@ final class Kilt {
         var rides: Float = 0
     }
     private struct Shape {
-        let y0: Float, y1: Float
-        let a: SIMD2<Float>, b: SIMD2<Float>
-        let widest: Float
+        /// How high its upper end is, and how far below that the lower one.
+        let y0: Float, tall: Float
+        /// Its middle at the upper end, and the way from there to the middle at the lower one.
+        let a: SIMD2<Float>, way: SIMD2<Float>
+        /// Cloth further out than this does not touch it.
+        let reach: Float
+        /// 1 for the left leg, -1 for the right one, where in `own` its directions begin, and where in `thick` its thickness does.
+        let side: Float, own: Int, first: Int
     }
-    /// Thigh and shin. How thick they are stands in `thick`, one after the other.
-    private let shapes: (Shape, Shape)
+    /// How thick the thigh is, and then the shin.
     private let thick: Room<Float>
-    private let limbs = Room(4, Limb())
+    /// Left thigh and shin, right thigh and shin.
+    private let limbs: Room<Limb>
 
     private let rest = Room(count, Vec3.zero)
     private let at = Room(count, Vec3.zero), speed = Room(count, Vec3.zero)
@@ -678,16 +684,22 @@ final class Kilt {
     private let home = Room(count, Vec3.zero), was = Room(count, Vec3.zero)
     /// How long the cloth is to the point above and to the next strand. Measured in the world, as the hips may be wide.
     private let up = Room(count, Float(0)), across = Room(count, Float(0))
+    /// The shortest and the longest that both of them may be just now.
+    private let limits = Room(count, SIMD4<Float>.zero)
     /// How much of each strand lies on a bent thigh.
     private let laid = Room(strands, Float(0))
-    /// And how far it has slid from the front of the leg to where it lies in a lap.
-    private let slid = Room(strands, Float(0))
+    /// Out of the left leg for each strand, and then out of the right one: a strand stays on its own side of a leg.
+    private let own = Room(2 * strands, SIMD2<Float>.zero)
     let shown = Room(count, SIMD4<Float>.zero)
 
     init?(_ k: Figure.Kilt, _ legs: Figure.Legs) {
         guard k.rest.count == Self.count * 3, legs.thigh.r.count == 96, legs.shin.r.count == 96 else { return nil }
-        func shape(_ l: Figure.Leg) -> Shape { Shape(y0: l.y0, y1: l.y1, a: l.a, b: l.b, widest: l.r.max()!) }
-        shapes = (shape(legs.thigh), shape(legs.shin))
+        func limb(_ q: Int) -> Limb {
+            let isShin = q & 1 == 1, l = isShin ? legs.shin : legs.thigh, isLeft = q < 2
+            return Limb(shape: Shape(y0: l.y0, tall: l.y0 - l.y1, a: l.a, way: l.b - l.a, reach: l.r.max()! + Self.gap, side: isLeft ? 1 : -1, own: isLeft ? 0 : Self.strands, first: isShin ? 96 : 0))
+        }
+        limbs = Room(4, limb(0))
+        for q in 1..<4 { limbs.at[q] = limb(q) }
         thick = Room(192, 0)
         for (i, r) in (legs.thigh.r + legs.shin.r).enumerated() { thick.at[i] = r }
         for i in 0..<Self.count { rest.at[i] = Vec3(k.rest[i * 3], k.rest[i * 3 + 1], k.rest[i * 3 + 2]) }
@@ -716,31 +728,37 @@ final class Kilt {
     }
 
     func step(_ dt: Float, _ bones: UnsafePointer<Bone>, _ wind: Vec3, _ ground: Float, _ scale: Float, _ time: Float) {
-        let n = Self.strands, m = Self.levels, p = at.at, v = speed.at, t = home.at, o = was.at, hips = bones[0]
+        let n = Self.strands, m = Self.levels, p = at.at, v = speed.at, t = home.at, o = was.at, hips = bones[0], strand = Self.strand.at
         // whoever bends over a stone lets the back hang, however low they get
         let sits = smooth(0.70, 0.90, unit(hips.y).y)
         func lifted(_ thigh: Int) -> Float { atan2(-dot(bones[thigh].y, hips.z), dot(bones[thigh].y, hips.y)) }
         let (l, r) = (lifted(11), lifted(14)), both = smooth(0.10, 0.35, min(l, r))
         for q in 0..<4 {
             let thigh = 11 + (q >> 1) * 3, b = bones[thigh + (q & 1)], bent = smooth(0.35, -0.20, dot(unit(bones[thigh].y), unit(hips.y))), down = unit(bones[thigh].y).y
-            limbs.at[q] = Limb(bone: b, x: b.x / dot(b.x, b.x), y: b.y / dot(b.y, b.y), z: b.z / dot(b.z, b.z), bent: bent, low: max(smooth(0.50, -0.30, down), smooth(0.35, 0.65, min(l, r)) * smooth(0.92, 0.10, down)) * sits, rides: max(bent, both * smooth(0.12, 0.50, q < 2 ? l : r)))
+            let x = b.x / dot(b.x, b.x), y = b.y / dot(b.y, b.y), z = b.z / dot(b.z, b.z)
+            limbs.at[q] = Limb(
+                shape: limbs.at[q].shape, bone: b, x: Vec3(x.x, y.x, z.x), y: Vec3(x.y, y.y, z.y), z: Vec3(x.z, y.z, z.z), bent: bent,
+                low: max(smooth(0.50, -0.30, down), smooth(0.35, 0.65, min(l, r)) * smooth(0.92, 0.10, down)) * sits, rides: max(bent, both * smooth(0.12, 0.50, q < 2 ? l : r)))
         }
         // where the knees point, on the level
         let knees = unit(bones[11].y) + unit(bones[14].y), forward = unit(Vec3(-knees.x, 0, -knees.z) + unit(hips.z) * 0.2)
         let left = unit(hips.x), front = unit(hips.z), blow = length(wind), fall = Vec3(0, -9.81 * scale * dt, 0), drag: Float = 2.2 * dt, low = ground + 0.01 * scale
         for s in 0..<n {
-            let i = s * m, turn = Float(s)
+            let i = s * m, turn = Float(s), way = strand[s], other = strand[way.mirrored]
             // gusts run round him, and the cloth flaps in them
             let gust = 0.65 + 0.55 * noise(time * 0.55 + turn * 0.13, 71) + 0.25 * noise(time * 2.3 + turn * 0.6, 72), flap = 0.5 * noise(time * 3.1 + turn * 0.9, 73) * blow
-            let a = turn / Float(n) * 2 * .pi, air = wind * gust + (left * sin(a) + front * cos(a)) * flap
+            let air = wind * gust + (left * way.sine + front * way.cosine) * flap
             t[i] = hips.point(rest.at[i])
             p[i] = t[i]
             // when somebody squats or sits, the front lies on the thighs and goes with them
-            let round = Self.around[s], share = clamp(0.5 + round.x), side: Float = round.x > 0 ? 1 : -1, mine = side > 0 ? s : (n - s) % n
+            let round = way.around, share = clamp(0.5 + round.x), side: Float = round.x > 0 ? 1 : -1, mine = side > 0 ? way : other
             let lap = smooth(-0.3, 0.5, round.y), over = mix(limbs.at[2].rides, limbs.at[0].rides, share) * lap, folds = mix(limbs.at[2].bent, limbs.at[0].bent, share), below = mix(limbs.at[2].low, limbs.at[0].low, share) * (1 - lap)
             let on = over + below, back = below / max(on, 1e-4), still = exp(-60 * dt * on), cut = Self.cut + (Self.lap - Self.cut) * on, keep = cut * (dt * dt) / (cut * (dt * dt) + 1)
             laid.at[s] = on
-            slid.at[s] = folds * over / max(on, 1e-4) + back * on
+            // it slides from the front of the leg to where it lies in a lap
+            let slid = folds * over / max(on, 1e-4) + back * on
+            (own.at[s], own.at[n + s]) = (Self.between(way.around, way.lapped, slid), Self.between(other.around, other.lapped, slid))
+            let e = Self.between(mine.fronts, mine.lapped, folds), angle = on > 0 ? Self.angle(e) : 0
             for l in 1..<m {
                 let j = i + l
                 let r = rest.at[j], before = t[j]
@@ -750,10 +768,9 @@ final class Kilt {
                         t[j] += (p[i] + (forward * Self.ahead[l] - Vec3(0, Self.falls[l], 0)) * scale - t[j]) * (on * mix(folds, 1, back))
                     } else {
                         // round the thigh: from its inside over the top to its outside, and below it
-                        let g = shapes.0, down = mix(mix((g.y0 - r.y) / (g.y0 - g.y1), Self.spread[l], folds), Self.under[l], back), c = g.a + (g.b - g.a) * down
-                        let turned = Self.fronts[mine] + (Self.lapped[mine] - Self.fronts[mine]) * folds, e = turned / (turned.x * turned.x + turned.y * turned.y).squareRoot()
+                        let g = limbs.at[0].shape, down = mix(mix((g.y0 - r.y) / g.tall, Self.spread[l], folds), Self.under[l], back), c = g.a + g.way * down
                         let takes = mix(Self.hold[l] * mix(0.4 + 0.2 * Float(l), 1, folds), Self.seat[l], back)
-                        let far = thickness(0, clamp(down), atan2(e.x, e.y) / (2 * .pi) * 12) + Self.gap + (share == 0.5 ? 0.030 * back : 0), y = g.y0 - (g.y0 - g.y1) * down, x = c.x + e.x * far, z = c.y + e.y * far
+                        let far = thickness(0, clamp(down), angle) + Self.gap + (share == 0.5 ? 0.030 * back : 0), y = g.y0 - g.tall * down, x = c.x + e.x * far, z = c.y + e.y * far
                         let on = share == 0.5 ? (bones[11].point(Vec3(x, y, z)) + bones[14].point(Vec3(-x, y, z))) * 0.5 : bones[side > 0 ? 11 : 14].point(Vec3(x * side, y, z))
                         t[j] += (on - t[j]) * (laid.at[s] * takes)
                     }
@@ -766,9 +783,16 @@ final class Kilt {
                 p[j] += (t[j] - p[j]) * keep[l]
             }
         }
+        for s in 0..<n {
+            for l in 1..<m {
+                // stiff when it hangs, but in a lap it folds, and folds open up
+                let i = s * m + l, r = up.at[i], w = across.at[i], folds = 1.6 * max(laid.at[s], laid.at[(s + 1) % n])
+                limits.at[i] = SIMD4(r * mix(0.92, 0.3, laid.at[s]), r * 1.05, w * 0.72, w * (1.08 + 0.14 * Float(l) + folds))
+            }
+        }
         for _ in 0..<4 {
-            for s in 0..<n { for l in 1..<m { tie(s, l) } }
-            for s in 0..<n { for l in 1..<m { push(s, l, scale) } }
+            for s in 0..<n { for l in 1..<m { tie(s * m + l, s < n - 1 ? (s + 1) * m + l : l, isTop: l == 1) } }
+            for s in 0..<n { for l in 1..<m { push(s, s * m + l) } }
         }
         // cloth does not stretch, and rubs where it lies on skin, which keeps folds from trembling
         let rub = 1 - exp(-60 * dt)
@@ -788,65 +812,80 @@ final class Kilt {
         }
     }
 
-    /// Keeps a point at its distance from the one above and from the next strand.
-    @inline(__always) private func tie(_ s: Int, _ l: Int) {
-        let p = at.at, i = s * Self.levels + l, d = p[i] - p[i - 1], far = max(length(d), 1e-6), r = up.at[i]
-        // stiff when it hangs, but in a lap it folds
-        let e = (clamp(far, r * mix(0.92, 0.3, laid.at[s]), r * 1.05) - far) / far
-        p[i] += d * (e * (l > 1 ? 0.7 : 1))
-        if l > 1 { p[i - 1] -= d * (e * 0.3) }
+    /// Keeps a point at its distance from the one above and from the one beside it, `j`.
+    @inline(__always) private func tie(_ i: Int, _ j: Int, isTop: Bool) {
+        let p = at.at, may = limits.at[i], d = p[i] - p[i - 1], far = max(length(d), 1e-6), e = (clamp(far, may.x, may.y) - far) / far
+        p[i] += d * (isTop ? e : e * 0.7)
+        if !isTop { p[i - 1] -= d * (e * 0.3) }
 
-        let j = (s + 1) % Self.strands * Self.levels + l, a = p[j] - p[i], wide = max(length(a), 1e-6), w = across.at[i], folds = 1.6 * max(laid.at[s], laid.at[j / Self.levels])  // which open up in a lap
-        let f = (clamp(wide, w * 0.72, w * (1.08 + 0.14 * Float(l) + folds)) - wide) / wide * 0.35
+        let a = p[j] - p[i], wide = max(length(a), 1e-6), f = (clamp(wide, may.z, may.w) - wide) / wide * 0.35
         p[j] += a * f
         p[i] -= a * f
     }
 
-    /// Out of the thighs and shins.
-    @inline(__always) private func push(_ s: Int, _ l: Int, _ scale: Float) {
-        let i = s * Self.levels + l
+    /// Point `i` of strand `s` out of the thighs and shins.
+    @inline(__always) private func push(_ s: Int, _ i: Int) {
         for q in 0..<4 {
-            let isShin = q & 1 == 1, side: Float = q < 2 ? 1 : -1, g = isShin ? shapes.1 : shapes.0, b = limbs.at[q], d = at.at[i] - b.bone.t
-            let t = (g.y0 - dot(b.y, d)) / (g.y0 - g.y1)
+            let b = limbs.at + q, g = b.pointee.shape, d = at.at[i] - b.pointee.bone.t, p = b.pointee.x * d.x + b.pointee.y * d.y + b.pointee.z * d.z
+            let t = (g.y0 - p.y) / g.tall
             guard t >= 0, t <= 1 else { continue }
-            let c = g.a + (g.b - g.a) * t, from = SIMD2(dot(b.x, d) * side - c.x, dot(b.z, d) - c.y), first = isShin ? 96 : 0
+            let c = g.a + g.way * t, from = SIMD2(p.x * g.side - c.x, p.z - c.y)
             // the folds of the groin and the knee give way
-            let firm = 1 - b.bent * max(0, 1 - t / 0.35)
+            let firm = 1 - b.pointee.bent * max(0, 1 - t / 0.35)
             var to = from
-            // a strand stays on its own side of the leg: when the leg has slipped out past it, it is brought back outside
-            let mine = side > 0 ? s : (Self.strands - s) % Self.strands, turned = Self.around[mine] + (Self.lapped[mine] - Self.around[mine]) * slid.at[s]
-            let own = turned / (turned.x * turned.x + turned.y * turned.y).squareRoot(), out = to.x * own.x + to.y * own.y
+            // when the leg has slipped out past a strand, that is brought back outside on its own side
+            let own = own.at[g.own + s], out = to.x * own.x + to.y * own.y
             if out < 0 {
-                let aside = to - own * out, w = (aside.x * aside.x + aside.y * aside.y).squareRoot(), r = (thickness(first, t, Float(mine)) + Self.gap) * firm
+                let mine = g.side > 0 || s == 0 ? s : Self.strands - s, aside = to - own * out, w = Self.size(aside), r = (thickness(g.first, t, Float(mine)) + Self.gap) * firm
                 // unless it is far behind, as the back of a shin is for cloth that lies on the thigh
                 if w < r { to += own * (smooth(r, r * 0.55, w) * smooth(-2.2 * r, -1.3 * r, out) * 0.5 * ((r * r - w * w).squareRoot() - out)) }
             }
-            let far = (to.x * to.x + to.y * to.y).squareRoot()
-            if far < g.widest + Self.gap {
-                let r = (thickness(first, t, atan2(to.x, to.y) / (2 * .pi) * 12) + Self.gap) * firm
+            let far = Self.size(to)
+            if far < g.reach {
+                let r = (thickness(g.first, t, Self.angle(to)) + Self.gap) * firm
                 if far < r { to = far > 1e-5 ? to * (r / far) : own * r }
             }
             let move = to - from
-            if move != .zero { at.at[i] += b.bone.x * (move.x * side) + b.bone.z * move.y }
+            if move != .zero { at.at[i] += b.pointee.bone.x * (move.x * g.side) + b.pointee.bone.z * move.y }
         }
     }
-    /// The directions of the strands, seen from above: to the left, and to the front.
-    private static let around: [SIMD2<Float>] = (0..<12).map { SIMD2(sin(Float($0) * .pi / 6), cos(Float($0) * .pi / 6)) }
-    /// The same on a raised thigh: the front strand hangs down between the two, and the next ones go over it to its outside.
-    private static let lapped: [SIMD2<Float>] = around.enumerated().map { i, e in
-        guard i < 4 else { return e }
-        let a: Float = [-1.55, -0.80, 0.25, 1.05][i]
-        return SIMD2(sin(a), cos(a))
+    @inline(__always) private static func size(_ a: SIMD2<Float>) -> Float { (a.x * a.x + a.y * a.y).squareRoot() }
+    /// From one direction towards another.
+    @inline(__always) private static func between(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ k: Float) -> SIMD2<Float> {
+        let c = a + (b - a) * k
+        return c / size(c)
     }
-    /// The same on a leg that has only begun to bend: seen from its own middle, not from the middle of the hips.
-    private static let fronts: [SIMD2<Float>] = around.enumerated().map { i, e in
-        guard i < 4 else { return e }
-        let a: Float = [-0.90, 0.05, 0.75, 1.45][i]
-        return SIMD2(sin(a), cos(a))
+    /// A direction as `thickness` wants it, -6...6.
+    @inline(__always) private static func angle(_ a: SIMD2<Float>) -> Float { atan2(a.x, a.y) / (2 * .pi) * 12 }
+
+    /// What never changes about a strand.
+    private struct Strand {
+        /// Its direction, seen from above: to the left, and to the front.
+        let around: SIMD2<Float>
+        /// The same on a raised thigh: the front strand hangs down between the two, and the next ones go over it to its outside.
+        let lapped: SIMD2<Float>
+        /// The same on a leg that has only begun to bend: seen from its own middle, not from the middle of the hips.
+        let fronts: SIMD2<Float>
+        /// Where the wind lifts it.
+        let sine: Float, cosine: Float
+        /// The one in its place on the other side.
+        let mirrored: Int
     }
+    private static let strand: Room<Strand> = {
+        func way(_ a: Float) -> SIMD2<Float> { SIMD2(sin(a), cos(a)) }
+        func strand(_ s: Int) -> Strand {
+            let a = Float(s) / Float(strands) * 2 * .pi, around = way(Float(s) * .pi / 6), isFront = s < 4
+            return Strand(
+                around: around, lapped: isFront ? way([-1.55, -0.80, 0.25, 1.05][s]) : around, fronts: isFront ? way([-0.90, 0.05, 0.75, 1.45][s]) : around,
+                sine: sin(a), cosine: cos(a), mirrored: (strands - s) % strands)
+        }
+        let all = Room(strands, strand(0))
+        for s in 1..<strands { all.at[s] = strand(s) }
+        return all
+    }()
     /// How thick a leg is at height `t`, 0...1, in direction `a`, 12 all round.
     @inline(__always) private func thickness(_ first: Int, _ t: Float, _ a: Float) -> Float {
-        let h = t * 7, m = min(Int(h), 6), d = a < 0 ? a + 12 : a, n = Int(d) % 12, k = (n + 1) % 12, r = thick.at + (first + m * 12), w = d - d.rounded(.down)
+        let h = t * 7, m = min(Int(h), 6), d = a < 0 ? a + 12 : a, whole = Int(d), n = whole < 12 ? whole : 0, k = n < 11 ? n + 1 : 0, r = thick.at + (first + m * 12), w = d - Float(whole)
         return mix(mix(r[n], r[k], w), mix(r[12 + n], r[12 + k], w), h - Float(m))
     }
 }

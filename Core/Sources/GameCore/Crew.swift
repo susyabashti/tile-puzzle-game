@@ -292,6 +292,7 @@ public final class Crew {
     public func reset() {
         isGathered = false
         (rescue, dropped) = (nil, nil)
+        time = 0
         rush = 1
         isLate = false
         for w in workers {

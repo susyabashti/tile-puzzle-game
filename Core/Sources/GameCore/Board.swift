@@ -72,7 +72,10 @@ public final class Board {
 
     public func deal(_ level: Level) {
         dice = Dice(seed: level.seed)
+        // left to run on, it would get coarser and coarser and stand still after a day
+        time = 0
         swaps = []
+        births = []
         wrathAt = []
         events = []
         hint = nil

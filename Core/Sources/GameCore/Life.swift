@@ -124,8 +124,9 @@ public final class Life {
     private var strain: Float = 0
     /// The muscles as they are now: they take a moment to tighten.
     private var flexed = SIMD64<Float>.zero
-    /// How far each shape has been let in.
-    private var shares = SIMD32<Float>.zero
+    /// The shapes of face, breath and hands by their numbers in the resource file: how much of each is asked for, and how far it has been let in.
+    private static let shapeCount = 24
+    private let wanted = Room(shapeCount, Float(0)), shares = Room(shapeCount, Float(0))
 
     private enum Stage { case work, busy, spent, eased, rest }
     private var stage = Stage.rest
@@ -300,32 +301,42 @@ public final class Life {
     private func flex(_ dt: Float, _ b: UnsafePointer<Bone>, _ doing: Doing) {
         strain += (clamp(0.10 + 0.30 * effort + 0.55 * doing.load) - strain) * ease(dt, 0.09)
         let shapes = Bends(b).shapes(load: doing.load, effort: effort, grip: SIMD2(hands.x, hands.y), hold: hands.z), now = ease(dt, 0.07), shake = 1 + 0.05 * strain * noise(time * 9, 5)
-        flexed += (shapes - flexed) * now
-        body = flexed * shake
+        // eight at a time: the compiler takes wider vectors apart and works out one number after the other
+        withUnsafeBytes(of: shapes) { shapes in
+            withUnsafeMutableBytes(of: &flexed) { flexed in
+                withUnsafeMutableBytes(of: &body) { body in
+                    let shapes = shapes.bindMemory(to: SIMD8<Float>.self), flexed = flexed.bindMemory(to: SIMD8<Float>.self), body = body.bindMemory(to: SIMD8<Float>.self)
+                    for k in 0..<(BodyShape.allCases.count * 2 + 7) / 8 {
+                        flexed[k] += (shapes[k] - flexed[k]) * now
+                        body[k] = (flexed[k] * shake).clamped(lowerBound: .zero, upperBound: .one)
+                    }
+                }
+            }
+        }
         for i in 0..<BodyShape.biceps.rawValue * 2 { body[i] = shapes[i] }
         for i in 0..<2 { body[BodyShape.relax.rawValue * 2 + i] = shapes[BodyShape.relax.rawValue * 2 + i] }
-        body.clamp(lowerBound: .zero, upperBound: .one)
     }
 
     /// How much each shape matters when there are too many: hands on things first, small stuff last.
-    private static let ranks: SIMD32<Float> = {
-        var r = SIMD32<Float>(repeating: 2)  // moods
-        for (i, x) in [(2, 1.5), (3, 0.5), (4, 0.5), (15, 0.7), (16, 0.5), (17, 0.5), (18, 0.6), (20, 4), (21, 4), (22, 4), (23, 4)] as [(Int, Float)] { r[i] = x }
+    private static let ranks: Room<Float> = {
+        let r = Room(shapeCount, Float(2))  // moods
+        for (i, x) in [(2, 1.5), (3, 0.5), (4, 0.5), (15, 0.7), (16, 0.5), (17, 0.5), (18, 0.6), (20, 4), (21, 4), (22, 4), (23, 4)] as [(Int, Float)] { r.at[i] = x }
         return r
     }()
     private func mixTargets(_ dt: Float) {
-        var all = face.shapes
+        let all = wanted.at, shares = shares.at, ranks = Self.ranks.at
+        withUnsafeBytes(of: face.shapes) { all.update(from: $0.bindMemory(to: Float.self).baseAddress!, count: Self.shapeCount) }
         all[17] = breath.air
         all[18] = strain * (1 + 0.05 * strain * noise(time * 9, 5))
         for i in 0..<4 { all[20 + i] = hands[i] }
-        all.clamp(lowerBound: .zero, upperBound: .one)
+        for i in 0..<Self.shapeCount { all[i] = clamp(all[i]) }
 
         // two places are kept for the lids, so that a blink never pushes anything out: which six of the others matter most?
         let places = 6, change = dt / 0.08
         var order = SIMD8<UInt32>.zero, best = SIMD8<Float>.zero, isWanted: UInt32 = 0
         for i in 2..<24 where all[i] > 0.004 {
             // whoever has a place defends it
-            let score = all[i] * Self.ranks[i] * (shares[i] > 0 ? 1.15 : 1)
+            let score = all[i] * ranks[i] * (shares[i] > 0 ? 1.15 : 1)
             var at = places
             while at > 0, score > best[at - 1] {
                 (best[at], order[at]) = (best[at - 1], order[at - 1])

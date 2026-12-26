@@ -111,6 +111,7 @@ final class Game {
 
     private var shake: Float = 0
     private var pointer = SIMD2<Float>.zero
+    private var isLeaning = false
     private var sway = SIMD2<Float>.zero
     private var gems = SIMD4<Float>.zero
     private var patience: Float = 1
@@ -122,6 +123,8 @@ final class Game {
     /// Chance, for whatever stones do: with the same seed a level goes, and sounds, the same again.
     private var dice: Dice
     var sound: Sound?
+    /// Hears of every sound as it is made, and how loud it is meant to be, for whoever wants it to be felt as well.
+    var onRing: ((Sound.Name, Float) -> Void)?
     /// Time is only being skipped: nobody hears what happens in it.
     private var isSkipping = false
     /// The rune that was moved last.
@@ -189,7 +192,7 @@ final class Game {
     }
     private func settleDown() {
         guard aspect > 0 else { return }
-        let distance: Float = 13.1 / 2 / tan(12 * .pi / 180), half = 6.55 * aspect
+        let distance = Self.distance(aspect), half = Self.height(aspect) / 2 * aspect
         halfWidth = half
         switch model {
         case .pyramid:
@@ -341,7 +344,7 @@ final class Game {
         updateCovers(1)
         site.begin(layer: layer, loads: loads)
         crew.reset()
-        crew.fit(halfWidth: 6.55 * aspect)
+        crew.fit(halfWidth: halfWidth)
         stage = .playing
         broken = 0
         stonesMade = 0
@@ -445,7 +448,7 @@ final class Game {
     private var hold: Hold?
 
     func point(at screen: SIMD2<Float>?, _ camera: Camera) {
-        pointer = screen ?? .zero
+        if !isLeaning { pointer = screen ?? .zero }
         board.hovered = isWaiting || board.isLocked ? nil : screen.flatMap { rune(under: $0, camera) }
     }
     private func spot(_ screen: SIMD2<Float>, _ camera: Camera) -> SIMD2<Float> {
@@ -469,7 +472,7 @@ final class Game {
         board.selected = r
     }
     func move(_ screen: SIMD2<Float>, _ camera: Camera) {
-        pointer = screen
+        if !isLeaning { pointer = screen }
         hold?.now = spot(screen, camera)
     }
     func release() {
@@ -480,6 +483,18 @@ final class Game {
         let along = amount(h, d), quick = time - h.began < 0.25
         board.endDrag(commit: along > (quick ? 0.16 : 0.34))
         board.selected = nil
+    }
+    /// The hold ends and nothing was meant by it.
+    func forget() {
+        guard let h = hold else { return }
+        hold = nil
+        if !h.isSpent, h.direction != nil { board.endDrag(commit: false) }
+        board.selected = nil
+    }
+    /// The camera follows how the device is held (-1...1) and no longer the pointer.
+    func lean(_ p: SIMD2<Float>) {
+        isLeaning = true
+        pointer = p
     }
     private func amount(_ h: Hold, _ d: SIMD2<Int>) -> Float { simd_dot(h.now - h.from, SIMD2(Float(d.x), Float(d.y))) }
 
@@ -516,7 +531,9 @@ final class Game {
 
     /// Lets something be heard from where it happens: to the left or to the right, and softer the farther it is away.
     private func ring(_ name: Sound.Name, step: Int = 0, at p: SIMD3<Float>? = nil, volume: Float = 1, pitch: Float = 1, after: Float = 0) {
-        guard let sound, !isSkipping else { return }
+        guard !isSkipping else { return }
+        onRing?(name, volume)
+        guard let sound else { return }
         if let p {
             sound.play(name, step: step, volume: volume * nearness(p), side: lens.project(p).x, pitch: pitch, after: after)
         } else {
@@ -524,7 +541,7 @@ final class Game {
         }
     }
     /// 1 for whatever happens on the board, seen from where the camera stands while playing. The work at the wonder is about half as loud from there.
-    private func nearness(_ p: SIMD3<Float>) -> Float { clamp(powf(30.8 / max(simd_distance(p, lens.position), 1), 1.5), 0.15, 1.15) }
+    private func nearness(_ p: SIMD3<Float>) -> Float { clamp(powf(max(30.8, isUpright ? Self.distance(aspect) : 0) / max(simd_distance(p, lens.position), 1), 1.5), 0.15, 1.15) }
 
     /// A star is spent. It is heard once, however many bridges it throws.
     private func ringStar(_ p: SIMD3<Float>) {
@@ -1062,7 +1079,7 @@ final class Game {
     }
     private(set) var view = View.board
     /// The finished wonder is seen from beyond the temple, which is left out then.
-    private var seesBoard: Bool { view != .finished }
+    private var seesBoard: Bool { isUpright ? stand.open < 1 : view != .finished }
     private var from: Camera?
     private var turned: Float = 1
     private var turning: Float = 1
@@ -1074,6 +1091,7 @@ final class Game {
     func look(at v: View, over seconds: Float = 0) {
         guard v != view || seconds == 0 else { return }
         from = seconds > 0 ? lens : nil
+        stoodAt = stand
         turned = seconds > 0 ? 0 : 1
         turning = max(seconds, 0.01)
         view = v
@@ -1089,8 +1107,9 @@ final class Game {
             let x: Float = 2.8 + sway.x * 0.5 * calm, y: Float = -2.75 + sway.y * 0.3 * calm
             return Camera(position: [x, y, 20.5 * 1.547 / max(aspect, 1.2)], target: [2.8, -2.95, 0], near: 4, aspect: aspect)
         case .wonder(let aside):
-            // far enough for the tallest; whatever stands nearer than the yard, such as the temple, is not in the way
-            let k = max(1, (site.tall + 1.6) / 8.6), far = max(25.5, 13.2 / (0.425 * aspect)) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+            // far enough for the tallest, and in a squarer picture for the list of levels to stand beside it;
+            // whatever stands nearer than the yard, such as the temple, is not in the way
+            let k = max(1, (site.tall + 1.6) / 8.6), far = 25.5 * max(1, 1.547 / aspect) * k, a = -0.20 + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
             let right = SIMD3<Float>(cos(a), 0, -sin(a)), out = SIMD3<Float>(sin(a), 0, cos(a)), c = site.centre - right * (aside * 0.425 * far * aspect)
             // looks down a little more when the crew in front of the wonder would lose its feet
             var low: Float = 0
@@ -1110,8 +1129,41 @@ final class Game {
         }
     }
 
+    // An upright picture has the board below, as wide as it can be, and above its cornice a second picture of the wonder and those
+    // who build it. When a level is done, the temple sinks away and the wonder has all of the screen.
+
+    private var isUpright: Bool { aspect < 1 }
+    /// How far the temple has sunk away (0...1), and how far above the ground at the wonder the middle of the screen is.
+    private struct Stand { var open: Float = 0, middle: Float = -0.8 }
+    private var stoodAt = Stand()
+    private var stand: Stand {
+        let isBoard = view == .board || view == .crew, to = Stand(open: isBoard ? 0 : 1, middle: view == .finished ? 1.2 : showsLevels ? -0.2 : runsItself ? 1.5 : -0.8)
+        guard turned < 1 else { return to }
+        let k = turned * turned * turned * (turned * (turned * 6 - 15) + 10)
+        return Stand(open: mix(stoodAt.open, to.open, k), middle: mix(stoodAt.middle, to.middle, k))
+    }
+    /// How much of an upright picture, from the top, belongs to the wonder.
+    private static func share(_ aspect: Float, open: Float) -> Float {
+        let h = height(aspect)
+        return mix((middle(aspect) + h / 2 - 5.42) / h, 1, open)
+    }
+    /// The wonder in an upright picture: near and rather close above the temple, or from further away once it fills the screen.
+    private func uprightLens(_ s: Stand, life: Float) -> Camera {
+        let calm: Float = (isCalm ? 0.35 : 1) * life, k = s.open, c = site.centre
+        let near = 34 * max(1, (site.tall + 1.6) / 8.6), far = max(13.8 / (0.4252 * aspect), 58) * max(1, (site.tall + 1.6) / 11)
+        let away = mix(near, far, k), a = mix(-0.15, -0.20, k) + (sway.x * 0.10 + 0.05 * sin(time * 0.12)) * calm
+        let y = mix(3 * near / 34, s.middle, k), up = mix(3, away * 0.08, k) + sway.y * 0.6 * calm
+        return Camera(position: c + SIMD3(sin(a) * away, y + up, cos(a) * away), target: c + SIMD3(0, y, 0), near: 6, aspect: aspect / Self.share(aspect, open: k))
+    }
+
+    /// How much of the world the picture shows from top to bottom, where the board is. A little more on the squarer screen of a tablet,
+    /// so that there is room beside the temple. Held upright, the board reaches from side to side.
+    static func height(_ aspect: Float) -> Float { aspect < 1 ? max(9.9 / max(aspect, 0.1), 16.8) : 13.1 * clamp(1.547 / aspect, 1, 1.1) }
+    /// The middle of that. An upright picture ends so far below the crew that the score has room under them.
+    private static func middle(_ aspect: Float) -> Float { aspect < 1 ? height(aspect) * (0.5 - 142 / 1344) - 6.4 : -0.62 }
+    private static func distance(_ aspect: Float) -> Float { height(aspect) / 2 / tan(12 * .pi / 180) }
     static func camera(aspect: Float, sway: SIMD2<Float> = .zero, shake: Float = 0, time: Float = 0) -> Camera {
-        let height: Float = 13.1, distance = height / 2 / tan(12 * .pi / 180), cy: Float = -0.62, j = shake * 0.13
+        let distance = distance(aspect), cy = middle(aspect), j = shake * 0.13
         return Camera(
             position: [sway.x * 1.5 + sin(time * 71) * j, cy + 0.5 + sway.y * 0.8 + cos(time * 83) * j, distance],
             target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - 15, aspect: aspect)
@@ -1126,11 +1178,20 @@ final class Game {
             lens.target = mix(from.target, lens.target, k)
             lens.near = mix(from.near, lens.near, k)
         }
-        var s = Scene(camera: lens, steadyCamera: Self.camera(aspect: aspect))
+        var above: Scene.Above?
+        if isUpright {
+            let p = stand, wonder = uprightLens(p, life: 1), share = Self.share(aspect, open: p.open), sunk = (share - Self.share(aspect, open: 0)) * Self.height(aspect)
+            lens = Self.camera(aspect: aspect, sway: sway * (isCalm ? 0.35 : 1), shake: shakes ? shake * (isCalm ? 0.35 : 1) : 0, time: time)
+            lens.position.y += sunk
+            lens.target.y += sunk
+            if p.open < 1 { above = Scene.Above(camera: wonder, share: share) } else { lens = wonder }
+        }
+        var s = Scene(camera: lens, steadyCamera: Self.camera(aspect: isUpright ? 1 : aspect))
+        s.above = above
         s.hour = heldHour ?? hour
         if view == .finished, hasMountains {
             // it climbs out from behind the mountains, to the right of the name
-            let low = s.steadyCamera.ray(heavens(s.hour).moon), high = aim(life: 0).ray([0.862, 0.72])
+            let low = s.steadyCamera.ray(heavens(s.hour).moon), high = isUpright ? uprightLens(stand, life: 0).ray([0.55, 0.62]) : aim(life: 0).ray([0.862, 0.72])
             s.moon = simd_normalize(mix(low, high, k))
         }
         s.time = time

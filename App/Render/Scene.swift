@@ -11,6 +11,13 @@ struct Scene {
     }
 
     var camera: Camera
+    /// What an upright picture shows above the temple: the wonder, as another camera sees it.
+    struct Above {
+        var camera: Camera
+        /// How much of the picture it takes, from the top.
+        var share: Float
+    }
+    var above: Above?
     /// The same camera without the sway that follows the pointer, so sun and moon stay put.
     var steadyCamera: Camera
     /// Where the moon stands when the hour alone does not decide it.
@@ -58,6 +65,25 @@ struct Scene {
     var isHidden = false
     /// The interface.
     var flats: [Flat] = []
+}
+
+extension Scene {
+    /// What another camera sees once the temple is out of the way: neither the board nor anything that happens on it or before it.
+    func beyondTemple(_ camera: Camera) -> Scene {
+        func isBeyond(_ i: InstanceData) -> Bool { i.model.columns.3.z < -3 }
+        var s = self
+        s.camera = camera
+        s.above = nil
+        s.showsTemple = false
+        s.runes = runes.map { $0.filter(isBeyond) }  // the keystones that are set in the wonder stay
+        s.slabs = slabs.map { _ in [] }
+        s.shards = []
+        s.contacts = []
+        s.blocks = blocks.filter(isBeyond)
+        s.chips = chips.filter(isBeyond)
+        s.particles = particles.filter { $0.positionSize.z < -3 }
+        return s
+    }
 }
 
 extension InstanceData {

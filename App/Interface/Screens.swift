@@ -7,7 +7,7 @@ extension Director {
     func write(_ s: Scene, isLive: Bool) {
         let w = canvas.window
         if screen == .map || screen == .journeyDone, let map = pictures.get(screen == .map ? "map-day" : "map-night") {
-            canvas.picture(map, canvas.cover)
+            canvas.picture(map, mapBox)
             let edge: Ink = screen == .map ? Ink(0x140802, 0.42) : Ink(0x040412, 0.62)
             canvas.glow(w, edge.faded(0), edge, reach: [1.5, 1.45], at: [0.53, 0.53])
         }
@@ -18,33 +18,34 @@ extension Director {
         canvas.group(alpha: alpha, shift: [0, canvas.isStill ? 0 : (1 - alpha) * 14], live: isLive) {
             if let top = sheets.last {
                 switch top {
-                case .paused: paused()
-                case .strike: strike()
-                case .help: help()
-                case .settings: choices()
-                case .startOver: startOverSheet()
+                case .paused: canvas.isUpright ? uprightPaused() : paused()
+                case .strike: canvas.isUpright ? uprightStrike() : strike()
+                case .help: canvas.isUpright ? uprightHelp() : help()
+                case .settings: canvas.isUpright ? uprightChoices() : choices()
+                case .startOver: canvas.isUpright ? uprightStartOver() : startOverSheet()
                 }
                 return
             }
             switch screen {
-            case .title: title()
-            case .map: map()
-            case .stages(let w): stages(w, s)
+            case .title: canvas.isUpright ? uprightTitle() : title()
+            case .map: canvas.isUpright ? uprightMap() : map()
+            case .stages(let w): canvas.isUpright ? uprightStages(w) : stages(w, s)
             case .play: break
-            case .levelDone: levelDone()
-            case .wonderDone: wonderDone()
-            case .journeyDone: journeyDone()
+            case .levelDone: canvas.isUpright ? uprightLevelDone() : levelDone()
+            case .wonderDone: canvas.isUpright ? uprightWonderDone() : wonderDone()
+            case .journeyDone: canvas.isUpright ? uprightJourneyDone() : journeyDone()
             }
         }
         if veil > 0 { canvas.shade(w.grown(2), Ink(0x080302, smooth(0, 1, veil)), Ink(0x080302, smooth(0, 1, veil))) }
     }
 
-    private var left: Float { canvas.window.x }
-    private var right: Float { canvas.window.x + canvas.window.w }
-    private var upper: Float { canvas.window.y + top }
-    private func number(_ n: Int) -> String { n.formatted(.number) }
-    private func time(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
-    private func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(number(n)) \(n == 1 ? one : many)" }
+    var left: Float { canvas.window.x + edges.left }
+    var right: Float { canvas.window.x + canvas.window.w - edges.right }
+    var upper: Float { canvas.window.y + edges.top }
+    var lower: Float { canvas.window.y + canvas.window.h - edges.bottom }
+    func number(_ n: Int) -> String { n.formatted(.number) }
+    func time(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
+    func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(number(n)) \(n == 1 ? one : many)" }
 
     // MARK: Title
 
@@ -64,16 +65,24 @@ extension Director {
         if canvas.button("map", "Journey map", 330, 522) { turn(dark: true) { self.showMap() } }
         if canvas.button("help", "How to play", 330, 602) { open(.help) }
         if canvas.button("settings", "Settings", 330, 682) { open(.settings) }
-        if canvas.button("quit", "Quit", 330, 762) { onQuit?() }
+        if let onQuit, canvas.button("quit", "Quit", 330, 762) { onQuit() }  // only a Mac app is quit by its own button
     }
 
     // MARK: Journey map
 
-    /// Where the names stand on the map, in the design.
-    private static let spots: [SIMD2<Float>] = [[978, 1015], [1566, 742], [462, 124], [166, 548], [590, 530], [832, 672], [616, 856]]
+    /// The picture of the map is as wide as the wide design, and reaches past it at the top and the bottom for squarer windows.
+    private static let mapSize = SIMD2<Float>(1728, 1436), aboveMap: Float = 114
+    /// Where the names stand on the map, in the wide design.
+    static let spots: [SIMD2<Float>] = [[978, 1015], [1566, 742], [462, 124], [166, 548], [590, 530], [832, 672], [616, 856]]
+    /// Where the picture of the map lies. A window that is too narrow for all of it shows what `mapMiddle` says.
+    var mapBox: Box {
+        let w = canvas.window, k = max(w.w / Self.mapSize.x, w.h / Self.mapSize.y), s = Self.mapSize * k
+        let x = clamp(w.middle.x - mapMiddle * k, w.x + w.w - s.x, w.x), y = clamp(w.middle.y - (Self.aboveMap + Canvas.wide.y / 2) * k, w.y + w.h - s.y, w.y)
+        return Box(x, y, s.x, s.y)
+    }
     private func onMap(_ p: SIMD2<Float>) -> SIMD2<Float> {
-        let c = canvas.cover, k = c.w / Canvas.size.x
-        return SIMD2(c.x, c.y) + p * k
+        let b = mapBox, k = b.w / Self.mapSize.x
+        return SIMD2(b.x, b.y) + SIMD2(p.x, p.y + Self.aboveMap) * k
     }
 
     private func map() {
@@ -84,11 +93,29 @@ extension Director {
         canvas.text("\(progress.built) of \(Journey.count) levels built", head.x - 310, head.y + 70, 620, size: 24, .pale, .middle, cast: .soft(.night))
         if progress.lap > 0 { canvas.text("The second journey", head.x - 310, head.y + 102, 620, size: 21, .gold, .middle, cast: .soft(.night)) }
 
+        names()
+
+        // the wonder that is next
+        let now = progress.wonder, x = right - 492, y = lower - 337, isReady = now.rawValue < Self.ready, stages = progress.stagesBuilt(of: now)
+        canvas.halo(.mapPanel, Box(x, y, 460, 312), blur: 14, Ink(0x180800, 0.5), drop: 8)
+        canvas.part(.mapPanel, x, y)
+        canvas.text(now.name, x + 30, y + 54, 400, size: now.name.count > 26 ? 25 : 28, .cream, .middle)
+        canvas.text(isReady ? "Level \(min(stages + 1, 7)) of \(Wonder.levels)" : "Its builders are still on their way", x + 44, y + 94, 372, size: 21, .sand, .middle)
+        for i in 0..<Wonder.levels {
+            canvas.part(.medal(i < stages ? .built : i == stages && isReady ? .now : .ahead), x + 77 + Float(i) * 45, y + 136, 36, 36)
+        }
+        let to = isReady ? now : .giza
+        if canvas.button("go", isReady ? "Go to \(now.place)" : "Back to Giza", x + 110, y + 196, .goldSmall, isDefault: true) { turn(dark: true) { self.showStages(to) } }
+    }
+
+    /// The name of every wonder, where it stands on the map.
+    func names() {
         let now = progress.wonder
         for w in Wonder.allCases {
             let at = onMap(Self.spots[w.rawValue]), isBuilt = progress.isBuilt(w), isReady = w.rawValue < Self.ready
             if w == now, isReady, !isBuilt {
-                if canvas.button("wonder\(w.rawValue)", w.place, at.x - 120, at.y - 31, .goldSmall) { turn(dark: true) { self.showStages(w) } }
+                let size = Canvas.measures(.goldSmall, isUpright: canvas.isUpright)
+                if canvas.button("wonder\(w.rawValue)", w.place, at.x - size.x / 2, at.y - size.y / 2, .goldSmall) { turn(dark: true) { self.showStages(w) } }
                 continue
             }
             let b = Box(at.x - 115, at.y - 29, 230, 58), wide = canvas.width(w.place, size: 22), start = at.x - (wide + 30) / 2
@@ -104,18 +131,6 @@ extension Director {
                 draw(0, 1)
             }
         }
-
-        // the wonder that is next
-        let x = right - 492, y = canvas.window.y + canvas.window.h - 337, isReady = now.rawValue < Self.ready, stages = progress.stagesBuilt(of: now)
-        canvas.halo(.mapPanel, Box(x, y, 460, 312), blur: 14, Ink(0x180800, 0.5), drop: 8)
-        canvas.part(.mapPanel, x, y)
-        canvas.text(now.name, x + 30, y + 54, 400, size: now.name.count > 26 ? 25 : 28, .cream, .middle)
-        canvas.text(isReady ? "Level \(min(stages + 1, 7)) of \(Wonder.levels)" : "Its builders are still on their way", x + 44, y + 94, 372, size: 21, .sand, .middle)
-        for i in 0..<Wonder.levels {
-            canvas.part(.medal(i < stages ? .built : i == stages && isReady ? .now : .ahead), x + 77 + Float(i) * 45, y + 136, 36, 36)
-        }
-        let to = isReady ? now : .giza
-        if canvas.button("go", isReady ? "Go to \(now.place)" : "Back to Giza", x + 110, y + 196, .goldSmall, isDefault: true) { turn(dark: true) { self.showStages(to) } }
     }
 
     // MARK: A wonder and its seven levels
@@ -196,6 +211,7 @@ extension Director {
     private func playing(_ s: Scene, isLive: Bool) {
         let w = game.number / Wonder.levels, wonder = Wonder(rawValue: w) ?? .giza, a = smooth(0, 1, hud), b = game.board
         if settings.marks, sheets.isEmpty { marks(s) }
+        if canvas.isUpright { return uprightPlaying(wonder, isLive: isLive, a) }
         canvas.group(alpha: a, shift: [canvas.isStill ? 0 : (a - 1) * 60, 0], live: isLive && a > 0.6) {
             let x = left + 28, y = upper + 28
             canvas.halo(.hudPanel, Box(x, y, 320, 446), blur: 14, Ink(0x180800, 0.5), drop: 8)
@@ -218,26 +234,26 @@ extension Director {
         }
         if case .building = game.phase, sheets.isEmpty, a < 0.05 {
             canvas.group(live: isLive) {
-                if canvas.button("skip", "Skip", right - 272, canvas.window.y + canvas.window.h - 94, .small, isCancel: true) { hurry() }
+                if canvas.button("skip", "Skip", right - 272, lower - 94, .small, isCancel: true) { hurry() }
             }
         }
         wrath()
     }
-    private func wrath() {
+    func wrath() {
         let t = game.sinceWrath
         guard t < 1.3, sheets.isEmpty else { return }
         let a = clamp(t / 0.16) * clamp((1.3 - t) / 0.35), grow: Float = canvas.isStill ? 1 : 1 + 0.35 * powf(1 - clamp(t / 0.28), 3) + 0.02 * t
         canvas.group(alpha: a, zoom: grow, live: false) {
-            canvas.glow(Box(300, 380, 1132, 320), Ink(0x260C02, 0.6), Ink(0x260C02, 0))
-            let b = Box(437, 452, 854, 180)
-            canvas.halo(.wrath, b, blur: 30, Ink(0x1E0800, 0.95), strength: 1.7)
-            canvas.halo(.wrath, b, blur: 7, Ink(0xFF8A1E, 0.8))
-            canvas.picture(canvas.kit.texture(.wrath), b)
+            let words = canvas.isUpright ? Part.uprightWrath : .wrath, b = canvas.isUpright ? Box(10, 668, 600, 240) : Box(437, 452, 854, 180)
+            canvas.glow(canvas.isUpright ? Box(-60, 560, 740, 460) : Box(300, 380, 1132, 320), Ink(0x260C02, 0.6), Ink(0x260C02, 0))
+            canvas.halo(words, b, blur: 30, Ink(0x1E0800, 0.95), strength: 1.7)
+            canvas.halo(words, b, blur: 7, Ink(0xFF8A1E, 0.8))
+            canvas.picture(canvas.kit.texture(words), b)
         }
     }
     /// One to six dots in a corner of every rune.
     private func marks(_ s: Scene) {
-        let cell = canvas.window.h / 13.1
+        let cell = canvas.window.h / Game.height(canvas.window.w / canvas.window.h)
         for m in game.marks() {
             let at = canvas.point(onScreen: s.camera.project(m.at)), n = m.kind + 1, k = cell / 85, columns = min(n, 3), rows = (n + 2) / 3
             let w = (Float(columns) * 8 + 6) * k, h = (Float(rows) * 8 + 6) * k, x = at.x + 31 * k - w, y = at.y + 31 * k - h
@@ -260,11 +276,11 @@ extension Director {
         if canvas.button("settings", "Settings", x + 70, y + 432) { open(.settings) }
         if canvas.button("leave", "Leave level", x + 70, y + 510) { leave() }
     }
-    private func again() {
+    func again() {
         let n = game.number
         turn(dark: true) { self.play(n) }
     }
-    private func leave() {
+    func leave() {
         let n = game.number
         turn(dark: true) { self.showStages(Journey.wonder(of: n), stage: n % Wonder.levels) }
     }
@@ -307,25 +323,25 @@ extension Director {
     }
 
     private func wonderDone() {
-        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, 44, 1300, 170), words = Part.wonders[wonder.rawValue]
+        let w = canvas.window, wonder = Journey.wonder(of: result.number), b = Box(214, w.y + 44, 1300, 170), words = Part.wonders[wonder.rawValue]
         // the pyramid leaves room above it; the others reach up to their names
-        let y = wonder == .giza ? 278 : w.y + w.h - 106
+        let y = wonder == .giza ? w.y + 278 : lower - 106
         canvas.shade(Box(w.x, w.y, w.w, 460), Ink(0x030618, 0.45), Ink(0x030618, 0))
         if wonder != .giza { canvas.shade(Box(w.x, w.y + w.h - 200, w.w, 200), Ink(0x030618, 0), Ink(0x030618, 0.6)) }
         canvas.halo(words, b, blur: 18, Ink(0x000210, 0.8), drop: 8)
         canvas.picture(canvas.kit.texture(words), b)
-        canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
+        canvas.text("Finished at last. \(Wonder.levels) levels, \(number(progress.points(for: wonder))) points.", 364, w.y + 206, 1000, size: 30, .cream, .middle, cast: .soft(Ink(0x000210, 0.95)))
         let goes = progress.isComplete ? "See the whole journey" : wonder.next.map { "Travel to \($0.place)" } ?? "Journey map"
         if canvas.button("go", goes, 492, y, .gold, isDefault: true) { turn(dark: true) { self.showMap() } }
         if canvas.button("again", "Build it again", 876, y + 9, isCancel: true) { turn(dark: true) { self.showStages(wonder, stage: 0) } }
     }
 
     private func journeyDone() {
-        let words = Part.allSeven, b = Box(560, 62, 900, 118)
+        let words = Part.allSeven, top = canvas.window.y, b = Box(560, top + 62, 900, 118)
         canvas.halo(words, b, blur: 14, Ink(0x000210, 0.95), drop: 6)
         canvas.picture(canvas.kit.texture(words), b)
-        canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))
-        let x = right - 532, y = canvas.window.y + canvas.window.h - 371
+        canvas.text("All \(Journey.count) levels built, \(number(progress.points)) points", 610, top + 176, 800, size: 26, .pale, .middle, cast: .soft(Ink(0x000210)))
+        let x = right - 532, y = lower - 371
         canvas.halo(.secondPanel, Box(x, y, 500, 346), blur: 14, Ink(0x000008, 0.6), drop: 8)
         canvas.part(.secondPanel, x, y)
         canvas.text("The second journey", x + 50, y + 58, 400, size: 34, .cream, .middle, height: 1.1)
@@ -400,7 +416,11 @@ extension Director {
             _ = canvas.slider(id, t, r + 184, y + hy - 6, &v)
         }
         head(l, 150, "Picture")
+        #if os(macOS)
         toggle("full", l, 212, "Full screen", "", &s.isFullScreen)
+        #else
+        toggle("taps", l, 212, "Vibration", "", &s.taps)
+        #endif
         toggle("fast", l, 280, "Up to 120 frames a second", "Smoothest on a ProMotion display", &s.isFast)
         toggle("hdr", l, 372, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
         toggle("fine", l, 464, "Highest detail", "Turn off to save battery", &s.isFinest)

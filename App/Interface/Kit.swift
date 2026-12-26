@@ -22,7 +22,10 @@ struct Part: Hashable {
     enum Stuff: Float { case gold = 0, lapis }
     static func button(_ w: Float, _ h: Float, _ stuff: Stuff, seed: Float = 1) -> Part { Part(kind: Kind.button, width: w, height: h, tone: stuff.rawValue, seed: seed) }
     static func pill(_ w: Float, _ h: Float, _ stuff: Stuff, seed: Float = 1) -> Part { Part(kind: Kind.button, width: w, height: h, tone: stuff.rawValue, rim: 2, seed: seed) }
-    static func panel(_ w: Float, _ h: Float, seed: Float) -> Part { Part(kind: Kind.panel, width: w, height: h, rim: w > 1000 ? 0.24 : w >= 500 && h > 400 ? 0.2 : 0.17, seed: seed) }
+    /// A low panel has no room for the fine gold line within its frame.
+    static func panel(_ w: Float, _ h: Float, seed: Float, rim: Float? = nil, hasLine: Bool = true) -> Part {
+        Part(kind: Kind.panel, width: w, height: h, tone: hasLine ? 1 : 0, rim: rim ?? (w > 1000 ? 0.24 : w >= 500 && h > 400 ? 0.2 : 0.17), seed: seed)
+    }
     static func cartouche(_ w: Float, _ h: Float, seed: Float = 2) -> Part { Part(kind: Kind.cartouche, width: w, height: h, seed: seed) }
     static func trough(_ w: Float, _ h: Float) -> Part { Part(kind: Kind.trough, width: w, height: h) }
     static func filling(_ w: Float, _ h: Float) -> Part { Part(kind: Kind.filling, width: w, height: h) }
@@ -49,9 +52,11 @@ struct Part: Hashable {
     static let lowPanel = Part.panel(700, 480, seed: 6), donePanel = Part.panel(620, 644, seed: 3), secondPanel = Part.panel(500, 346, seed: 9), widePanel = Part.panel(1320, 900, seed: 5)
     static let plate = Part.cartouche(318, 56, seed: 5), chosenPlate = Part.pill(318, 56, .gold, seed: 5), label = Part.cartouche(230, 58, seed: 2)
     /// Every heading there will ever be.
-    static let headings: [Part] = [.title, .wrath, .allSeven] + wonders
+    static let wideHeadings: [Part] = [.title, .wrath, .allSeven] + wonders
+    /// Those that the game will ask for first.
+    static var headings: [Part] { Canvas.startsUpright ? uprightHeadings : wideHeadings }
     /// Everything that is needed sooner or later.
-    static let all: [Part] = headings + (0..<7).map(Part.rune) + [
+    static let all: [Part] = wideHeadings + (0..<7).map(Part.rune) + [
         .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
         .slab, .keystone, .medal(.built), .medal(.now), .medal(.ahead), .round, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14), .button(240, 62, .gold, seed: 3), .button(240, 62, .lapis, seed: 3),
     ]

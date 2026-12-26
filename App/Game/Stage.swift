@@ -1,0 +1,180 @@
+import Foundation
+import Metal
+import QuartzCore
+
+/// What a Mac window and the screen of a phone or tablet have in common: it hands every refresh of the display to the renderer,
+/// and every touch to the interface or the board.
+final class Stage: NSObject, CAMetalDisplayLinkDelegate {
+    /// How the display is doing just now, as the view on it knows.
+    struct Display {
+        var fastest = 120
+        /// How many times brighter than white it can shine.
+        var headroom: Float = 1
+    }
+
+    let game: Game
+    let director: Director
+    let meter: FrameMeter?
+    var display: () -> Display = { Display() }
+    /// Called after every frame.
+    var onFrame: (() -> Void)?
+    var canvas: Canvas { renderer.canvas }
+
+    private let metal: CAMetalLayer
+    private let renderer: Renderer
+    private var link: CAMetalDisplayLink?
+    private var lastShown: CFTimeInterval = 0
+    private var camera = Game.camera(aspect: 1.5)
+    private var isFast = true
+
+    init(on layer: CAMetalLayer, options: LaunchOptions) throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
+        metal = layer
+        Canvas.startsUpright = layer.bounds.width < layer.bounds.height
+        renderer = try Renderer(device: device, output: .rgba16Float)
+        game = Game(number: options.number ?? 0, fractures: renderer.fractures)
+        meter = options.measure.map { FrameMeter(seconds: $0) }
+        if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
+        director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
+        super.init()
+        metal.device = device
+        metal.pixelFormat = .rgba16Float
+        metal.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        metal.framebufferOnly = true
+        metal.maximumDrawableCount = 3
+    }
+
+    /// Call when the layer has its size.
+    func start() {
+        let s = metal.drawableSize
+        game.fit(aspect: Float(s.width / max(s.height, 1)))
+        director.begin()
+        let l = CAMetalDisplayLink(metalLayer: metal)
+        l.delegate = self
+        l.preferredFrameLatency = 2
+        l.add(to: .main, forMode: .common)
+        link = l
+        apply(director.settings)
+        if let meter {  // a covered window gets no refreshes, so do not wait for them for ever
+            DispatchQueue.main.asyncAfter(deadline: .now() + meter.seconds + 12) { [weak self] in self?.finishMeasuring() }
+        }
+    }
+    private func finishMeasuring() {
+        print("\(Int(metal.drawableSize.width)) x \(Int(metal.drawableSize.height)), headroom \(renderer.headroom)")
+        print("drawn at", renderer.governor.history.map { String(format: "%.0f%% after %.1f s", $0.scale * 100, $0.at) }.joined(separator: ", "))
+        meter?.report()
+        renderer.clock?.report()
+        fflush(stdout)
+        exit(0)
+    }
+
+    /// Nothing is drawn while nobody can see it.
+    var isAsleep = false {
+        didSet {
+            link?.isPaused = isAsleep
+            lastShown = 0
+        }
+    }
+
+    func apply(_ s: Settings) {
+        isFast = s.isFast
+        metal.wantsExtendedDynamicRangeContent = s.hasHDR
+        renderer.governor.most = s.isFinest ? 1 : 0.75
+        let top: Float = s.isFast ? 120 : 60
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
+    }
+
+    /// The size of the view in points, how many pixels there are to a point, and how much of each edge belongs to the system.
+    func fit(_ size: CGSize, scale: CGFloat, edges: Edges) {
+        metal.contentsScale = scale
+        metal.drawableSize = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let design = Canvas.design(for: SIMD2(Float(size.width), Float(size.height)))
+        let points = min(Float(size.width) / design.x, Float(size.height) / design.y)
+        director.edges = points > 0 ? Edges(top: edges.top / points, left: edges.left / points, bottom: edges.bottom / points, right: edges.right / points) : Edges()
+        canvas.leastTouch = canvas.isTouched && points > 0 ? 44 / points : 0
+    }
+
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let shown = update.targetPresentationTimestamp, dt = lastShown > 0 ? shown - lastShown : 1 / 120
+        lastShown = shown
+        let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
+        renderer.governor.add(refresh: dt, wanted: 1 / Double(isFast ? max(display.fastest, 60) : 60), gpu: renderer.lastGPUTime())
+        renderer.fit(t.width, t.height)
+        renderer.headroom = metal.wantsExtendedDynamicRangeContent ? min(max(display.headroom, 1), 2.5) : 1
+        let scene = director.frame(Float(dt), width: t.width, height: t.height)
+        camera = scene.camera
+        renderer.draw(scene, to: update.drawable)
+        onFrame?()
+        if let meter, meter.add(refresh: dt, cpu: CACurrentMediaTime() - began, gpu: renderer.lastGPUTime()) {
+            finishMeasuring()
+        }
+    }
+
+    // MARK: Hands. Places are 0...1 from the top left.
+
+    /// The same place in the world: -1...1, up is up.
+    private func world(_ p: SIMD2<Float>) -> SIMD2<Float> { SIMD2(p.x * 2 - 1, 1 - p.y * 2) }
+
+    func press(_ p: SIMD2<Float>) {
+        canvas.point(at: p)
+        canvas.press()
+        if director.isPlaying, !canvas.covers(p) { game.press(world(p), camera) }
+    }
+    func drag(_ p: SIMD2<Float>) {
+        canvas.point(at: p)
+        game.move(world(p), camera)
+    }
+    func release() {
+        canvas.letGo()
+        game.release()
+    }
+    /// The system took the finger away, so nothing was meant by it.
+    func forget() {
+        canvas.point(at: nil)
+        canvas.letGo()
+        game.forget()
+    }
+    func point(at p: SIMD2<Float>?) {
+        canvas.point(at: p)
+        game.point(at: p.map(world), camera)
+    }
+}
+
+/// How much of each edge belongs to the system: window buttons, a camera, the bar one swipes to go home.
+struct Edges: Equatable {
+    var top: Float = 0
+    var left: Float = 0
+    var bottom: Float = 0
+    var right: Float = 0
+}
+
+/// Counts how long frames take, and says so at the end.
+final class FrameMeter {
+    let seconds: Double
+    private var refresh: [Double] = [], cpu: [Double] = [], gpu: [Double] = []
+    private var skipped = 0
+
+    init(seconds: Double) { self.seconds = seconds }
+
+    /// Returns true when the time is up.
+    func add(refresh r: Double, cpu c: Double, gpu g: Double) -> Bool {
+        skipped += 1
+        if skipped < 60 { return false }  // the first frames are busy with starting up
+        refresh.append(r)
+        cpu.append(c)
+        gpu.append(g)
+        return refresh.reduce(0, +) >= seconds
+    }
+    func report() {
+        guard !refresh.isEmpty else { return print("no frames were shown") }
+        func line(_ name: String, _ v: [Double]) {
+            let s = v.sorted(), at: (Double) -> Double = { s[min(s.count - 1, Int(Double(s.count) * $0))] * 1000 }
+            print(String(format: "%@  median %.2f ms, 95%% %.2f, 99%% %.2f, worst %.2f", name, at(0.5), at(0.95), at(0.99), at(1)))
+        }
+        print(String(format: "%d frames in %.1f s, %.1f per second", refresh.count, refresh.reduce(0, +), Double(refresh.count) / refresh.reduce(0, +)))
+        line("refresh", refresh)
+        line("cpu    ", cpu)
+        line("gpu    ", gpu)
+        print("late frames:", refresh.filter { $0 > 1 / 100 }.count)
+    }
+}

@@ -554,7 +554,7 @@ final class Renderer {
         e.setDepthStencilState(readOnly)
         e.setRenderPipelineState(backgroundPipeline)
         e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-        e.setFragmentTexture(sky, index: 0)
+        e.setFragmentTexture(self.sky, index: 0)
         e.setFragmentTexture(shafts, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         for pane in panes {

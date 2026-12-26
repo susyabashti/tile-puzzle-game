@@ -59,9 +59,18 @@ final class Arena {
 
     func reset() { used = 0 }
     func push<T>(_ list: [T]) -> Int {
-        let start = (used + 255) & ~255, bytes = MemoryLayout<T>.stride * list.count
+        let start = take(MemoryLayout<T>.stride * list.count)
+        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: $0.count) } }
+        return start
+    }
+    /// Room for so many, to be written in place.
+    func room<T>(for count: Int, _ type: T.Type) -> (at: Int, list: UnsafeMutablePointer<T>) {
+        let start = take(MemoryLayout<T>.stride * count)
+        return (start, (buffer.contents() + start).bindMemory(to: type, capacity: count))
+    }
+    private func take(_ bytes: Int) -> Int {
+        let start = (used + 255) & ~255
         precondition(start + bytes <= buffer.length, "frame arena is full")
-        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: bytes) } }
         used = start + bytes
         return start
     }

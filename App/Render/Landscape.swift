@@ -219,13 +219,12 @@ final class Landscape {
         e.setDepthBias(2, slopeScale: 1.6, clamp: 0.01)
         e.setVertexBuffer(arena.buffer, offset: arena.push(u), index: 4)
         if let country {
-            let meshes = shapes.meshes
             e.setRenderPipelineState(landShadow)
             e.setVertexBuffer(country.land.vertices, offset: 0, index: 0)
             e.drawIndexedPrimitives(type: .triangle, indexCount: country.land.count, indexType: .uint32, indexBuffer: country.land.indices, indexBufferOffset: 0)
             for isStone in [true, false] {
                 e.setRenderPipelineState(isStone ? solidShadow : paintedShadow)
-                for r in country.away where (r.stuff != nil) == isStone { e.draw(meshes[r.shape], r.memory, count: r.count) }
+                for r in country.away where (r.stuff != nil) == isStone { e.draw(shapes[r.shape], r.memory, count: r.count) }
             }
             e.endEncoding()
             return
@@ -285,17 +284,16 @@ final class Landscape {
     }
     /// Front to back as far as possible: trees and houses hide much of the ground.
     private func draw(_ country: Country, _ e: MTLRenderCommandEncoder, time: Float, quarry: Carving, _ arena: Arena) {
-        let meshes = shapes.meshes
         e.setRenderPipelineState(paintedPipeline)
-        for r in country.away where r.stuff == nil { e.draw(meshes[r.shape], r.memory, count: r.count) }
-        for s in country.fleet(time) { e.draw(meshes[s.shape], arena.buffer, at: arena.push(s.instances), count: s.instances.count) }
+        for r in country.away where r.stuff == nil { e.draw(shapes[r.shape], r.memory, count: r.count) }
+        for s in country.fleet(time) { e.draw(shapes[s.shape], arena.buffer, at: arena.push(s.instances), count: s.instances.count) }
         e.setRenderPipelineState(stonePipeline)
         e.set(quarry)
         for r in country.away {
             guard let stuff = r.stuff else { continue }
             var m = shapes.materials[stuff]
             e.setFragmentBytes(&m, length: MemoryLayout<StoneMaterial>.stride, index: 3)
-            e.draw(meshes[r.shape], r.memory, count: r.count)
+            e.draw(shapes[r.shape], r.memory, count: r.count)
         }
         e.setRenderPipelineState(countryPipeline)
         var look = country.look

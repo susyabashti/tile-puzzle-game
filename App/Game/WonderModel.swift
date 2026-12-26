@@ -41,7 +41,7 @@ final class WonderModel {
     private var shownPlace = SIMD4<Float>(repeating: .infinity)
     /// What the yard is made of, in the order it is drawn: the stones last, and all else in the book's own colours. The shapes are looked up once, by their names.
     private enum Part: Int { case axle, beam, hook, mast, tray, wheel, rope, block }
-    private static let partNames = ["craneAxle", "craneBeam", "craneHook", "craneMast", "craneTray", "craneWheel", "rope", "block"]
+    static let partNames = ["craneAxle", "craneBeam", "craneHook", "craneMast", "craneTray", "craneWheel", "rope", "block"]
     private var parts: [WonderScene.Run]
 
     init(_ book: WonderBook, _ plan: WonderPlan) {

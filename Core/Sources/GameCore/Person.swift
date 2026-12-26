@@ -29,6 +29,7 @@ struct Axes {
         y = square(f, to: u)
         z = cross(x, y)
     }
+    @inline(__always) subscript(k: Int) -> Vec3 { k == 0 ? x : k == 1 ? y : z }
     static func * (m: Axes, v: Vec3) -> Vec3 { m.x * v.x + m.y * v.y + m.z * v.z }
     static func * (a: Axes, b: Axes) -> Axes { Axes(a * b.x, a * b.y, a * b.z) }
     /// The rotation that carries these axes onto others.

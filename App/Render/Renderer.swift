@@ -46,7 +46,7 @@ final class Renderer {
 
     // sized with the window
     private var size = SIMD2<Int>.zero
-    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB, softA, softB: MTLTexture!
+    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlur, shafts, shadeA, shadeB, softA, softB: MTLTexture!
     private var glow: [MTLTexture] = []
     private let shadowMap, air, haze, cloudsRaw, cloudsSmooth: MTLTexture
     private var scattered: Float = 100
@@ -222,8 +222,7 @@ final class Renderer {
         skyMS = target(hdr, bw, bh, .renderTarget, samples: 4)
         skyDepthMS = target(.depth32Float, bw, bh, .renderTarget, samples: 4)
         sky = target(hdr, bw, bh, [.renderTarget, .shaderRead])
-        skyBlurA = target(hdr, bw, bh, [.renderTarget, .shaderRead])
-        skyBlurB = target(hdr, bw, bh, [.renderTarget, .shaderRead])
+        skyBlur = target(hdr, bw, bh, [.renderTarget, .shaderRead])
         shafts = target(.r16Float, w / 4, h / 4, [.renderTarget, .shaderRead])
         softA = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
         softB = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
@@ -548,7 +547,7 @@ final class Renderer {
         e.setDepthStencilState(readOnly)
         e.setRenderPipelineState(backgroundPipeline)
         e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-        e.setFragmentTexture(skyBlurB, index: 0)
+        e.setFragmentTexture(sky, index: 0)
         e.setFragmentTexture(shafts, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         for pane in panes {
@@ -941,9 +940,9 @@ final class Renderer {
             e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
             e.setFragmentTexture(sky, index: 0)
         }
-        // a touch of depth of field: the distance is a little softer than the board
+        // a touch of depth of field: the distance is a little softer than the board. Across, and then down on the way back
         let k = 0.45 * Float(sky.height) / 700
-        for (from, to, d) in [(sky!, skyBlurA!, SIMD2(k / Float(sky.width), 0)), (skyBlurA!, skyBlurB!, SIMD2(0, k / Float(sky.height)))] {
+        for (from, to, d) in [(sky!, skyBlur!, SIMD2(k / Float(sky.width), 0)), (skyBlur!, sky!, SIMD2(0, k / Float(sky.height)))] {
             pass(to, "Soften") { e in
                 var d = d
                 e.setRenderPipelineState(blurPipeline)

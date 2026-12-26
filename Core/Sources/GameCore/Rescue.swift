@@ -246,11 +246,11 @@ final class Rescue {
     // MARK: Acting
 
     /// What the body of somebody in this scene does, or nothing for everyone else.
-    func act(_ w: Crew.Worker, _ dt: Float) -> (Pose, String, Float)? {
+    func act(_ w: Crew.Worker, _ dt: Float) -> (Pose, Crew.Act, Float)? {
         if w === patient {
-            if clock < Self.faintsAt { return (Acting.sway(clock / Self.faintsAt), "sway", 0.25) }
-            if stage == .leaving || stage == .raising { return (Acting.lie(clock, swing: sin(bearers[0].phase * 2 * .pi) * min(speed, 1), isCarried: true), "carried", 0.5) }
-            return (Acting.lie(clock, swing: 0, isCarried: false), "lie", 0.35)
+            if clock < Self.faintsAt { return (Acting.sway(clock / Self.faintsAt), .sway, 0.25) }
+            if stage == .leaving || stage == .raising { return (Acting.lie(clock, swing: sin(bearers[0].phase * 2 * .pi) * min(speed, 1), isCarried: true), .carried, 0.5) }
+            return (Acting.lie(clock, swing: 0, isCarried: false), .lie, 0.35)
         }
         guard let i = bearers.firstIndex(where: { $0 === w }) else { return nil }
         // coming, the second one sees the poles; leaving, the first one does
@@ -267,15 +267,15 @@ final class Rescue {
                 p = Pose()
             }
             Acting.bear(&p, height: Self.high / w.scale, isAhead: isAhead)
-            return (p, "bear", 0.2)
+            return (p, .bear, 0.2)
         case .setting:
             var p = Acting.stoop(bend)
             if u < 0.55 { Acting.bear(&p, height: (stretcher.y - ground) / w.scale, isAhead: isAhead) }
-            return (p, u < 0.55 ? "set" : "up", 0.25)
+            return (p, u < 0.55 ? .set : .up, 0.25)
         case .raising:
             var p = Acting.stoop(bend)
             Acting.bear(&p, height: (stretcher.y - ground) / w.scale, isAhead: isAhead)
-            return (p, "raise", 0.3)
+            return (p, .raise, 0.3)
         case .moving:
             var p = lifted.pose
             func step(_ foot: inout Pose.Foot, from: Float) {
@@ -285,12 +285,12 @@ final class Rescue {
             }
             step(&p.leftFoot, from: 0.36)
             step(&p.rightFoot, from: 0.54)
-            return (p, "lift", 0.2)
+            return (p, .lift, 0.2)
         case .walkingRound, .walkingBack:
-            guard w.isMoving else { return (Pose(), "stand", 0.2) }
+            guard w.isMoving else { return (Pose(), .stand, 0.2) }
             let v = w.speed / w.scale
             w.phase += dt * Acting.cycleRate(v, 0)
-            return (Acting.walk(phase: w.phase, speed: v, load: 0, style: w.style), "walk", 0.2)
+            return (Acting.walk(phase: w.phase, speed: v, load: 0, style: w.style), .walk, 0.2)
         }
     }
 }

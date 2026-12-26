@@ -179,6 +179,8 @@ public final class RigidWorld {
         var massN: Float = 0, mass1: Float = 0, mass2: Float = 0
         var approach: Float = 0
         var peak: Float = 0
+        /// In the air: neither pushes nor holds.
+        var isIdle: Bool { normalImpulse == 0 && tangent1 == 0 && tangent2 == 0 }
     }
     private struct Contact {
         let a: Int
@@ -470,6 +472,7 @@ public final class RigidWorld {
     }
     private func warmStart() {
         forEachPoint { p, c, a, b in
+            if p.isIdle { return }
             let j = c.normal * p.normalImpulse + c.t1 * p.tangent1 + c.t2 * p.tangent2
             a.pointee.push(j, at: p.rA)
             b?.pointee.pull(j, at: p.rB)
@@ -493,6 +496,7 @@ public final class RigidWorld {
             var impulse = -p.massN * mass * (dot(v, c.normal) + bias) - give * p.normalImpulse
             let total = max(p.normalImpulse + impulse, 0)
             impulse = total - p.normalImpulse
+            if impulse == 0 && p.isIdle { return }
             p.normalImpulse = total
             p.peak = max(p.peak, total)
             a.pointee.push(c.normal * impulse, at: p.rA)

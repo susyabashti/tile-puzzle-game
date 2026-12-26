@@ -12,8 +12,8 @@ extension Crew {
 
     /// The room that one person takes up, and how far ahead they look, in seconds.
     private static let elbows: Float = 0.44, lookAhead: Float = 2
-    /// The angle between two directions that somebody weighs up.
-    private static let fan: Float = 0.2
+    /// The directions that somebody weighs up, from the right to the left: how far off the direct one, and the cosine and sine of that.
+    private static let fan = (-7...7).map { let a = Float($0) * 0.2; return (angle: a, c: cos(a), s: sin(a)) }
 
     /// One step along the way. Returns true on arrival.
     func walk(_ w: Worker, _ pace: Float, _ dt: Float) -> Bool {
@@ -209,9 +209,8 @@ extension Crew {
         let here = site.onWay(w.at), isOnRamp = site.isRampUp && here.along > -0.05 && here.along < 1
 
         var best: (cost: Float, veer: Float, free: Float) = (.infinity, 0, Self.lookAhead)
-        let most = isUp ? 6 : 7
-        for k in -most...most {
-            let a = Float(k) * Self.fan, u = turned(direct, a), v = u * pace
+        for (a, c, s) in isUp ? Self.fan[1...13] : Self.fan[...] {
+            let u = Vec3(direct.x * c + direct.z * s, 0, direct.z * c - direct.x * s), v = u * pace
             var free = Self.lookAhead
             for o in things {
                 guard let t = Self.meeting(o, v) else { continue }
@@ -228,7 +227,7 @@ extension Crew {
                 let next = w.at + u * 0.5
                 if abs(next.x) < 5.55, next.z < 0.72, next.z < w.at.z { free = min(free, 0.3) }
             }
-            let f = free / Self.lookAhead, detour: Float = 1 + f * f - 2 * f * cos(a)
+            let f = free / Self.lookAhead, detour: Float = 1 + f * f - 2 * f * c
             let cost = detour + 0.25 * abs(a - w.veer) + (a < 0 ? 0.06 : 0)
             if cost < best.cost { best = (cost, a, free) }
         }

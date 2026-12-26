@@ -5,15 +5,15 @@ import Foundation
 /// shoulder to shoulder ease apart. They all keep to the left, so that those who come and those who go do not meet head on.
 extension Crew {
     /// What people see of each other: a person or a stone, seen from where they are.
-    private struct Obstacle {
+    struct Obstacle {
         let at: Vec3, velocity: Vec3
         let radius: Float
     }
 
     /// The room that one person takes up, and how far ahead they look, in seconds.
     private static let elbows: Float = 0.44, lookAhead: Float = 2
-    /// The angle between two directions that somebody weighs up.
-    private static let fan: Float = 0.2
+    /// The directions that somebody weighs up, from the right to the left: how far off the direct one, and the cosine and sine of that.
+    private static let fan = (-7...7).map { let a = Float($0) * 0.2; return (angle: a, c: cos(a), s: sin(a)) }
 
     /// One step along the way. Returns true on arrival.
     func walk(_ w: Worker, _ pace: Float, _ dt: Float) -> Bool {
@@ -28,7 +28,9 @@ extension Crew {
 
         // where to, and how fast
         let direct = alongTheWay(w, goal, l), isClose = stops && l < 0.35
-        let near = isClose ? [] : workers.filter { $0 !== w && !$0.isTreading && abs($0.at.y - w.at.y) < 0.8 && length(flat($0.at - w.at)) < 3.2 }
+        // one bit for each of the others who are near
+        var near: UInt64 = 0
+        if !isClose { for o in workers where o !== w && !o.isTreading && abs(o.at.y - w.at.y) < 0.8 && length(flat(o.at - w.at)) < 3.2 { near |= 1 << o.index } }
         var veer: Float = 0, free = Self.lookAhead
         if !isClose { (veer, free) = freeWay(w, direct, leg.isLast ? l : nil, max(limit, 0.7), pushing, near) }
         w.veer += (veer - w.veer) * (1 - exp(-6 * dt))
@@ -186,8 +188,8 @@ extension Crew {
     private static let fedUp: Float = 5.5
 
     /// Which way to turn from the direct one, to the left if above zero, and for how long that way is free.
-    private func freeWay(_ w: Worker, _ direct: Vec3, _ left: Float?, _ pace: Float, _ berth: Float, _ near: [Worker]) -> (veer: Float, free: Float) {
-        var things: [Obstacle] = []
+    private func freeWay(_ w: Worker, _ direct: Vec3, _ left: Float?, _ pace: Float, _ berth: Float, _ near: UInt64) -> (veer: Float, free: Float) {
+        things.removeAll(keepingCapacity: true)
         func see(_ at: Vec3, _ velocity: Vec3, _ wide: Float) {
             let d = flat(at - w.at)
             var r = wide * berth
@@ -197,7 +199,7 @@ extension Crew {
             if r > 0.05 { things.append(Obstacle(at: d, velocity: velocity, radius: r)) }
         }
         // whoever carries a block goes round the pharaoh, block and all
-        for o in near { see(o.at, o.velocity, isUnderWay(o) && length(o.velocity) > 0.1 ? 0.50 : o.isForeman && w.task == .haul ? 0.80 : Self.elbows) }
+        for o in workers where near >> o.index & 1 == 1 { see(o.at, o.velocity, isUnderWay(o) && length(o.velocity) > 0.1 ? 0.50 : o.isForeman && w.task == .haul ? 0.80 : Self.elbows) }
         let isUp = w.at.y > ground + 0.1, isInFront = !isUp && w.at.z > 0
         if !isUp, w.at.z > -1 {
             for b in stones.bodies where b.role != .shard && !b.isHeld && b !== w.load && b.position.y - ground < 0.9 && length(flat(b.position - w.at)) < 3 {
@@ -207,9 +209,8 @@ extension Crew {
         let here = site.onWay(w.at), isOnRamp = site.isRampUp && here.along > -0.05 && here.along < 1
 
         var best: (cost: Float, veer: Float, free: Float) = (.infinity, 0, Self.lookAhead)
-        let most = isUp ? 6 : 7
-        for k in -most...most {
-            let a = Float(k) * Self.fan, u = turned(direct, a), v = u * pace
+        for (a, c, s) in isUp ? Self.fan[1...13] : Self.fan[...] {
+            let u = Vec3(direct.x * c + direct.z * s, 0, direct.z * c - direct.x * s), v = u * pace
             var free = Self.lookAhead
             for o in things {
                 guard let t = Self.meeting(o, v) else { continue }
@@ -226,7 +227,7 @@ extension Crew {
                 let next = w.at + u * 0.5
                 if abs(next.x) < 5.55, next.z < 0.72, next.z < w.at.z { free = min(free, 0.3) }
             }
-            let f = free / Self.lookAhead, detour: Float = 1 + f * f - 2 * f * cos(a)
+            let f = free / Self.lookAhead, detour: Float = 1 + f * f - 2 * f * c
             let cost = detour + 0.25 * abs(a - w.veer) + (a < 0 ? 0.06 : 0)
             if cost < best.cost { best = (cost, a, free) }
         }
@@ -241,11 +242,11 @@ extension Crew {
         return max(0, (b - root.squareRoot()) / q)
     }
     /// The pace that keeps a natural distance to whoever walks in front. Of two side by side the one with the lower number goes first.
-    private func paceBehind(_ w: Worker, _ way: Vec3, _ limit: Float, _ berth: Float, _ near: [Worker]) -> Float {
+    private func paceBehind(_ w: Worker, _ way: Vec3, _ limit: Float, _ berth: Float, _ near: UInt64) -> Float {
         var pace = Float.infinity
         guard berth > 0 else { return pace }
         let distance: Float = ((w.task == .haul ? 0.95 : 0.75) + (limit > 1.6 ? 0.3 : 0)) * berth
-        for o in near where isUnderWay(o) {
+        for o in workers where near >> o.index & 1 == 1 && isUnderWay(o) {
             let theirs = length(o.velocity), along = dot(o.velocity, way)
             // only those who go the same way, or wait to
             let isOnTheSameWay = theirs > 0.2 ? along > 0.4 * theirs : cos(o.turn - w.turn) > 0.3

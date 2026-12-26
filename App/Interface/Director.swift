@@ -231,6 +231,7 @@ final class Director {
         listen(calm)
         s.flats = canvas.flats
         s.soften = soft
+        s.moment = isWorldMoving || soft < 1 ? nil : game.moment
         s.isHidden = hidesWorld || veil >= 1
         return s
     }
@@ -264,7 +265,7 @@ final class Director {
         let top = sheets.last, isMenu = top != nil && top != .strike
         ease(&dim, to: isMenu ? 1 : 0, rate: 9, dt)
         ease(&soft, to: isMenu ? 1 : 0, rate: 9, dt)
-        if soft < 0.004 { soft = 0 }
+        if soft < 0.004 { soft = 0 } else if isMenu, soft > 0.996 { soft = 1 }
         let isUp = if screen == .play, sheets.isEmpty, case .playing = game.phase { true } else { false }
         ease(&hud, to: isUp && veil < 0.3 ? 1 : 0, rate: 7, dt)
         score += (Float(game.board.score) - score) * (1 - exp(-9 * dt))

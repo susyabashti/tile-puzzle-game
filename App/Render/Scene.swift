@@ -61,6 +61,8 @@ struct Scene {
     var fade: Float = 0
     /// How far out of focus everything lies, behind a menu.
     var soften: Float = 0
+    /// Set while the world stands still behind a menu: two scenes with the same number look the same, but for `fade`.
+    var moment: Int?
     /// Set when the interface hides all of the world, so none of it needs to be drawn.
     var isHidden = false
     /// The interface.

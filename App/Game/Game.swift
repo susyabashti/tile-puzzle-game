@@ -23,6 +23,8 @@ final class Game {
     private(set) var particles = Particles()
     private var chips: [Chip] = []
     private var time: Float = 0
+    /// Another number whenever anything may have moved. While it stays the same, so does the picture.
+    private(set) var moment = 0
 
     /// 0 sunrise, 1 deep night. It follows the work, unless it is set by hand.
     var hour: Float = 0.05
@@ -80,7 +82,7 @@ final class Game {
     /// How many seconds of patience are left.
     var secondsLeft: Int { Int((patience * level.patience).rounded()) }
     var shakes = true
-    var isCalm = false
+    var isCalm = false { didSet { moment += 1 } }
     private var broken = 0
     /// How much of a tile each cell still shows, following the board, one column after the other.
     private var covers = Array(repeating: Float(0), count: 64)
@@ -211,6 +213,7 @@ final class Game {
         let dt = min(frame, 1 / 20)
         guard dt > 0 else { return }
         time += dt
+        moment += 1
         if autoplay { playByItself(dt) }
         applyDrag()
 
@@ -355,6 +358,11 @@ final class Game {
         hour = 0.05
         (moved, hinted, charge) = (nil, nil, 0)
         (lastTileAt, capstoneAt) = (-100, -100)
+        // seconds get coarser the more of them a number has to hold, so the clock starts again now and then, between two levels
+        if time > 3600 {
+            (time, starAt, matchAt, voiceAt) = (0, -100, -100, -100)
+            arcs.at = -10
+        }
     }
     /// The wonder that begins with this level, finished, in the peace of the night.
     func showFinished(_ first: Int, lap: Int) {

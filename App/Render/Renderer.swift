@@ -51,6 +51,8 @@ final class Renderer {
     private let shadowMap, air, haze, cloudsRaw, cloudsSmooth: MTLTexture
     private var scattered: Float = 100
     private var cloudBand = 0
+    /// The picture that is still there from the frame before, blurred for a menu, and how it was graded.
+    private var still: (moment: Int, grade: GradeUniforms)?
     private var cloudsReady = false
 
     /// How far past paper white the display can go at the moment.
@@ -206,6 +208,7 @@ final class Renderer {
     func resize(_ w: Int, _ h: Int) {
         guard w > 0, h > 0, size != SIMD2(w, h) else { return }
         size = SIMD2(w, h)
+        still = nil
         func target(_ format: MTLPixelFormat, _ w: Int, _ h: Int, _ usage: MTLTextureUsage, samples: Int = 1) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(w, 2), height: max(h, 2), mipmapped: false)
             d.usage = usage
@@ -471,6 +474,10 @@ final class Renderer {
         arena.reset()
         clock?.begin(frameIndex)
         if scene.isHidden { return finish(scene, c, output, pipelines, nil, arena) }
+        if var s = still, s.moment == scene.moment {  // nothing has moved behind the menu, so only the menu is drawn
+            (s.grade.fade, s.grade.headroom) = (scene.fade, headroom)
+            return finish(scene, c, output, pipelines, s.grade, arena)
+        }
 
         var scene = scene
         if !leftOut.isEmpty { strip(&scene) }
@@ -558,6 +565,7 @@ final class Renderer {
 
         if !leftOut.contains(.lens) { lens(c, g, memory, panes) }
         if scene.soften > 0 { soften(c) }
+        still = leftOut.isEmpty ? scene.moment.map { ($0, g) } : nil
         finish(scene, c, output, pipelines, g, arena)
     }
 

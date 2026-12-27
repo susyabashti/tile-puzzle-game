@@ -5,7 +5,7 @@ import Metal
 final class PassClock {
     private static let room = 32, stamps = 4
     private let buffers: [MTLCounterSampleBuffer]
-    private var names: [[String]]
+    private var names: [[(name: String, hasShapes: Bool)]]
     private var totals: [String: (shapes: Double, pixels: Double, count: Int)] = [:]
     private var order: [String] = []
     private var frame = 0
@@ -28,13 +28,13 @@ final class PassClock {
         self.frame = frame
         names[frame] = []
     }
-    private func next(_ name: String) -> Int? {
+    private func next(_ name: String, hasShapes: Bool) -> Int? {
         guard names[frame].count < Self.room else { return nil }
-        names[frame].append(name)
+        names[frame].append((name, hasShapes))
         return (names[frame].count - 1) * Self.stamps
     }
     func time(_ d: MTLRenderPassDescriptor, _ name: String) {
-        guard let i = next(name), let a = d.sampleBufferAttachments[0] else { return }
+        guard let i = next(name, hasShapes: true), let a = d.sampleBufferAttachments[0] else { return }
         a.sampleBuffer = buffers[frame]
         a.startOfVertexSampleIndex = i
         a.endOfVertexSampleIndex = i + 1
@@ -42,7 +42,7 @@ final class PassClock {
         a.endOfFragmentSampleIndex = i + 3
     }
     func time(_ d: MTLComputePassDescriptor, _ name: String) {
-        guard let i = next(name), let a = d.sampleBufferAttachments[0] else { return }
+        guard let i = next(name, hasShapes: false), let a = d.sampleBufferAttachments[0] else { return }
         a.sampleBuffer = buffers[frame]
         a.startOfEncoderSampleIndex = i + 2
         a.endOfEncoderSampleIndex = i + 3
@@ -59,9 +59,9 @@ final class PassClock {
         }
         lock.lock()
         defer { lock.unlock() }
-        for (i, name) in list.enumerated() {
+        for (i, (name, hasShapes)) in list.enumerated() {
             if totals[name] == nil { order.append(name) }
-            totals[name, default: (0, 0, 0)].shapes += span(i * Self.stamps)
+            totals[name, default: (0, 0, 0)].shapes += hasShapes ? span(i * Self.stamps) : 0  // or what an earlier frame left there
             totals[name]!.pixels += span(i * Self.stamps + 2)
             totals[name]!.count += 1
         }

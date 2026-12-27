@@ -24,8 +24,9 @@ struct Governor {
         clock += refresh
         if settling > 0 { settling -= refresh; return }
         frames += 1
-        busy += gpu
-        passed += refresh
+        // a single frame that something else held up says nothing about the size
+        busy += min(gpu, wanted * 3)
+        passed += min(refresh, wanted * 3)
         if refresh > wanted * 1.4 { late += 1 }
         guard frames >= 60 || (passed > 0.7 && late >= 8) else { return }
         // frames that wait for each other seem to take longer than they do, but never longer than from one to the next
@@ -38,7 +39,7 @@ struct Governor {
             calm += passed
             if step > 0, calm > wait {
                 let more = Double(Self.steps[step - 1] / Self.steps[step])
-                if mean * more * more < wanted * (Quality.isLight ? 0.7 : 0.9) {  // what runs without a break also gets hot
+                if mean * more * more < wanted * (Quality.isLight ? 0.8 : 0.9) {  // what runs without a break also gets hot
                     grewAt = clock
                     change(to: step - 1)
                 }

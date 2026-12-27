@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: compare-${{ github.sha }}
-  cancel-in-progress: false
+  group: compare-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

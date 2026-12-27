@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: before.app
-          key: before-${{ env.BEFORE }}
+          key: before-xcode-27-${{ env.BEFORE }}  # an app from another compiler rounds differently, and after a whole level the crew stands elsewhere
       - name: Build
         run: |
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain

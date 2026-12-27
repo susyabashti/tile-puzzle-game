@@ -93,4 +93,8 @@ jobs:
       - name: Write the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" SevenWonders-mac.zip --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Seven Wonders ${GITHUB_REF_NAME#v}"
+        run: |
+          unzip -q SevenWonders-mac.zip
+          mv SevenWonders.app "Wonders Reborn.app"  # the name a player sees in the Finder
+          zip -qry Wonders-Reborn-mac.zip "Wonders Reborn.app"
+          gh release create "$GITHUB_REF_NAME" Wonders-Reborn-mac.zip --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Wonders Reborn ${GITHUB_REF_NAME#v}"

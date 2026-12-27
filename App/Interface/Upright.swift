@@ -5,7 +5,7 @@ import simd
 /// The parts that only an upright screen needs.
 extension Part {
     static let largeRound = Part.pill(72, 72, .lapis)
-    static let uprightTitle = Part.words(["SEVEN", "WONDERS"], size: 102, 600, 236), uprightWrath = Part.words(["WRATH", "OF RA"], size: 111, 600, 240)
+    static let uprightWrath = Part.words(["WRATH", "OF RA"], size: 111, 600, 240)
     static let playPanel = Part.panel(588, 122, seed: 2, rim: 0.11, hasLine: false), nextPanel = Part.panel(588, 200, seed: 7, hasLine: false)
     static let levelPanel = Part.panel(588, 520, seed: 8), pausePanel = Part.panel(588, 766, seed: 4), strikePanel = Part.panel(588, 470, seed: 6), scorePanel = Part.panel(588, 604, seed: 3), tallPanel = Part.panel(588, 1210, seed: 5)
 
@@ -21,7 +21,7 @@ extension Part {
     static let uprightAllSeven = Part.tallHeading("All seven wonders")
 
     /// Everything that is needed sooner or later on an upright screen, but for the headings that are made on the day.
-    static let allUpright: [Part] = [.uprightTitle, .uprightWrath] + (0..<7).map(Part.rune) + [
+    static let allUpright: [Part] = [.uprightWrath] + (0..<7).map(Part.rune) + [
         .playPanel, .nextPanel, .levelPanel, .pausePanel, .strikePanel, .scorePanel, .tallPanel, .label, .slab, .keystone,
         .medal(.built), .medal(.now), .medal(.ahead), .largeRound, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14),
         .button(400, 92, .gold), .button(400, 72, .lapis), .button(234, 72, .gold, seed: 3), .button(222, 72, .lapis, seed: 3),
@@ -59,7 +59,7 @@ extension Director {
     func uprightTitle() {
         darken(560, 0x120824, 0.5)
         darkenBelow(584, 0x120814, 0.45)
-        words(.uprightTitle, brow + 40, Ink(0x0E0414, 0.6))
+        logo(middle: 310, brow + 14, 600)
         let n = progress.next, wonder = progress.wonder, goesToMap = progress.isComplete || wonder.rawValue >= Self.ready, y = foot - 404
         let sub = goesToMap ? nil : "\(wonder.place), level \(n % Wonder.levels + 1)"
         if canvas.button("go", progress.isFresh ? "Begin the journey" : "Continue", 110, y, .gold, sub: sub, isDefault: true) {

@@ -248,6 +248,7 @@ final class Director {
             pictures.forget("map-day")
             pictures.forget("map-night")
         }
+        if screen != .title { pictures.forget("logo") }
         if hidesWorld, sheets.isEmpty, mapBox.w > canvas.window.w + 1 { pushMap(calm) }
         write(s, isLive: pending == nil && shown > 0.4 && veil < 0.4)
         canvas.end()
@@ -430,25 +431,30 @@ final class Pictures {
     private let loader: MTKTextureLoader
     private var done: [String: MTLTexture] = [:]
     private var coming: Set<String> = []
-    private static let options: [MTKTextureLoader.Option: Any] = [
-        .SRGB: true, .generateMipmaps: true, .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
+    private static let onChip = NSNumber(value: MTLStorageMode.private.rawValue)
+    /// Photographs are unpacked. The logo comes ready for the graphics chip, in all its sizes: see Tools/logo.
+    private static let kinds: [(name: String, options: [MTKTextureLoader.Option: Any])] = [
+        ("jpg", [.SRGB: true, .generateMipmaps: true, .textureStorageMode: onChip]), ("ktx", [.textureStorageMode: onChip]),
     ]
     init(_ device: MTLDevice) { loader = MTKTextureLoader(device: device) }
 
-    private static func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "jpg") ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Pictures")
+    private static func find(_ name: String) -> (url: URL, options: [MTKTextureLoader.Option: Any])? {
+        for k in kinds {
+            if let u = Bundle.main.url(forResource: name, withExtension: k.name) ?? Bundle.main.url(forResource: name, withExtension: k.name, subdirectory: "Pictures") { return (u, k.options) }
+        }
+        return nil
     }
     func get(_ name: String) -> MTLTexture? {
         if let t = done[name] { return t }
         coming.remove(name)
-        guard let url = Self.url(name), let t = try? loader.newTexture(URL: url, options: Self.options) else { return nil }
+        guard let file = Self.find(name), let t = try? loader.newTexture(URL: file.url, options: file.options) else { return nil }
         done[name] = t
         return t
     }
     /// Reads pictures beside everything else, so that they are there when somebody asks for them.
     func expect(_ name: String) {
-        guard done[name] == nil, coming.insert(name).inserted, let url = Self.url(name) else { return }
-        loader.newTexture(URL: url, options: Self.options) { [weak self] t, _ in
+        guard done[name] == nil, coming.insert(name).inserted, let file = Self.find(name) else { return }
+        loader.newTexture(URL: file.url, options: file.options) { [weak self] t, _ in
             DispatchQueue.main.async {
                 guard let self, self.coming.remove(name) != nil, let t else { return }
                 self.done[name] = t

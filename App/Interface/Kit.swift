@@ -36,10 +36,10 @@ struct Part: Hashable {
     static let keystone = Part.rune(7), slab = Part(kind: Kind.slab, width: 132, height: 132, seed: 4, unit: 132)
     /// Words in chiselled gold.
     static func words(_ lines: [String], size: Float, _ w: Float, _ h: Float) -> Part {
-        Part(kind: Kind.letters, width: w, height: h, rim: size > 130 ? 0.035 : size > 110 ? 0.03 : 0.028, lines: lines, letterSize: size)
+        Part(kind: Kind.letters, width: w, height: h, rim: size > 110 ? 0.03 : 0.028, lines: lines, letterSize: size)
     }
 
-    static let title = Part.words(["SEVEN", "WONDERS"], size: 140, 840, 300), wrath = Part.words(["WRATH OF RA"], size: 118, 900, 190)
+    static let wrath = Part.words(["WRATH OF RA"], size: 118, 900, 190)
     /// As large as it can be without running into the sides.
     static func heading(_ s: String) -> Part {
         let words = s.uppercased(), wide = Float(Fonts.line(words, Fonts.title(size: 108), tracking: 6).width)
@@ -52,7 +52,7 @@ struct Part: Hashable {
     static let lowPanel = Part.panel(700, 480, seed: 6), donePanel = Part.panel(620, 644, seed: 3), secondPanel = Part.panel(500, 346, seed: 9), widePanel = Part.panel(1320, 900, seed: 5)
     static let plate = Part.cartouche(318, 56, seed: 5), chosenPlate = Part.pill(318, 56, .gold, seed: 5), label = Part.cartouche(230, 58, seed: 2)
     /// The headings that can be needed at any moment.
-    static var headings: [Part] { Canvas.startsUpright ? [.uprightTitle, .uprightWrath] : [.title, .wrath] }
+    static var headings: [Part] { Canvas.startsUpright ? [.uprightWrath] : [.wrath] }
     /// Those for the day a wonder is finished, and for the day all of them are. There is one more with every new building, so each is
     /// made in the last level before it is needed, and none is kept.
     static func heading(of w: Wonder, isUpright: Bool) -> Part { isUpright ? uprightWonders[w.rawValue] : wonders[w.rawValue] }
@@ -60,7 +60,7 @@ struct Part: Hashable {
     private static let forTheDay = Set(wonders + uprightWonders + [.allSeven, .uprightAllSeven])
     static func isForTheDay(_ p: Part) -> Bool { forTheDay.contains(p) }
     /// Everything else that is needed sooner or later.
-    static let all: [Part] = [.title, .wrath] + (0..<7).map(Part.rune) + [
+    static let all: [Part] = [.wrath] + (0..<7).map(Part.rune) + [
         .secondPanel, .widePanel, .lowPanel, .donePanel, .menuPanel, .mapPanel, .label, .hudPanel, .stagePanel, .plate, .chosenPlate,
         .slab, .keystone, .medal(.built), .medal(.now), .medal(.ahead), .round, .knob, .trough(92, 46), .trough(320, 24), .filling(300, 14), .button(240, 62, .gold, seed: 3), .button(240, 62, .lapis, seed: 3),
     ]

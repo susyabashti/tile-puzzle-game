@@ -12,9 +12,11 @@ final class TouchView: UIView {
     private var canvas: Canvas { stage.canvas }
     private let tilt = Tilt()
     private let taps = Taps()
+    private let mayShine: Bool
     private var finger: UITouch?
 
     init(frame: CGRect, options: LaunchOptions) throws {
+        mayShine = options.hasHDR
         super.init(frame: frame)
         stage = try Stage(on: layer as! CAMetalLayer, options: options)
         isOpaque = true
@@ -39,6 +41,7 @@ final class TouchView: UIView {
     func start() {
         fit()
         stage.start()
+        apply(director.settings)
         tilt.start()
     }
     func pause() {
@@ -53,6 +56,8 @@ final class TouchView: UIView {
     }
 
     private func apply(_ s: Settings) {
+        var s = s
+        s.hasHDR = s.hasHDR && mayShine
         stage.apply(s)
         taps.isOn = s.taps
     }

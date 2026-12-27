@@ -123,7 +123,7 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         float wide = DRIFT(q * .42), drift = wide * 5. + DRIFT(q * 2.1) * 1.2;
         float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * DRIFT(q * 3.)));
         float phase = q.y * 14. + q.x * 3.4 + 15. * wide, ripple = pow(.5 + .5 * sin(phase), 2.2);
-        float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.))) * frame.ripples;
+        float ripples = (kLight ? sstep(3., 1., fwidth(phase)) : sstep(2.2, .5, fwidth(phase))) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.))) * frame.ripples;
         float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
         float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples);
         if (near_ > 0.) {  // single grains and pebbles
@@ -260,9 +260,10 @@ fragment float4 tubeFragment(TubeOut in [[stage_in]], constant FrameUniforms& fr
     float along = in.local.x / halfLength * .5 + .5, across = in.local.y;
     float edge = fill + .010 * sin(across * 30. + t * .7) + .02 * across;
     float full = sstep(edge + .004, edge - .004, along);
-    float2 cell = float2(in.local.x + t * .04, across) * 95.;  // fine sand, creeping along together
+    const float fine = kLight ? 58. : 95.;
+    float2 cell = float2(in.local.x + t * .04, across) * fine;  // fine sand, creeping along together
     cell.x += h11(floor(cell.y)) * 7.;
-    float grain = mix(.5, h21(floor(cell)), sstep(1.2, .4, fwidth(in.local.x) * 95.));
+    float grain = mix(.5, h21(floor(cell)), sstep(1.2, .4, fwidth(in.local.x) * fine));
     float3 sand = float3(1., .36, .035);
     float wave = .5 + .5 * sin(in.local.x * 3. - t * 2.2 + sin(in.local.x * 7. + t) * .8);
     float3 hot = mix(sand, float3(1., .12, .03), low * (.6 + .4 * sin(t * 9.)));

@@ -171,7 +171,7 @@ struct GradeUniforms {
     float fade;
     float headroom;         // how far past white the display can go right now
     float soften;           // 1 when the picture lies out of focus behind a menu
-    float pad0;
+    float span;             // when it still has to be made larger: the brightest light in it, and it is kept as square roots of shares of that
 };
 
 struct SkyUniforms {

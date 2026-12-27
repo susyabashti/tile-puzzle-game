@@ -33,7 +33,12 @@ final class Renderer {
     private let carvedPipeline, groundPipeline, stonePipeline, chipPipeline, tubePipeline, gemPipeline: MTLRenderPipelineState
     private let contactPipeline, groundContactPipeline, particlePipeline, backgroundPipeline, blurPipeline, domePipeline, shaftPipeline, boardPipeline: MTLRenderPipelineState
     private let carvedShadow, stoneShadow: MTLRenderPipelineState
-    private let grade, gradeForFile, flat, flatForFile: MTLRenderPipelineState
+    /// The pipelines of the last pass: to the screen, or to a file.
+    private struct Ending { let grade, show, flat: MTLRenderPipelineState }
+    private let toScreen, toFile: Ending
+    private let gradeSmall: MTLRenderPipelineState
+    /// Only where the world is drawn smaller than the screen, and only on a phone: a Mac has the pixels.
+    private var upscaler: Upscaler?
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
     private let solid, readOnly: MTLDepthStencilState
     private let crowd: Crowd
@@ -102,10 +107,14 @@ final class Renderer {
         blurPipeline = try kit.render("screenVertex", "blurFragment", Quality.picture)
         domePipeline = try kit.scene("domeVertex", "domeFragment")
         boardPipeline = try kit.scene("boardVertex", "boardFragment")
-        grade = try kit.render("screenVertex", "gradeFragment", output)
-        gradeForFile = try kit.render("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
-        flat = try kit.render("flatVertex", "flatFragment", output, blend: .over)
-        flatForFile = try kit.render("flatVertex", "flatFragment", .bgra8Unorm_srgb, blend: .over)
+        func ending(_ format: MTLPixelFormat) throws -> Ending {
+            Ending(
+                grade: try kit.render("screenVertex", "gradeFragment", format), show: try kit.render("screenVertex", "showFragment", format),
+                flat: try kit.render("flatVertex", "flatFragment", format, blend: .over))
+        }
+        toScreen = try ending(output)
+        toFile = try ending(.bgra8Unorm_srgb)
+        gradeSmall = try kit.render("screenVertex", "gradeFragment", Upscaler.format)
         carvedShadow = try kit.shadow("carvedShadow")
         stoneShadow = try kit.shadow("stoneShadow")
         bloomDown = try kit.compute("bloomDown")
@@ -403,7 +412,7 @@ final class Renderer {
         ready.wait()
         waited = CACurrentMediaTime() - began
         let c = queue.makeCommandBuffer()!
-        encode(scene, into: c, output: drawable.texture, pipelines: (grade, flat), headroom: headroom)
+        encode(scene, into: c, output: drawable.texture, ending: toScreen, headroom: headroom)
         c.present(drawable)
         c.addCompletedHandler { [ready, clock, frameIndex, weak self] c in
             self?.record(c.gpuEndTime - c.gpuStartTime)
@@ -424,7 +433,7 @@ final class Renderer {
         for i in 0..<frames + 30 {  // the first ones get the GPU up to speed
             ready.wait()
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
+            encode(scene, into: c, output: t, ending: toScreen, headroom: 2)
             c.addCompletedHandler { [ready] _ in ready.signal() }
             c.commit()
             if i == 29 {
@@ -445,7 +454,7 @@ final class Renderer {
         let t = device.makeTexture(descriptor: d)!
         for _ in 0..<frames {
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
+            encode(scene, into: c, output: t, ending: toScreen, headroom: 2)
             c.commit()
             c.waitUntilCompleted()
             clock?.collect(frameIndex)
@@ -462,7 +471,7 @@ final class Renderer {
         let t = device.makeTexture(descriptor: d)!, c = queue.makeCommandBuffer()!
         cloudsReady = false
         farShadow = nil
-        encode(scene, into: c, output: t, pipelines: (gradeForFile, flatForFile), headroom: 1)
+        encode(scene, into: c, output: t, ending: toFile, headroom: 1)
         c.addCompletedHandler { [ready] _ in ready.signal() }
         c.commit()
         c.waitUntilCompleted()
@@ -487,16 +496,16 @@ final class Renderer {
         return gpuTime
     }
 
-    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), headroom: Float) {
+    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, ending: Ending, headroom: Float) {
         frameIndex = (frameIndex + 1) % Self.framesInFlight
         let arena = arenas[frameIndex], memory = arena.buffer
         arena.reset()
         clock?.begin(frameIndex)
         drewWorld = false
-        if scene.isHidden { return finish(scene, c, output, pipelines, nil, arena) }
+        if scene.isHidden { return finish(scene, c, output, ending, nil, arena) }
         if var s = still, s.moment == scene.moment {  // nothing has moved behind the menu, so only the menu is drawn
             (s.grade.fade, s.grade.headroom) = (scene.fade, headroom)
-            return finish(scene, c, output, pipelines, s.grade, arena)
+            return finish(scene, c, output, ending, s.grade, arena)
         }
 
         drewWorld = true
@@ -589,7 +598,7 @@ final class Renderer {
         if !leftOut.contains(.lens) { lens(c, g, memory, panes) }
         if scene.soften > 0 { soften(c) }
         still = leftOut.isEmpty ? scene.moment.map { ($0, g) } : nil
-        finish(scene, c, output, pipelines, g, arena)
+        finish(scene, c, output, ending, g, arena)
     }
 
     /// Everything that hides what is behind it.
@@ -647,10 +656,38 @@ final class Renderer {
         }
     }
 
+    /// Grades the picture at the size it was drawn and makes it larger. False where that cannot be done; then the last pass does both.
+    private func enlarge(_ g: inout GradeUniforms, _ c: MTLCommandBuffer, to full: SIMD2<Int>) -> Bool {
+        guard Quality.isLight, size.x < full.x else { return false }
+        if upscaler?.fits(from: size, to: full) != true { upscaler = Upscaler(device, from: size, to: full) }
+        guard let upscaler else { return false }
+        g.span = g.headroom
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture = upscaler.small
+        p.colorAttachments[0].loadAction = .dontCare
+        p.colorAttachments[0].storeAction = .store
+        clock?.time(p, "Small grade")
+        let e = c.makeRenderCommandEncoder(descriptor: p)!
+        e.label = "Small grade"
+        e.setRenderPipelineState(gradeSmall)
+        e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
+        for (i, t) in [colour, glow[0], shadeB, softB].enumerated() { e.setFragmentTexture(t, index: i) }
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+        upscaler.run(c)
+        return true
+    }
+
     /// The last pass: the picture through the lens, if there is one, and the interface over it.
     private func finish(
-        _ scene: Scene, _ c: MTLCommandBuffer, _ output: MTLTexture, _ pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), _ g: GradeUniforms?, _ arena: Arena
+        _ scene: Scene, _ c: MTLCommandBuffer, _ output: MTLTexture, _ ending: Ending, _ g: GradeUniforms?, _ arena: Arena
     ) {
+        var g = g
+        var isEnlarged = false
+        if var graded = g {
+            isEnlarged = enlarge(&graded, c, to: SIMD2(output.width, output.height))
+            g = graded
+        }
         let last = MTLRenderPassDescriptor()
         last.colorAttachments[0].texture = output
         last.colorAttachments[0].loadAction = g == nil ? .clear : .dontCare
@@ -660,14 +697,14 @@ final class Renderer {
         let f = c.makeRenderCommandEncoder(descriptor: last)!
         f.label = "Grade"
         if var g {
-            f.setRenderPipelineState(pipelines.grade)
+            f.setRenderPipelineState(isEnlarged ? ending.show : ending.grade)
             f.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-            for (i, t) in [colour, glow[0], shadeB, softB].enumerated() { f.setFragmentTexture(t, index: i) }
+            for (i, t) in (isEnlarged ? [upscaler?.large] : [colour, glow[0], shadeB, softB]).enumerated() { f.setFragmentTexture(t, index: i) }
             f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         if !scene.flats.isEmpty {
             var viewport = SIMD2(Float(output.width), Float(output.height))
-            f.setRenderPipelineState(pipelines.flat)
+            f.setRenderPipelineState(ending.flat)
             f.setVertexBuffer(arena.buffer, offset: arena.push(scene.flats.map(\.data)), index: 0)
             f.setVertexBytes(&viewport, length: 8, index: 1)
             var from = 0

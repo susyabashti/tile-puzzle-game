@@ -5,7 +5,7 @@
 constant bool kLight [[function_constant(1)]];
 
 // Close to square on the screen, a surface needs no more than these. Only the ground is seen at a slant.
-constexpr sampler kMirrorLight(filter::linear, mip_filter::linear, address::mirrored_repeat);
+constexpr sampler kMirrorLight(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(2));
 constexpr sampler kRepeatLight(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(3));
 
 static inline float4 lookSharp(texture2d<float> t, float2 uv) { return kLight ? t.sample(kLinear, uv) : t.sample(kSharp, uv); }

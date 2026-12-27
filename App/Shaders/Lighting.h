@@ -59,6 +59,14 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
     }
     if (s.z > 1.) return 1.;
     float z = s.z - .0004, texel = c.frame.shadowTexel;
+    if (kLight && map == 1) {  // coarser, and seen from close by: nine looks side by side, where the first five do not agree
+        const float o = texel * 2.;
+        float all = c.shadowMap.sample_compare(kShadow, s.xy, map, z);
+        for (int i = 0; i < 4; i++) all += c.shadowMap.sample_compare(kShadow, s.xy + o * float2(i & 1 ? 1. : -1., i & 2 ? 1. : -1.), map, z);
+        if (all < .01 || all > 4.99) return all * .2;
+        for (int i = 0; i < 4; i++) all += c.shadowMap.sample_compare(kShadow, s.xy + o * (i & 1 ? 1. : -1.) * (i & 2 ? float2(1., 0.) : float2(0., 1.)), map, z);
+        return all / 9.;
+    }
     if (kLight) {  // the chip itself mixes four points in each look, so these cover 25
         const float o = texel * 1.25;
         return .25 * (c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, -o), map, z) + c.shadowMap.sample_compare(kShadow, s.xy + float2(o, -o), map, z) +

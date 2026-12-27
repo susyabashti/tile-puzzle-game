@@ -175,6 +175,14 @@ fragment float4 gradeFragment(ScreenOut in [[stage_in]], constant GradeUniforms&
     float3 low = pow(min(c, 1.), g.contrast) * (1. - g.lift) + g.lift;
     c = low + max(c - 1., 0.);
     c *= 1. - g.fade;
+    if (g.span > 0.) return float4(sqrt(min(c / g.span, 1.)), 1.);
     c += (h21(in.position.xy + fract(g.time) * 61.) - .5) / 400. * sqrt(max(c, .0004) * 4.);
     return float4(c, 1.);  // extended linear sRGB
+}
+/// The same picture at the size of the screen.
+fragment float4 showFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> picture [[texture(0)]]) {
+    float3 c = picture.read(uint2(in.position.xy)).rgb;
+    c *= c * g.span;
+    c += (h21(in.position.xy + fract(g.time) * 61.) - .5) / 400. * sqrt(max(c, .0004) * 4.);
+    return float4(c, 1.);
 }

@@ -1182,7 +1182,7 @@ final class Game {
         let distance = distance(aspect), cy = middle(aspect), j = shake * 0.13
         return Camera(
             position: [sway.x * 1.5 + sin(time * 71) * j, cy + 0.5 + sway.y * 0.8 + cos(time * 83) * j, distance],
-            target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - 15, aspect: aspect)
+            target: [sin(time * 71) * j * 0.6, cy, 0], near: distance - (aspect < 1 ? 18 : 15), aspect: aspect)
     }
 
     /// The last picture, whose lists are filled again for the next one. The skeletons are not in it: the crew goes on moving them.

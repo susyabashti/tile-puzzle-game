@@ -54,6 +54,7 @@ struct Flare {
 /// Every light that burns just now.
 struct Flares {
     private var list: [Flare] = []
+    var isEmpty: Bool { list.isEmpty }
 
     mutating func add(_ f: Flare) {
         if let i = list.firstIndex(where: { $0.canShare(f) }) {

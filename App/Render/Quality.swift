@@ -26,8 +26,9 @@ enum Quality {
 extension MTLTextureDescriptor {
     /// Half the memory for a large picture that only the GPU writes and reads, where the chip can do that (A15 and M2, and everything
     /// after them). It leaves out what nobody sees, block by block, and only where there is more in a block than fits in half of it.
+    /// For colours and finishes only: the shapes of the temple and the runes follow the relief, and there the eye finds every bent line.
     /// Not for what compute shaders write.
     func squeeze(on device: MTLDevice) {
-        if device.supportsFamily(.apple8), storageMode == .private, !usage.contains(.shaderWrite), pixelFormat != .r16Float { compressionType = .lossy }
+        if device.supportsFamily(.apple8), storageMode == .private, !usage.contains(.shaderWrite), ![.r16Float, .rgba16Float].contains(pixelFormat) { compressionType = .lossy }
     }
 }

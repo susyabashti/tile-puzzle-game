@@ -424,8 +424,8 @@ final class Pictures {
     /// Reads pictures beside everything else, so that they are there when somebody asks for them.
     func expect(_ name: String) {
         guard done[name] == nil, coming.insert(name).inserted, let url = Self.url(name) else { return }
-        loader.newTexture(URL: url, options: Self.options) { t, _ in
-            DispatchQueue.main.async { [weak self] in
+        loader.newTexture(URL: url, options: Self.options) { [weak self] t, _ in
+            DispatchQueue.main.async {
                 guard let self, coming.remove(name) != nil, let t else { return }
                 done[name] = t
             }

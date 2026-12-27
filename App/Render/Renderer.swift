@@ -77,6 +77,8 @@ final class Renderer {
     /// The picture that is still there from the frame before, blurred for a menu, and how it was graded.
     private var still: (moment: Int, grade: GradeUniforms)?
     private var cloudsReady = false
+    /// The hour the clouds were last lit for, and how many of their bands still show another one after it has jumped.
+    private var cloudHour: Float = 0, staleBands = 0
 
     /// How far past paper white the display can go at the moment.
     var headroom: Float = 1
@@ -583,7 +585,7 @@ final class Renderer {
         let frameAt = arena.push(frameUniforms)
 
         updateReflections(c, hour)
-        updateSky(c, skyLook)
+        updateSky(c, skyLook, hour: scene.hour)
         let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun, in: country)
         landscape.shadows(c, farUniforms, arena, depth: solid, in: country)
         let list = drawList(scene, h, arena)
@@ -982,8 +984,11 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func updateSky(_ c: MTLCommandBuffer, _ look: SkyUniforms) {
-        if Quality.isLight, cloudsReady, turn % 2 == 1, abs(look.sunElevation - scattered) <= Quality.airStep { return }  // nobody sees a cloud move
+    private func updateSky(_ c: MTLCommandBuffer, _ look: SkyUniforms, hour: Float) {
+        // A level begins at dawn, wherever the menu was. At one band in every other frame the clouds would take two seconds to follow.
+        if Quality.cloudRush > 1, cloudsReady, abs(hour - cloudHour) > 0.02 { (cloudBand, staleBands) = (0, Quality.cloudBands) }
+        cloudHour = hour
+        if Quality.isLight, cloudsReady, staleBands == 0, turn % 2 == 1, abs(look.sunElevation - scattered) <= Quality.airStep { return }  // nobody sees a cloud move
         var u = look
         let e = compute(c, "Sky")
         func run(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int) {
@@ -998,12 +1003,17 @@ final class Renderer {
             run(scatter, [air, haze], air.width, air.height)
         }
         // clouds drift slowly, so each frame renews one band of them
-        let bands = cloudsReady ? Quality.cloudBands : 1, rows = cloudsRaw.height / bands
+        let height = cloudsRaw.height / Quality.cloudBands, bands = !cloudsReady ? Quality.cloudBands : staleBands > 0 ? Quality.cloudRush : 1
         if !cloudsReady { cloudBand = 0 }
-        u.firstRow = UInt32(cloudBand * rows)
+        let rows = height * bands
+        u.firstRow = UInt32(cloudBand * height)
         run(march, [clouds, cloudsRaw], cloudsRaw.width, rows)
-        run(smoothClouds, [cloudsRaw, cloudsSmooth], cloudsRaw.width, rows)
-        cloudBand = (cloudBand + 1) % Quality.cloudBands
+        // smoothing looks two rows ahead, so after a jump the last two of the bands before are smoothed again, or a line would stay there
+        let again = staleBands > 0 && cloudBand > 0 ? 2 : 0
+        u.firstRow -= UInt32(again)
+        run(smoothClouds, [cloudsRaw, cloudsSmooth], cloudsRaw.width, rows + again)
+        cloudBand = (cloudBand + bands) % Quality.cloudBands
+        staleBands = cloudsReady ? max(0, staleBands - bands) : 0
         cloudsReady = true
         e.endEncoding()
     }

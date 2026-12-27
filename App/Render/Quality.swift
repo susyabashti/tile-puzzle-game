@@ -54,6 +54,8 @@ enum Quality {
     static let air = isLight ? (128, 96) : (256, 192)
     /// Each frame renews one band of the clouds.
     static let clouds = isLight ? (960, 336) : (1600, 560), cloudBands = isLight ? 56 : 20
+    /// How many bands at once when the hour has jumped. Must divide the number of bands.
+    static let cloudRush = isLight ? 4 : 1
     /// How much smaller than the picture some things are drawn: light shafts, contact shade, and the largest of the glows (a power of two).
     static let shafts = isLight ? 6 : 4, contactShade = isLight ? 3 : 2, firstGlow = isLight ? 2 : 1
     /// Lights of bursting runes that a surface looks at.

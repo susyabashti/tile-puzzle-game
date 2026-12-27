@@ -317,9 +317,10 @@ extension Director {
         toggle("calm", 564, "Less motion", "Calmer camera and effects", &s.lessMotion)
         toggle("marks", 640, "Marks on runes", "Tells them apart without colour", &s.marks)
         head(722, "Picture")
-        toggle("fast", 776, "Up to 120 frames a second", "Smoothest where the screen can do it", &s.isFast)
-        toggle("hdr", 852, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
-        toggle("fine", 928, "Highest detail", "Turn off to save battery", &s.isFinest)
+        let isPhone = canvas.isTouched && canvas.window.w < 700, up: Float = isPhone ? 76 : 0
+        if !isPhone { toggle("fast", 776, "Up to 120 frames a second", "Smoothest where the screen can do it", &s.isFast) }  // a phone always aims at 60
+        toggle("hdr", 852 - up, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
+        toggle("fine", 928 - up, "Highest detail", "Turn off to save battery", &s.isFinest)
         if s != settings { settings = s }
         let asks = screen != .play
         if asks, canvas.button("over", "Start over", 80, y + 1064, .small) { open(.startOver) }

@@ -53,8 +53,8 @@ final class SiteDrawing {
 
     init(_ kit: PipelineKit) throws {
         device = kit.device
-        stone = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
-        paintedStone = try kit.scene("paintedStoneVertex", "stoneFragment", blend: .over)
+        stone = try kit.scene("stoneVertex", "stoneFragment")
+        paintedStone = try kit.scene("paintedStoneVertex", "stoneFragment")
         casing = try kit.scene("stoneVertex", "casingFragment")
         painted = try kit.scene("paintedVertex", "paintedFragment")
         ghostStone = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .over)

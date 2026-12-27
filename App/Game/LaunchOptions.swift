@@ -14,6 +14,9 @@ import Foundation
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --no-hdr            nothing shines brighter than white, on a phone or tablet, to see what that costs in heat
+///   --phone             draw the way phones do, on a Mac
+///   --share 0.54        always draw the world at this share of the screen's size
+///   --samples 2         look at two points of each pixel instead of four
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
 ///   --rehearse          play every level (or the one of `--level`) to its end without a picture, say what went wrong, and quit
 ///   --lap 1             the second journey, for `--rehearse`

@@ -38,7 +38,7 @@ struct PipelineKit {
     }
     /// Something that stands in the scene: multisampled, in high range, with depth.
     func scene(_ v: String, _ f: String, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
-        try render(v, f, Quality.picture, samples: 4, depth: true, blend: blend, ground: ground)
+        try render(v, f, Quality.picture, samples: Quality.samples, depth: true, blend: blend, ground: ground)
     }
     func shadow(_ v: String) throws -> MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()

@@ -119,8 +119,16 @@ final class Director {
 
     func begin() {
         for p in Canvas.startsUpright ? Part.allUpright : Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
-        if options.measure != nil || options.number != nil || options.plays { return play(options.number ?? progress.next) }
-        showTitle()
+        let first = options.number ?? progress.next
+        if options.startsInMenu {
+            showTitle()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [self] in turn(dark: true) { self.showStages(Journey.wonder(of: first)) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [self] in turn(dark: true) { self.play(first) } }
+        } else if options.measure != nil || options.number != nil || options.plays {
+            play(first)
+        } else {
+            showTitle()
+        }
     }
 
     /// The board plays by itself, far out of sight, so that the crew always has something to build behind the menu.
@@ -198,6 +206,14 @@ final class Director {
     /// The crew has brought up what was still lying about: straight on to the celebration.
     func hurry() { turn(dark: true) { self.game.skipToEnd() } }
 
+    /// Where the player is, in a few words, for the diary.
+    var whereabouts: String {
+        let at = switch screen {
+        case .play: "level \(game.number + 1), hour " + String(format: "%.2f", game.hour)
+        default: "\(screen)"
+        }
+        return sheets.last.map { at + ", \($0)" } ?? at
+    }
     var isPlaying: Bool { screen == .play && sheets.isEmpty && pending == nil && veil < 0.5 }
     private var isWorldMoving: Bool {
         switch screen {

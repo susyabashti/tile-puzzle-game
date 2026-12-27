@@ -15,6 +15,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     let game: Game
     let director: Director
     let meter: FrameMeter?
+    private let diary: Diary?
     var display: () -> Display = { Display() }
     /// Called after every frame.
     var onFrame: (() -> Void)?
@@ -34,6 +35,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         renderer = try Renderer(device: device, output: .rgba16Float)
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.mostFrames)) }
+        diary = Diary(options)
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -112,9 +114,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         camera = scene.camera
         renderer.draw(scene, to: update.drawable)
         onFrame?()
-        if let meter, meter.add(refresh: dt, cpu: CACurrentMediaTime() - began - renderer.waited, gpu: renderer.lastGPUTime()) {
-            finishMeasuring()
-        }
+        let work = CACurrentMediaTime() - began - renderer.waited
+        diary?.add(refresh: dt, cpu: work, gpu: renderer.lastGPUTime(), size: renderer.governor.scale) { director.whereabouts }
+        if let meter, meter.add(refresh: dt, cpu: work, gpu: renderer.lastGPUTime()) { finishMeasuring() }
     }
 
     // MARK: Hands. Places are 0...1 from the top left.

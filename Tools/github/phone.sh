@@ -42,7 +42,7 @@ if [ -z "$device" ]; then
     xcrun devicectl list devices --json-output "$work/devices.json" > /dev/null
     device=$(/usr/bin/python3 -c '
 import json, sys
-found = [d["identifier"] for d in json.load(open(sys.argv[1]))["result"]["devices"] if d.get("connectionProperties", {}).get("pairingState") == "paired" and d.get("hardwareProperties", {}).get("platform") == "iOS"]
+found = [d["identifier"] for d in json.load(open(sys.argv[1]))["result"]["devices"] if d.get("connectionProperties", {}).get("pairingState") == "paired" and d.get("hardwareProperties", {}).get("platform") == "iOS" and d["hardwareProperties"].get("reality") != "simulated"]
 print(found[0] if len(found) == 1 else "")' "$work/devices.json")
 fi
 if [ -z "$device" ]; then echo "Name the device: xcrun devicectl list devices"; exit 1; fi

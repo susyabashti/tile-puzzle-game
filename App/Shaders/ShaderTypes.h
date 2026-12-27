@@ -227,7 +227,6 @@ struct BodyData {
     vector_float3 dye;
     float lidWidth;              // half of it
     vector_float3 linen;
-    int32_t first;               // the first of this person's points
     int32_t head;                // slices of the pictures
     int32_t body;
     int32_t wear;

@@ -130,7 +130,6 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
     bones += who.bones;
     float3 rest = float3(short3(v.position)) / 16000. + float3(0., .9, 0.), n = float3(char3(v.normal)) / 127. + float3(0., 1e-3, 0.), p = rest, turn = float3(0.);
     o.rest = rest;
-    number -= body.first;
     for (int i = who.shapeStarts[v.section]; i < who.shapeStarts[v.section + 1]; i++) {
         ShapeData s = shapes[i];
         uint k = uint(number - s.first);

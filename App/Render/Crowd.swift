@@ -145,7 +145,6 @@ final class Crowd {
         (b.skin, b.dye, b.linen) = (p.skin, p.dye, p.linen)
         b.lidWidth = p.lids.z
         if let k = p.life.kilt?.rest { b.kiltStep = 3 / (k[1] - k[10]) }
-        b.first = Int32(p.vertices[0])
         (b.head, b.body, b.wear) = (p.head, p.body, p.wear)
         return b
     }
@@ -306,7 +305,6 @@ final class Crowd {
     func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, shadow: Bool = false) {
         guard !load.levels.isEmpty else { return }
         e.setRenderPipelineState(shadow ? personShadow : person)
-        e.setVertexBuffer(mapped, offset: places.vertices, index: 0)
         e.setVertexBuffer(memory, offset: load.people, index: 1)
         e.setVertexBuffer(memory, offset: load.bones, index: 3)
         e.setVertexBuffer(bodies, offset: 0, index: 5)
@@ -322,9 +320,11 @@ final class Crowd {
             guard let level = shadow ? load.shadowLevel : level else { continue }
             let who = Self.file.contents.people[i], part = who.levels[level]
             if !shadow { e.setCullMode(level < 2 ? .back : .none) }  // cloth has an inside of its own, except on the simplest bodies
+            // Not with a `baseVertex`: the virtual graphics chip of macOS 26 tears everybody apart whose points begin beyond 65535.
+            e.setVertexBuffer(mapped, offset: places.vertices + who.vertices[0] * 28, index: 0)
             e.drawIndexedPrimitives(
                 type: .triangle, indexCount: part[1], indexType: .uint16, indexBuffer: mapped, indexBufferOffset: places.indices + part[0] * 2, instanceCount: 1,
-                baseVertex: who.vertices[0], baseInstance: i)
+                baseVertex: 0, baseInstance: i)
         }
         e.setCullMode(.none)
         e.setRenderPipelineState(shadow ? paintedShadow : painted)

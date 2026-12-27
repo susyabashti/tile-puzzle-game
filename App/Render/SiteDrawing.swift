@@ -123,6 +123,7 @@ final class SiteDrawing {
         paint(coals, bowls.lazy.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
         for r in fixed where r.isEgyptian ? s.isThere : forecourt { out.fixed.append(r) }
         if forecourt { out.painted += fixedPainted }
+        paint(capstone, s.capstones.lazy.map { InstanceData($0, glow: goldGlow) }, near: true)
         guard s.isThere else { return }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
@@ -138,7 +139,6 @@ final class SiteDrawing {
         }
         if s.showsCrane { paint(crane, CollectionOfOne(InstanceData(s.base * .translation([5.2, 0, -6.2])))) }
         if s.showsSurveyLine { paint(line, CollectionOfOne(InstanceData(s.base))) }
-        paint(capstone, s.capstones.lazy.map { InstanceData($0, glow: goldGlow) }, near: true)
         if !s.nextStones.isEmpty { out.nextStones = Thing(mesh: block, memory: memory, offset: arena.push(s.nextStones), count: s.nextStones.count) }
         if let c = s.nextCapstone { out.nextCapstone = Thing(mesh: capstone, memory: memory, offset: arena.push(c)) }
         if s.casing > 0 {

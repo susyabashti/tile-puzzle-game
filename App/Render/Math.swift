@@ -47,6 +47,9 @@ struct Camera {
     var far: Float = 520
     var aspect: Float
 
+    /// Half of what it takes in from side to side, where the board is.
+    var halfWidth: Float { position.z * tan(fov / 2) * aspect }
+
     var view: simd_float4x4 { .look(from: position, at: target) }
     var projection: simd_float4x4 { .perspective(fov: fov, aspect: aspect, near: near, far: far) }
 

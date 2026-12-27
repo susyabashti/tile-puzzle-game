@@ -502,7 +502,8 @@ final class Renderer {
             var u = frameUniforms
             Self.look(&u, through: above.camera)
             panes[0].shown.x = share
-            panes.insert(Pane(scene: beyond, list: drawList(beyond, h, arena, like: list), frameAt: arena.push(u), frame: [0, share], shown: [0, share]), at: 0)
+            if scene.camera.halfWidth < Place.wall { wallOff(&panes[0], h, arena) }
+            panes.insert(Pane(scene: beyond, list: drawList(beyond, h, arena, tall: Int(Float(size.y) * share), like: list), frameAt: arena.push(u), frame: [0, share], shown: [0, share]), at: 0)
             panes.removeAll { $0.rows(of: size.y / 4).isEmpty }
         }
         for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) { shadows(c, list, memory, frameAt, which, in: country) }
@@ -723,6 +724,8 @@ final class Renderer {
         var frameAt: Int
         /// Where the camera's view begins and ends, and where what shows of it does, from the top of the picture (0...1).
         var frame = SIMD2<Float>(0, 1), shown = SIMD2<Float>(0, 1)
+        /// The temple reaches from side to side, so nothing of what lies behind it can be seen here, neither the wonder nor the land.
+        var isWalled = false
 
         func rows(of height: Int) -> Range<Int> {
             let from = Int((shown.x * Float(height)).rounded())
@@ -742,13 +745,27 @@ final class Renderer {
         }
     }
 
-    /// `other` has the same people and the same wonder, seen by another camera.
-    private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena, like other: DrawList? = nil) -> DrawList {
-        var out = DrawList()
-        out.crowd = other.map { crowd.load($0.crowd, seenIn: scene, tall: size.y) } ?? crowd.load(scene, arena, tall: size.y)
+    /// Leaves out what the temple hides. The shadows still need all of it, so they have a list of their own.
+    private func wallOff(_ pane: inout Pane, _ h: Hour, _ arena: Arena) {
+        pane.isWalled = true
+        pane.list.wonder = WonderDrawing.Load()
+        var carried = SiteScene()
+        carried.capstones = pane.scene.site.capstones
+        pane.list.yard = loadYard(pane.scene, carried, h, arena)
+        for i in pane.scene.people.indices where pane.scene.people[i].at.z < Place.behind { pane.list.crowd.levels[i] = nil }
+    }
+
+    private func loadYard(_ scene: Scene, _ site: SiteScene, _ h: Hour, _ arena: Arena) -> SiteDrawing.Load {
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
+        return yard.load(site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.42 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
+    }
+
+    /// `other` has the same people and the same wonder, seen by another camera; `tall` is the height of that camera's picture in pixels.
+    private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena, tall: Int? = nil, like other: DrawList? = nil) -> DrawList {
+        var out = DrawList()
+        out.crowd = other.map { crowd.load($0.crowd, seenIn: scene, tall: tall ?? size.y) } ?? crowd.load(scene, arena, tall: tall ?? size.y)
         if let other { out.wonder = other.wonder } else if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
-        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.42 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
+        out.yard = loadYard(scene, scene.site, h, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {

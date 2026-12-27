@@ -95,7 +95,7 @@ struct Scene {
 extension Scene {
     /// What another camera sees once the temple is out of the way: neither the board nor anything that happens on it or before it.
     func beyondTemple(_ camera: Camera) -> Scene {
-        func isBeyond(_ i: InstanceData) -> Bool { i.model.columns.3.z < -3 }
+        func isBeyond(_ i: InstanceData) -> Bool { i.model.columns.3.z < Place.behind }
         var s = self
         s.camera = camera
         s.above = nil
@@ -106,8 +106,8 @@ extension Scene {
         s.contacts = []
         s.blocks = blocks.filter(isBeyond)
         s.chips = chips.filter(isBeyond)
-        s.particles = particles.filter { $0.positionSize.z < -3 }
-        for (i, b) in bowls.enumerated() where b.at.z > -3 { s.hiddenBowls.insert(i) }  // those that stand by the temple
+        s.particles = particles.filter { $0.positionSize.z < Place.behind }
+        for (i, b) in bowls.enumerated() where b.at.z > Place.behind { s.hiddenBowls.insert(i) }  // those that stand by the temple
         return s
     }
 }
@@ -131,6 +131,10 @@ enum Place {
     static let half: Float = 3.5
     static let floor: Float = -0.1
     static let ground: Float = -5.55
+    /// Whatever is further back stands behind the temple.
+    static let behind: Float = -3
+    /// Half of what the temple is wide. A picture that is no wider shows nothing beside it.
+    static let wall: Float = 5
     static let tube = SIMD3<Float>(0, 4.77, 0.38)
     static let tubeLength: Float = 6.76
     static let tubeRadius: Float = 0.15

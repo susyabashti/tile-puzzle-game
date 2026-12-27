@@ -699,7 +699,8 @@ final class Renderer {
         if var g {
             f.setRenderPipelineState(isEnlarged ? ending.show : ending.grade)
             f.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-            for (i, t) in (isEnlarged ? [upscaler?.large] : [colour, glow[0], shadeB, softB]).enumerated() { f.setFragmentTexture(t, index: i) }
+            let pictures: [MTLTexture?] = isEnlarged ? [upscaler?.large] : [colour, glow[0], shadeB, softB]
+            for (i, t) in pictures.enumerated() { f.setFragmentTexture(t, index: i) }
             f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         if !scene.flats.isEmpty {

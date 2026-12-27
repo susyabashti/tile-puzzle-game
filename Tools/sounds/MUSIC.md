@@ -1,4 +1,4 @@
-# The music of Seven Wonders
+# The music of Wonders Reborn
 
 **Real pieces of music, not ambient sound: with a tune one hums afterwards, a groove one nods to, and a band that plays from the first bar.** All of it
 is original.

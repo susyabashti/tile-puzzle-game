@@ -49,23 +49,27 @@ extension Director {
 
     // MARK: Title
 
+    func logo(middle x: Float, _ y: Float, _ w: Float) {
+        guard let t = pictures.get("logo") else { return }
+        let b = Box(x - w / 2, y, w, w * Float(t.height) / Float(t.width))
+        canvas.halo(t, density: Float(t.width) / w, b, blur: 22, Ink(0x0E0414, 0.55), drop: 10)
+        canvas.picture(t, b)
+    }
     private func title() {
         let w = canvas.window
         canvas.shade(Box(w.x, w.y, w.w * 0.58, w.h), Ink(0x120824, 0.52), Ink(0x120824, 0), .right)
-        let b = Box(90, 74, 840, 300)
-        canvas.halo(.title, b, blur: 22, Ink(0x0E0414, 0.55), drop: 10)
-        canvas.picture(canvas.kit.texture(.title), b)
+        logo(middle: 510, 48, 800)
 
         let n = progress.next, wonder = progress.wonder, waits = wonder.rawValue >= Self.ready
         let sub = progress.isComplete || waits ? nil : "\(wonder.place), level \(n % Wonder.levels + 1)"
-        if canvas.button("go", progress.isFresh ? "Begin the journey" : "Continue", 330, 420, .gold, sub: sub, isDefault: true) {
+        if canvas.button("go", progress.isFresh ? "Begin the journey" : "Continue", 330, 520, .gold, sub: sub, isDefault: true) {
             let goesToMap = progress.isComplete || waits
             turn(dark: true, toMap: goesToMap) { if goesToMap { self.showMap() } else { self.showStages(wonder) } }
         }
-        if canvas.button("map", "Journey map", 330, 522) { turn(dark: true, toMap: true) { self.showMap() } }
-        if canvas.button("help", "How to play", 330, 602) { open(.help) }
-        if canvas.button("settings", "Settings", 330, 682) { open(.settings) }
-        if let onQuit, canvas.button("quit", "Quit", 330, 762) { onQuit() }  // only a Mac app is quit by its own button
+        if canvas.button("map", "Journey map", 330, 622) { turn(dark: true, toMap: true) { self.showMap() } }
+        if canvas.button("help", "How to play", 330, 702) { open(.help) }
+        if canvas.button("settings", "Settings", 330, 782) { open(.settings) }
+        if let onQuit, canvas.button("quit", "Quit", 330, 862) { onQuit() }  // only a Mac app is quit by its own button
     }
 
     // MARK: Journey map

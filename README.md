@@ -1,6 +1,6 @@
-# Seven Wonders
+# Wonders Reborn
 
-A match-3 game for Macs with Apple silicon, iPads and iPhones, written in Swift and Metal. The name is a working title.
+A match-3 game for Macs with Apple silicon, iPads and iPhones, written in Swift and Metal. The project and the app's file are still called SevenWonders, the first name of the game.
 
 Match runes to break the tiles behind them. The broken tiles fall as blocks, and a crew of workers carries every block away and builds a wonder with it: the pyramid, the gardens, the temple, the statue, the mausoleum, the colossus and the lighthouse, in seven levels each.
 
@@ -22,6 +22,7 @@ For an iPad or iPhone with iOS 18 or later, open the project in Xcode, choose yo
 | `Core` | The rules, the physics, the workers and the building sites, as a Swift package that needs no Mac |
 | `App` | The app: the renderer and its shaders, the interface, the sound. `App/Mac` is only for Macs, `App/Touch` only for iPads and iPhones |
 | `Tools/github` | What GitHub runs to build, test and draw the game, and how to get the results |
+| `Tools/logo` | A script that packs the logo into `App/Resources/Pictures/logo.ktx` |
 | `Tools/wonders` | Scripts that model the wonders and their landscapes and write `App/Resources/Wonders.pack` |
 
 ## Tests

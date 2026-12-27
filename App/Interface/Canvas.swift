@@ -285,10 +285,14 @@ final class Canvas {
     }
     /// What lies under or shines around a carved part: its outline, `blur` points out of focus.
     func halo(_ p: Part, _ box: Box, blur: Float, _ ink: Ink, drop: Float = 0, strength: Float = 1) {
+        halo(kit.texture(p), density: kit.scale, box, blur: blur, ink, drop: drop, strength: strength)
+    }
+    /// The same for any picture with a clear edge, which has `density` pixels to a point.
+    func halo(_ t: MTLTexture, density: Float, _ box: Box, blur: Float, _ ink: Ink, drop: Float = 0, strength: Float = 1) {
         let m = blur * 2, big = Box(box.x - m, box.y - m + drop, box.w + 2 * m, box.h + 2 * m)
         let per = SIMD2(1 / box.w, 1 / box.h), step = blur * 0.5
-        add(place(big), ink.light, shape: SIMD4(max(0, log2(step * kit.scale)), step * per.x, step * per.y, strength), kind: 5,
-            window: SIMD4(-m * per.x, -m * per.y, 1 + 2 * m * per.x, 1 + 2 * m * per.y), kit.texture(p))
+        add(place(big), ink.light, shape: SIMD4(max(0, log2(step * density)), step * per.x, step * per.y, strength), kind: 5,
+            window: SIMD4(-m * per.x, -m * per.y, 1 + 2 * m * per.x, 1 + 2 * m * per.y), t)
     }
     /// A box with round corners, filled or drawn as a line, soft at the edge if wanted.
     func shape(_ box: Box, _ ink: Ink, corner: Float = 0, soft: Float = 0, line: Float = 0) {

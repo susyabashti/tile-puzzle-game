@@ -79,7 +79,7 @@ final class GameController: UIViewController {
             v.sleep(isAsleep)
             game = v
         } catch {
-            let a = UIAlertController(title: "Seven Wonders cannot start", message: error.localizedDescription, preferredStyle: .alert)
+            let a = UIAlertController(title: "Wonders Reborn cannot start", message: error.localizedDescription, preferredStyle: .alert)
             present(a, animated: false)
         }
     }

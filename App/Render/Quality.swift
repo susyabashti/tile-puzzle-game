@@ -52,6 +52,13 @@ enum Quality {
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
     static let plate = isLight ? 16 : 40, plateShadow = isLight ? 14 : 20, keystone = isLight ? 20 : 40, slab = isLight ? 12 : 20
     static let temple = isLight ? 160 : 300, templeShadow = isLight ? 100 : 160
+    /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
+    /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
+    static let nearCell: Float = isPhone ? 0.035 : 0.02, awayCell: Float = isPhone ? 0.16 : 0.08
+    /// Every how many-th point of the ground there is used.
+    static let landStep = isLight ? 2 : 1
+    /// People who are fewer pixels tall than this are drawn with their simplest bodies.
+    static let plainPeople: Float = isLight ? 80 : 0
     /// How much blurrier the relief is that their points are lifted to.
     static let smoother: Float = isLight ? 1 : 0
 }

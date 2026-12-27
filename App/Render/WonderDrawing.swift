@@ -26,13 +26,13 @@ final class WonderShapes {
         guard w != place else { return land }
         (place, land, meshes) = (w, nil, [])
         guard w != .giza, let book = Wonders.book, let region = book.region(w) else { return nil }
-        let wanted = Self.shapes(of: w, in: book)
+        let wanted = Self.shapes(of: w, in: book), cells = Quality.isLight ? Self.cells(of: w, in: book) : []
         var out = [Mesh?](repeating: nil, count: book.shapes.count), around: Country?
         out.withUnsafeMutableBufferPointer { p in
             withUnsafeMutablePointer(to: &around) { q in
                 let shape = UncheckedPointer(p.baseAddress!), land = UncheckedPointer(q), device = device
                 DispatchQueue.concurrentPerform(iterations: wanted.count + 1) { i in
-                    if i == 0 { land.p.pointee = Country(region, in: book, device) } else { shape.p[wanted[i - 1]] = Self.mesh(book.shapes[wanted[i - 1]], in: book.data, device) }
+                    if i == 0 { land.p.pointee = Country(region, in: book, device) } else { shape.p[wanted[i - 1]] = Self.mesh(book.shapes[wanted[i - 1]], in: book.data, cell: cells.isEmpty ? nil : cells[wanted[i - 1]], device) }
                 }
             }
         }
@@ -51,8 +51,23 @@ final class WonderShapes {
         return isWanted.indices.filter { isWanted[$0] }.sorted { book.shapes[$0].corners > book.shapes[$1].corners }
     }
 
+    /// How close together points may be in each shape before nobody can tell them apart on a phone: a share of a pixel where it stands
+    /// largest and nearest. Olympia alone has more than a million triangles on the land around it, and Ephesus as many in its temple.
+    static func cells(of w: Wonder, in book: WonderBook) -> [SIMD3<Float>] {
+        var out = [SIMD3<Float>](repeating: SIMD3(repeating: .infinity), count: book.shapes.count)
+        func use(_ shape: Int, _ size: SIMD3<Float>, _ cell: Float) { out[shape] = simd_min(out[shape], cell / simd_max(simd_abs(size), SIMD3(repeating: 1e-3))) }
+        for (i, s) in book.shapes.enumerated() where WonderModel.partNames.contains(s.name) { use(i, .one, Quality.nearCell) }
+        for p in book[w]?.pieces ?? [] { use(p.shape, p.size, Quality.nearCell) }
+        if let r = book.region(w) {
+            for p in r.close { use(p.shape, p.size, Quality.nearCell) }
+            for p in r.away { use(p.shape, p.size, Quality.awayCell) }
+            for s in r.ships { use(s.shape, SIMD3(repeating: s.size), Quality.awayCell) }
+        }
+        return out
+    }
+
     /// Places come as shares of the shape's own box, colours as square roots, everything in a byte or two.
-    private static func mesh(_ s: WonderBook.Shape, in data: Data, _ device: MTLDevice) -> Mesh {
+    private static func mesh(_ s: WonderBook.Shape, in data: Data, cell: SIMD3<Float>?, _ device: MTLDevice) -> Mesh {
         data.withUnsafeBytes { file in
             let places = file.baseAddress! + s.places, normals = file.baseAddress! + s.normals, paint = file.baseAddress! + s.paint, corners = file.baseAddress! + s.indices
             let size = s.high - s.low, wide = s.isPainted ? 11 : 6
@@ -80,6 +95,10 @@ final class WonderShapes {
                     out[i] = s.hasWideIndices ? corners.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self) : UInt32(corners.loadUnaligned(fromByteOffset: i * 2, as: UInt16.self))
                 }
                 count = s.corners
+            }
+            if let cell {
+                let plain = Simplify.merge(vertices, wide: wide, indices, cell: cell)
+                return Mesh(vertices: device.buffer(plain.vertices), indices: device.buffer(plain.indices), count: plain.indices.count)
             }
             return Mesh(vertices: device.buffer(vertices), indices: device.buffer(indices), count: s.corners)
         }

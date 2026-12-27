@@ -201,7 +201,7 @@ final class Crowd {
     private static func fineness(_ scale: Float, _ p: SIMD4<Float>, _ wide: Float, _ aspect: Float, _ tall: Int) -> (level: Int?, isClose: Bool) {
         let half = -p.z * wide, pixels = 0.72 * scale / max(half, 0.01) * Float(tall)
         let isInside = half > 0 && abs(p.x) < half * aspect + 1.3 && abs(p.y) < half + 1.3
-        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : 2) : nil, pixels > 330)
+        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : pixels < Quality.plainPeople ? 3 : 2) : nil, pixels > 330)
     }
     /// The same people in the same poses, as the camera of another scene sees them.
     func load(_ same: Load, seenIn scene: Scene, tall: Int) -> Load {

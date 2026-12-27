@@ -21,6 +21,12 @@ enum Quality {
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
 
+    /// For measuring: a number that follows a word on the command line.
+    private static func asked(_ word: String) -> Float? {
+        let all = CommandLine.arguments
+        return all.firstIndex(of: word).flatMap { all.dropFirst($0 + 1).first }.flatMap { Float($0) }
+    }
+
     /// Points along each side of the two shadow maps at the board, and of the one for the land.
     static let shadows = isLight ? 2048 : 4096, landShadows = isLight ? 1024 : 2048
     /// Sixteen bits tell depths apart to half a millimetre at the board, far less than the shadows leave as a margin.
@@ -28,8 +34,10 @@ enum Quality {
 
     /// The sizes the world may be drawn at, as shares of the screen's, and which of them comes first. The interface always has every pixel.
     /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move.
-    static let sizes: [Float] = isPhone ? [0.66, 0.60, 0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : [])
-    static let firstSize = isLight ? (isPhone ? 2 : 3) : 0
+    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.66, 0.60, 0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : []))
+    static let firstSize = isLight && sizes.count > 1 ? (isPhone ? 2 : 3) : 0
+    /// How many points of each pixel are looked at to find the edges.
+    static let samples = asked("--samples") == 2 ? 2 : 4
     /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
     static let mostFrames = isLight ? 60 : 120
 

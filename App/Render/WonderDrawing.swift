@@ -128,9 +128,9 @@ final class WonderDrawing {
 
     init(_ kit: PipelineKit, _ shapes: WonderShapes) throws {
         self.shapes = shapes
-        stone = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
+        stone = try kit.scene("stoneVertex", "stoneFragment")
         painted = try kit.scene("paintedVertex", "paintedFragment")
-        risingStone = try kit.scene("risingStoneVertex", "stoneFragment", blend: .over)
+        risingStone = try kit.scene("risingStoneVertex", "stoneFragment")
         risingPainted = try kit.scene("risingPaintedVertex", "paintedFragment")
         ghostStone = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .over)
         ghostPainted = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .over)

@@ -79,6 +79,10 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     func apply(_ s: Settings) {
         isFast = s.isFast
         metal.wantsExtendedDynamicRangeContent = s.hasHDR
+        if Quality.isLight {  // without light beyond white, half the memory does for every pixel of the screen, and half the traffic
+            metal.pixelFormat = s.hasHDR ? .rgba16Float : .bgra8Unorm_srgb
+            metal.colorspace = CGColorSpace(name: s.hasHDR ? CGColorSpace.extendedLinearSRGB : CGColorSpace.sRGB)
+        }
         renderer.governor.most = s.isFinest ? 1 : 0.75
         let top = Float(s.isFast ? Quality.mostFrames : 60)
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)

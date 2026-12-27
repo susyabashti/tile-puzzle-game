@@ -277,7 +277,7 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
     f.coatRoughness = m.filmRough;
 
     Falling o = {float3(0.), {float3(0.), float3(0.), float3(0.)}};
-    float lit = sunlight(c, world + frame.lightDirection * (.05 * min(m.through.r * 2., 1.)), m.round_, pixel);  // ears and linen do not stand in their own light
+    float lit = sunlight(c, world + frame.lightDirection * (.05 * min(m.through.r * 2., 1.) + (kLight ? .03 : 0.)), m.round_, pixel);  // ears and linen do not stand in their own light, nor on a phone a leg in that of the frame before
     fall(o, m, f, frame.lightDirection, frame.lightColour * frame.lightIntensity, mix(float3(lit), float3(lit * (1.7 - .7 * lit), lit, lit), m.depth * .6), v, nv, alpha, f0);
     fall(o, m, f, frame.rimDirection, frame.rimColour, float3(ao), v, nv, alpha, f0);
     float3 fire = float3(0.);  // the bowls together, as in shade()

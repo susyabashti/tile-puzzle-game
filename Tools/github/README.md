@@ -21,6 +21,10 @@ Instead of a branch it takes the number of a run. In a cloud environment this ne
 
 The app for the phone has to be signed on a Mac that has the certificate and the profile. Neither belongs in this repository, which is public.
 
+```
+Tools/github/phone.sh                    # signs build/github/iphone/SevenWonders.app and installs it on the connected device
+```
+
 ## Draw something else
 
 One line for each folder of pictures, with the options that `App/Game/LaunchOptions.swift` lists:

@@ -18,7 +18,7 @@ env:
 
 jobs:
   compare:
-    runs-on: macos-26
+    runs-on: xcode-27  # as the apps are built with
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

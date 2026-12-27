@@ -27,6 +27,8 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     private var lastShown: CFTimeInterval = 0
     private var camera = Game.camera(aspect: 1.5)
     private var isFast = true
+    /// How long nothing has happened, and how many pictures a second are enough because of it.
+    private var rested = 0.0, resting: Int?
 
     init(on layer: CAMetalLayer, options: LaunchOptions) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
@@ -86,8 +88,25 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
             metal.colorspace = CGColorSpace(name: s.hasHDR ? CGColorSpace.extendedLinearSRGB : CGColorSpace.sRGB)
         }
         renderer.governor.most = s.isFinest ? 1 : 0.75
-        let top = Float(s.isFast ? Quality.mostFrames : 60)
+        setPace()
+    }
+    private func setPace() {
+        let top = Float(resting ?? (isFast ? Quality.mostFrames : 60))
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
+    }
+    /// While nothing moves but the crew and the clouds, a phone shows fewer pictures and stays cooler: behind a menu, and once it is getting
+    /// warm also while the player thinks. The first touch ends that. Fast displays can show 40 a second evenly, all others only 30, which
+    /// is too few for the board.
+    private func rest(_ dt: Double, on display: Display) {
+        guard Quality.isLight else { return }
+        let isMenu = director.isCalmMenu, few = display.fastest > 100 ? 40 : 30
+        rested = isMenu || (director.isPlaying && game.isAtRest) ? rested + dt : 0
+        pace(rested > 1.5 && (isMenu || (few == 40 && Heat.level > 0)) ? few : nil)
+    }
+    private func pace(_ few: Int?) {
+        guard few != resting else { return }
+        resting = few
+        setPace()
     }
 
     /// The size of the view in points, how many pixels there are to a point, and how much of each edge belongs to the system.
@@ -104,7 +123,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         let shown = update.targetPresentationTimestamp, dt = lastShown > 0 ? shown - lastShown : 1 / 120
         lastShown = shown
         let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
-        if renderer.drewWorld {
+        rest(dt, on: display)
+        renderer.governor.enter(level: director.screen == .play)
+        if renderer.drewWorld, resting == nil {  // the pace at rest says nothing about what the GPU can manage
             let isSlow = !isFast || ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
             renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, Quality.mostFrames), 60)), gpu: renderer.lastGPUTime())
         }
@@ -125,6 +146,8 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     private func world(_ p: SIMD2<Float>) -> SIMD2<Float> { SIMD2(p.x * 2 - 1, 1 - p.y * 2) }
 
     func press(_ p: SIMD2<Float>) {
+        rested = 0
+        pace(nil)
         canvas.point(at: p)
         canvas.press()
         if director.isPlaying, !canvas.covers(p) { game.press(world(p), camera) }
@@ -194,6 +217,15 @@ final class FrameMeter {
 
 /// How the device itself judges its temperature. A hot chip is slowed down, so figures from one say little.
 enum Heat {
+    /// 0 cool, 1 a little warm, 2 hot, 3 too hot.
+    static var level: Int {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: 0
+        case .fair: 1
+        case .serious: 2
+        default: 3
+        }
+    }
     static var now: String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: "none"

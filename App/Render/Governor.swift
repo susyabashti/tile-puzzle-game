@@ -9,16 +9,34 @@ struct Governor {
     var most: Float = 1
     var scale: Float { Self.steps[step] * most }
     /// Every size so far and when it was chosen.
-    private(set) var history: [(scale: Float, at: Double)] = [(Self.steps[Quality.firstSize], 0)]
+    private(set) var history: [(scale: Float, at: Double)]
 
-    private var step = Quality.firstSize
+    private var step: Int
     private var clock = 0.0
-    private var settling = 1.5
+    private var settling = Quality.isLight ? 0.5 : 1.5
     private var frames = 0, late = 0, busy = 0.0, passed = 0.0
     private var calm = 0.0
     private var grewAt = -100.0
     /// How long all must go well before the next try at a bigger picture. A try that fails makes the next wait longer.
     private var wait = 4.0
+
+    init() {
+        step = max(Quality.firstSize, Self.largest)
+        history = [(Self.steps[step], 0)]
+    }
+    /// Menus show other things than a level does, so each has a size of its own, and a level begins with the one that the last level kept up.
+    private var isLevel = false, other = Quality.firstSize
+    mutating func enter(level: Bool) {
+        guard Quality.isLight, level != isLevel else { return }
+        isLevel = level
+        let last = step
+        change(to: max(other, Self.largest))
+        settling = 0.1
+        other = last
+        (frames, late, busy, passed) = (0, 0, 0, 0)
+    }
+    /// The largest size that the device can keep up without getting hotter.
+    private static var largest: Int { Quality.isLight ? Quality.sizesByHeat[Heat.level] : 0 }
 
     mutating func add(refresh: Double, wanted: Double, gpu: Double) {
         clock += refresh
@@ -28,16 +46,20 @@ struct Governor {
         busy += min(gpu, wanted * 3)
         passed += min(refresh, wanted * 3)
         if refresh > wanted * 1.4 { late += 1 }
-        guard frames >= 60 || (passed > 0.7 && late >= 8) else { return }
+        // a phone that begins too large is seen to stutter, so there a few frames in a row are enough
+        guard frames >= 60 || (passed > 0.7 && late >= 8) || (Quality.isLight && late >= 6 && late * 4 >= frames * 3) else { return }
+        let largest = Self.largest
         // frames that wait for each other seem to take longer than they do, but never longer than from one to the next
         let mean = min(busy, passed) / Double(frames)
         if late >= 4, mean > wanted * 0.6, step + 1 < Self.steps.count {
             if clock - grewAt < 12 { wait = min(wait * 2.5, 120) }
             let fits = Self.steps[step] * Float((wanted * 0.9 / mean).squareRoot())
             change(to: max(step + 1, Self.steps.firstIndex { $0 <= fits } ?? Self.steps.count - 1))
+        } else if step < largest {
+            change(to: largest)
         } else if late <= 1 {
             calm += passed
-            if step > 0, calm > wait {
+            if step > largest, calm > wait {
                 let more = Double(Self.steps[step - 1] / Self.steps[step])
                 if mean * more * more < wanted * (Quality.isLight ? 0.8 : 0.9) {  // what runs without a break also gets hot
                     grewAt = clock

@@ -1100,6 +1100,9 @@ final class Game {
     private var turned: Float = 1
     private var turning: Float = 1
 
+    /// Nothing happens on the board, and nobody touches it.
+    var isAtRest: Bool { board.isSettled && hold == nil && turned >= 1 && fragments.isEmpty && chips.isEmpty && flares.isEmpty }
+
     /// Whether the land behind the wonder is so high that it hides the moon.
     private var hasMountains: Bool { [.ephesus, .olympia, .halicarnassus, .rhodes].contains(wonder) }
 

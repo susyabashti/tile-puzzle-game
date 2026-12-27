@@ -215,6 +215,14 @@ final class Director {
         return sheets.last.map { at + ", \($0)" } ?? at
     }
     var isPlaying: Bool { screen == .play && sheets.isEmpty && pending == nil && veil < 0.5 }
+    /// A menu in front of the slowly moving world, with nothing coming or going.
+    var isCalmMenu: Bool {
+        guard sheets.isEmpty, pending == nil, veil <= 0, shown >= 1 else { return false }
+        return switch screen {
+        case .title, .stages, .levelDone, .wonderDone: true
+        default: false
+        }
+    }
     private var isWorldMoving: Bool {
         switch screen {
         case .map, .journeyDone: false

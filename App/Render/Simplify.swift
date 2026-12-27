@@ -2,11 +2,11 @@ import simd
 
 /// Makes a shape plainer: points closer together than a pixel become one, and triangles that are left without a surface go.
 ///
-/// All points in one cell of a grid move to their middle, so no gap can open between triangles. Those whose normals look different
-/// ways keep a vertex each, or every edge would turn round. The grid is a flat table of keys that is asked at the place a key
+/// All points of about one colour in one cell of a grid move to their middle, so windows stay on their walls and no gap opens wider
+/// than a cell. Those whose normals look different ways keep a vertex each, or every edge would turn round. The grid is a flat table of keys that is asked at the place a key
 /// falls on and then the next ones; it has room for twice as many as there can be.
 struct Simplify {
-    /// `wide`: values to a vertex; place and normal come first, and whatever follows is averaged. `cell`: how large a cell is, along each axis.
+    /// `wide`: values to a vertex; place, normal and perhaps colour come first, and whatever follows the normal is averaged. `cell`: how large a cell is, along each axis.
     static func merge(_ vertices: [Float], wide: Int, _ indices: [UInt32], cell: SIMD3<Float>) -> (vertices: [Float], indices: [UInt32]) {
         let points = vertices.count / wide
         guard cell.min() > 0, points > 0 else { return (vertices, indices) }
@@ -17,9 +17,11 @@ struct Simplify {
         vertices.withUnsafeBufferPointer { v in
             for i in 0..<points {
                 let at = v.baseAddress! + i * wide, p = SIMD3(at[0], at[1], at[2]), n = SIMD3(at[3], at[4], at[5])
-                // 20 bits for each direction hold a million cells, and a shape is no larger than some thousand; 3 more say where the normal looks
-                let q = SIMD3<Int32>((p / cell).rounded(.down)) &+ (1 << 19)
-                let key = UInt64(UInt32(bitPattern: q.x) & 0xF_FFFF) | UInt64(UInt32(bitPattern: q.y) & 0xF_FFFF) << 20 | UInt64(UInt32(bitPattern: q.z) & 0xF_FFFF) << 40
+                // 18 bits for each direction hold 262,144 cells, and a shape is no larger than some thousand. Then 6 for the colour,
+                // two for each part of it, and 3 that say where the normal looks
+                let q = SIMD3<Int32>((p / cell).rounded(.down)) &+ (1 << 17)
+                var key = UInt64(UInt32(bitPattern: q.x) & 0x3_FFFF) | UInt64(UInt32(bitPattern: q.y) & 0x3_FFFF) << 18 | UInt64(UInt32(bitPattern: q.z) & 0x3_FFFF) << 36
+                if wide >= 9 { for j in 0..<3 { key |= UInt64(min(max(at[6 + j], 0).squareRoot() * 4, 3)) << (54 + 2 * j) } }
                 let c = cells.number(of: key), a = simd_abs(n)
                 if c == middles.count { middles.append(.zero) }
                 middles[c] += SIMD4(p, 1)

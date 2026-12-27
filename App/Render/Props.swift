@@ -122,8 +122,8 @@ enum Props {
         for foot in [SIMD3<Float>(-0.9, 0, -0.7), [0.9, 0, -0.7], [0, 0, 1.3]] { p.bar(foot, top + (top - foot) * 0.04, 0.075, wood) }
         p.bar([-0.62, 1.4, -0.48], [0.62, 1.4, -0.48], 0.05, wood)
         p.bar([-3.0, 3.7, 0.2], [2.0, 5.0, -0.1], 0.08, wood)
-        p.bar([-3.0, 3.7, 0.2], [-3.0, 1.0, 0.2], 0.016, rope, rough: 1)
-        p.bar([2.0, 5.0, -0.1], [2.3, 0.2, 0.3], 0.016, rope, rough: 1)
+        p.bar([-3.0, 3.7, 0.2], [-3.0, 1.0, 0.2], max(0.016, Quality.thinnestRope), rope, rough: 1)
+        p.bar([2.0, 5.0, -0.1], [2.3, 0.2, 0.3], max(0.016, Quality.thinnestRope), rope, rough: 1)
         for i in 0..<4 { p.add(.ring(radius: 0.10, bar: 0.017, around: 14, sides: 6), .place([0, 4.22 + Float(i) * 0.035, 0], turn: [.pi / 2, 0, 0]), rope, rough: 1) }
         return p
     }
@@ -135,8 +135,8 @@ enum Props {
             p.add(.sheet(6, 2) { u, v in [a * r + u * 0.26, 0.53 + (v - 0.5) * 0.13 * (1 - u * 0.3), b * r + 0.02 * sin(u * 6)] }, [0.75, 0.07, 0.03], rough: 0.9)
         }
         for s in [Float(-1), 1] {
-            p.bar([-r, 0.44, s * r], [r, 0.44, s * r], 0.013, rope, rough: 1)
-            p.bar([s * r, 0.44, -r], [s * r, 0.44, r], 0.013, rope, rough: 1)
+            p.bar([-r, 0.44, s * r], [r, 0.44, s * r], max(0.013, Quality.thinnestRope), rope, rough: 1)
+            p.bar([s * r, 0.44, -r], [s * r, 0.44, r], max(0.013, Quality.thinnestRope), rope, rough: 1)
         }
         return p
     }

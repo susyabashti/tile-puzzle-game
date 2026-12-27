@@ -54,7 +54,9 @@ enum Quality {
     static let temple = isLight ? 160 : 300, templeShadow = isLight ? 100 : 160
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
-    static let nearCell: Float = isPhone ? 0.035 : 0.02, awayCell: Float = isPhone ? 0.16 : 0.08
+    static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
+    /// Ropes are at least this thick, half of it to each side of their middle: thinner than a pixel, they would fall apart into dashes.
+    static let thinnestRope: Float = isPhone ? 0.02 : 0
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.

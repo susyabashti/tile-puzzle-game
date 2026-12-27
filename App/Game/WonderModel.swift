@@ -168,7 +168,7 @@ final class WonderModel {
             func rope(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ r: Float) {
                 let d = b - a, l = simd_length(d)
                 guard l > 0.01 else { return }
-                put(.rope, sunk * .translation(a) * .rotation(simd_quatf(from: [0, 1, 0], to: d / l)) * .scale([2 * r, l, 2 * r]))
+                put(.rope, sunk * .translation(a) * .rotation(simd_quatf(from: [0, 1, 0], to: d / l)) * .scale([2 * max(r, Quality.thinnestRope), l, 2 * max(r, Quality.thinnestRope)]))
             }
             let under = pivot + z * (z.y < 0 ? 0.16 : -0.16)
             rope(wheel + [0, 0.12, -0.96], under, 0.020)

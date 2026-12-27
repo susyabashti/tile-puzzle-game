@@ -754,13 +754,15 @@ final class Renderer {
 
     // MARK: What to draw
 
+    /// Which of the shadow maps something is in: the one around the board, the one of the whole site.
+    private enum Casts { case everywhere, near, far, nowhere }
     private struct Item {
         var mesh: Mesh
         var look: Carving
         var material: Int
         var instances: Int
         var count: Int
-        var castsShadow = true
+        var casts = Casts.everywhere
         var shadowMesh: Mesh?  // a plainer shape will do
     }
     private struct DrawList {
@@ -823,6 +825,9 @@ final class Renderer {
         if let other { out.wonder = other.wonder } else if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
         out.yard = loadYard(scene, scene.site, h, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
+        // The floor of the board lets no light through, so on a phone it alone throws the shadow of all that lies before it onto the site:
+        // the gaps between the runes are narrower than the points of that map.
+        let inFront = Quality.isLight && scene.showsTemple ? Casts.near : .everywhere
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
             let look = tiles[i]
@@ -830,7 +835,7 @@ final class Renderer {
                 ? Self.material(look, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1, glow: 3)
                 : Self.material(look, coat: 1, environment: 1.35, fine: gemFine, polish: 0.20, patina: 0.42, depth: 0.10, glow: i == 6 ? 2 : 1)
             out.carved.append(Item(mesh: i == 7 ? keystonePlate : plate, look: look, material: arena.push(m), instances: arena.push(scene.runes[i]), count: scene.runes[i].count,
-                shadowMesh: i == 7 ? keystoneShadow : plateShadow))
+                casts: i < 7 ? inFront : .everywhere, shadowMesh: i == 7 ? keystoneShadow : plateShadow))
         }
         let glazeFine = SIMD4<Float>(1, 0.8, 0.12, 0.22)
         let slabMaterials = slabs.map { arena.push(Self.material($0, coat: 1, environment: 1.1, fine: glazeFine, polish: 0.28, patina: 0.5, glow: 4)) }
@@ -841,12 +846,12 @@ final class Renderer {
             mesh: templeMesh, look: frame, material: arena.push(Self.material(frame, base: -1.1, environment: 1.05, fine: stoneFine, polish: 0.24, patina: 0.7)),
             instances: arena.push(InstanceData(matrix_identity_float4x4)), count: 1, shadowMesh: templeShadow)) }
         for i in 0..<3 where !scene.slabs[i].isEmpty {
-            out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count))
+            out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count, casts: inFront))
         }
         let cells = (0..<64).map { InstanceData(.translation([Float($0 % 8) - Place.half, Float($0 / 8) - Place.half, Place.floor])) }
         if scene.showsTemple { out.carved.append(Item(
             mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.6, environment: 1.2, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.5)),
-            instances: arena.push(cells), count: 64, castsShadow: false)) }
+            instances: arena.push(cells), count: 64, casts: Quality.isLight ? .far : .nowhere)) }
 
         out.tube = arena.push(InstanceData(.translation(Place.tube)))
         out.gemCount = scene.showsTemple ? 4 : 0
@@ -951,7 +956,7 @@ final class Renderer {
         e.setDepthBias(2, slopeScale: 1.6, clamp: 0.01)
         e.setVertexBuffer(memory, offset: frameAt, index: 2)
         e.setRenderPipelineState(carvedShadow)
-        for item in list.carved where item.castsShadow {
+        for item in list.carved where item.casts == .everywhere || item.casts == (which == 0 ? .near : .far) {
             var i = item
             i.mesh = item.shadowMesh ?? item.mesh
             draw(i, e, memory, shading: false)

@@ -96,7 +96,7 @@ final class WonderShapes {
                 }
                 count = s.corners
             }
-            if let cell {
+            if let cell, s.corners > 3_000 {  // a drum of a column or a block has nothing to spare
                 let plain = Simplify.merge(vertices, wide: wide, indices, cell: cell)
                 return Mesh(vertices: device.buffer(plain.vertices), indices: device.buffer(plain.indices), count: plain.indices.count)
             }

@@ -1130,7 +1130,7 @@ final class Game {
             // looks down a little more when the crew in front of the wonder would lose its feet
             var low: Float = 0
             if case .wonder = model { low = max(0, tan(atan(3.5 * k / (far - site.extent.front - 6)) - .pi / 15)) * far }
-            return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k - low, 0), near: max(8, far - 19), aspect: aspect)
+            return Camera(position: c + out * far + SIMD3(0, 3.5 * k + sway.y * 0.6 * calm, 0), target: c + SIMD3(0, 3.45 * k - low, 0), near: max(8, far + c.z + 1.5), aspect: aspect)
         case .finished:
             // from the left, so that the moon stands beside it at night
             let a = -0.13 + (sway.x * 0.012 + 0.010 * sin(time * 0.12)) * calm, c = site.centre
@@ -1176,7 +1176,7 @@ final class Game {
     /// so that there is room beside the temple. Held upright, the board reaches from side to side.
     static func height(_ aspect: Float) -> Float { aspect < 1 ? max(9.9 / max(aspect, 0.1), 16.8) : 13.1 * clamp(1.547 / aspect, 1, 1.1) }
     /// The middle of that. An upright picture ends so far below the crew that the score has room under them.
-    private static func middle(_ aspect: Float) -> Float { aspect < 1 ? height(aspect) * (0.5 - 142 / 1344) - 6.4 : -0.62 }
+    private static func middle(_ aspect: Float) -> Float { aspect < 1 ? height(aspect) * (0.5 - 160 / 1344) - 6.4 : -0.62 }
     private static func distance(_ aspect: Float) -> Float { height(aspect) / 2 / tan(12 * .pi / 180) }
     static func camera(aspect: Float, sway: SIMD2<Float> = .zero, shake: Float = 0, time: Float = 0) -> Camera {
         let distance = distance(aspect), cy = middle(aspect), j = shake * 0.13

@@ -6,7 +6,7 @@ import simd
 extension Part {
     static let largeRound = Part.pill(72, 72, .lapis)
     static let uprightTitle = Part.words(["SEVEN", "WONDERS"], size: 102, 600, 236), uprightWrath = Part.words(["WRATH", "OF RA"], size: 111, 600, 240)
-    static let playPanel = Part.panel(588, 108, seed: 2, rim: 0.13, hasLine: false), nextPanel = Part.panel(588, 200, seed: 7, hasLine: false)
+    static let playPanel = Part.panel(588, 122, seed: 2, rim: 0.11, hasLine: false), nextPanel = Part.panel(588, 200, seed: 7, hasLine: false)
     static let levelPanel = Part.panel(588, 520, seed: 8), pausePanel = Part.panel(588, 766, seed: 4), strikePanel = Part.panel(588, 470, seed: 6), scorePanel = Part.panel(588, 604, seed: 3), tallPanel = Part.panel(588, 1210, seed: 5)
 
     /// A heading in two lines, broken where they come out most alike, and as large as the screen is wide.
@@ -139,16 +139,16 @@ extension Director {
             if canvas.round("pause", .pause, "Pause", right - 96, brow, isCancel: true) { open(.paused) }
         }
         canvas.group(alpha: a, shift: [0, 60 * away], live: false) {
-            let y = foot - 108
+            let y = foot - 122
             panel(.playPanel, y)
-            canvas.text("Score", 60, y + 23, 170, size: 20, .sand)
-            canvas.text(number(Int(score.rounded())), 60, y + 44, 180, size: 38, .cream, .left, .number, height: 1.05)
-            canvas.part(.slab, 248, y + 27, 54, 54)
-            canvas.text(number(b.tilesLeft), 314, y + 25, 90, size: 36, .cream, .left, .number, height: 1.05)
-            canvas.text(b.tilesLeft == 1 ? "tile" : "tiles", 314, y + 62, 90, size: 20, .sand, height: 1.1)
-            canvas.part(.keystone, 404, y + 27, 54, 54)
-            canvas.text("\(b.keystonesOut) of \(b.keystonesTotal)", 468, y + 25, 110, size: 36, .cream, .left, .number, height: 1.05)
-            canvas.text(b.keystonesTotal == 1 ? "keystone" : "keystones", 468, y + 62, 110, size: 20, .sand, height: 1.1)
+            canvas.text("Score", 60, y + 29, 170, size: 20, .sand)
+            canvas.text(number(Int(score.rounded())), 60, y + 50, 180, size: 38, .cream, .left, .number, height: 1.05)
+            canvas.part(.slab, 248, y + 34, 54, 54)
+            canvas.text(number(b.tilesLeft), 314, y + 30, 90, size: 36, .cream, .left, .number, height: 1.05)
+            canvas.text(b.tilesLeft == 1 ? "tile" : "tiles", 314, y + 66, 90, size: 20, .sand, height: 1.1)
+            canvas.part(.keystone, 404, y + 34, 54, 54)
+            canvas.text("\(b.keystonesOut) of \(b.keystonesTotal)", 468, y + 30, 110, size: 36, .cream, .left, .number, height: 1.05)
+            canvas.text(b.keystonesTotal == 1 ? "keystone" : "keystones", 468, y + 66, 110, size: 20, .sand, height: 1.1)
         }
         if case .building = game.phase, sheets.isEmpty, a < 0.05 {
             canvas.group(live: isLive) { if canvas.button("skip", "Skip", right - 246, foot - 78, .small, isCancel: true) { hurry() } }
@@ -173,7 +173,7 @@ extension Director {
     }
 
     func uprightStrike() {
-        let b = game.board, keys = b.keystonesTotal - b.keystonesOut, y = canvas.window.middle.y - 32
+        let b = game.board, keys = b.keystonesTotal - b.keystonesOut, y = canvas.window.middle.y - 84  // the crew with its signs is seen below it
         let away = [b.tilesLeft > 0 ? plural(b.tilesLeft, "tile", "tiles") : nil, keys > 0 ? plural(keys, "keystone", "keystones") : nil].compactMap { $0 }.joined(separator: " and ")
         panel(.strikePanel, y)
         canvas.paragraph("The workers are\non strike", 56, y + 50, 508, size: 42, .cream, .middle, height: 1.12)
@@ -249,7 +249,7 @@ extension Director {
             let x = 64 + Float(i % 2) * 248, top = y + 122 + Float(i / 2) * 232
             picture(x + 122, top + 60)
             canvas.text(head, x, top + 116, 244, size: 25, .cream, .middle, height: 1.15)
-            canvas.paragraph(words, x + 6, top + 148, 232, size: 20, .pale, .middle, height: 1.25)
+            canvas.paragraph(words, x + 6, top + 148, 232, size: 19, .pale, .middle, height: 1.25)
         }
         func rune(_ k: Int, _ x: Float, _ y: Float) { canvas.part(.rune(k), x - 33, y - 33, 66, 66) }
         func shine(_ x: Float, _ y: Float) { canvas.shape(Box(x - 36, y - 36, 72, 72), Ink(0xFFAA3C, 0.75), corner: 22, soft: 22) }

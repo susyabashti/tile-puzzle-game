@@ -107,6 +107,7 @@ extension Scene {
         s.blocks = blocks.filter(isBeyond)
         s.chips = chips.filter(isBeyond)
         s.particles = particles.filter { $0.positionSize.z < -3 }
+        for (i, b) in bowls.enumerated() where b.at.z > -3 { s.hiddenBowls.insert(i) }  // those that stand by the temple
         return s
     }
 }

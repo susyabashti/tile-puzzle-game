@@ -21,6 +21,7 @@ For an iPad or iPhone with iOS 18 or later, open the project in Xcode, choose yo
 | --- | --- |
 | `Core` | The rules, the physics, the workers and the building sites, as a Swift package that needs no Mac |
 | `App` | The app: the renderer and its shaders, the interface, the sound. `App/Mac` is only for Macs, `App/Touch` only for iPads and iPhones |
+| `Tools/github` | What GitHub runs to build, test and draw the game, and how to get the results |
 | `Tools/wonders` | Scripts that model the wonders and their landscapes and write `App/Resources/Wonders.pack` |
 
 ## Tests
@@ -28,3 +29,5 @@ For an iPad or iPhone with iOS 18 or later, open the project in Xcode, choose yo
 `swift test -c release -Xswiftc -enable-testing --package-path Core` checks the rules and the physics.
 
 The app can test itself: `--rehearse` plays all 49 levels to their end and reports what went wrong. `--frames <folder>` writes pictures, and `--bench` measures how long a frame takes. `App/Game/LaunchOptions.swift` lists every option.
+
+GitHub does all of this on every push, so nobody has to build on their own Mac: see `Tools/github/README.md`.

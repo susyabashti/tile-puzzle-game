@@ -3,7 +3,7 @@
 Every push that changes the game starts the workflow "App" (`.github/workflows/build.yml`). GitHub's Macs, free for public repositories, then
 
 - build the Mac app and the app for iPhone and iPad with the Xcode of `XCODE` in the workflow,
-- let the Mac app play all 49 levels by itself, and fail if one of them goes wrong,
+- let the Mac app play one level of each wonder by itself, and fail if one of them goes wrong. On the default branch, for a release and in runs started by hand it plays all 49, which takes six minutes,
 - draw pictures of the game and of every screen,
 - keep the apps and the pictures for two weeks.
 

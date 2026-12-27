@@ -1,10 +1,11 @@
 #!/bin/bash
-# rehearse.sh <the app>: lets the game play all 49 levels by itself, three at a time, and fails if one of them goes wrong
+# rehearse.sh <the app> [levels]: lets the game play levels by itself, three at a time, and fails if one of them goes wrong. Without a list it plays all 49, in about six minutes.
 game="$1/Contents/MacOS/SevenWonders"
+levels=${2:-$(seq 49)}
 notes=$(mktemp -d)
-seq 49 | xargs -P 3 -I{} sh -c '"$0" --rehearse --level {} > "$1/{}" 2>&1' "$game" "$notes"
+printf '%s\n' $levels | xargs -P 3 -I{} sh -c '"$0" --rehearse --level {} > "$1/{}" 2>&1' "$game" "$notes"
 failed=0
-for level in $(seq 49); do
+for level in $levels; do
     grep -E "^level|fault: " "$notes/$level"
     if ! grep -q "every level can be played to its end" "$notes/$level"; then
         failed=1

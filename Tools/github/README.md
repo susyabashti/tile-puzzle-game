@@ -1,0 +1,43 @@
+# Builds from GitHub
+
+Every push that changes the game starts the workflow "App" (`.github/workflows/build.yml`). GitHub's Macs, free for public repositories, then
+
+- build the Mac app and the app for iPhone and iPad with the Xcode of `XCODE` in the workflow,
+- let the Mac app play all 49 levels by itself, and fail if one of them goes wrong,
+- draw pictures of the game and of every screen,
+- keep the apps and the pictures for two weeks.
+
+"Rules and physics" tests `Core` on Linux.
+
+## Get the results
+
+```
+Tools/github/fetch.sh mac BRANCH         # build/github/mac/SevenWonders.app
+Tools/github/fetch.sh iphone BRANCH      # build/github/iphone/SevenWonders.app, not signed
+Tools/github/fetch.sh pictures BRANCH    # build/github/pictures
+```
+
+Instead of a branch it takes the number of a run. In a cloud environment this needs network access to `productionresultssa0.blob.core.windows.net` to `productionresultssa19.blob.core.windows.net`, where GitHub keeps the files.
+
+The app for the phone has to be signed on a Mac that has the certificate and the profile. Neither belongs in this repository, which is public.
+
+## Draw something else
+
+One line for each folder of pictures, with the options that `App/Game/LaunchOptions.swift` lists:
+
+```
+gh api -X POST repos/susyabashti/tile-puzzle-game/actions/workflows/build.yml/dispatches -f ref=BRANCH \
+  -f 'inputs[pictures]=crew --size 1728x1117 --level 10 --play --view crew --at 5,12
+phone --phone --size 1284x2778 --screen play,strike'
+```
+
+## Good to know
+
+- An account gets five Macs at once for all its repositories. A new push stops the run before it on the same branch. Don't push the same commit to two branches: it is built twice.
+- If a run waits long for a machine, start it by hand with `-f 'inputs[machine]=macos-26'`. That kind has an older Xcode.
+- The graphics chip of these Macs is a virtual one. Pictures are right, but frame rates say nothing about a real Mac or iPhone.
+- Use only standard machines. Labels that end in `-large` or `-xlarge` cost money.
+
+## Make a release
+
+Push a tag such as `v0.1`. When the apps are built and all levels play to their end, GitHub writes a draft of a release with the Mac app. It is public only after somebody presses Publish.

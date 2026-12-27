@@ -66,8 +66,9 @@ enum Quality {
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
     static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
-    /// Ropes are at least this thick, half of it to each side of their middle: thinner than a pixel, they would fall apart into dashes.
-    static let thinnestRope: Float = isPhone ? 0.02 : 0
+    /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
+    /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
+    static let thinnestRope: Float = isPhone ? 0.03 : 0
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.

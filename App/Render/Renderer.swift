@@ -893,8 +893,8 @@ final class Renderer {
         if let other { out.wonder = other.wonder } else if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
         out.yard = loadYard(scene, scene.site, h, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
-        // The floor of the board lets no light through, so on a phone it alone throws the shadow of all that lies before it onto the site:
-        // the gaps between the runes are narrower than the points of that map.
+        // The floor of the board lets no light through. On a phone it says so in both maps, since the ground right behind the temple is still
+        // in the near one, or dotted lines of light would lie there: the gaps between the runes are narrower than the points of the maps.
         let inFront = Quality.isLight && scene.showsTemple ? Casts.near : .everywhere
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
@@ -919,7 +919,7 @@ final class Renderer {
         let cells = (0..<64).map { InstanceData(.translation([Float($0 % 8) - Place.half, Float($0 / 8) - Place.half, Place.floor])) }
         if scene.showsTemple { out.carved.append(Item(
             mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.6, environment: 1.2, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.5)),
-            instances: arena.push(cells), count: 64, casts: Quality.isLight ? .far : .nowhere)) }
+            instances: arena.push(cells), count: 64, casts: Quality.isLight ? .everywhere : .nowhere)) }
 
         out.tube = arena.push(InstanceData(.translation(Place.tube)))
         out.gemCount = scene.showsTemple ? 4 : 0

@@ -231,7 +231,7 @@ final class Crowd {
         for i in 0..<n {
             let who = all.people[i], one = scene.people[i], life = one.life, targets = life.targets, fine = Self.fineness(who.scale, view * SIMD4(one.at + SIMD3(0, 0.75, 0), 1), wide, scene.camera.aspect, tall)
             out.levels.append(fine.level)
-            if fine.isClose { out.shadowLevel = 2 }
+            if fine.isClose, !Quality.isLight { out.shadowLevel = 2 }
 
             let to = bones.list + i * boneCount, soft = flesh.list + i * fleshCount
             scene.bones.withUnsafeBufferPointer { to.update(from: $0.baseAddress! + i * Skeleton.boneCount, count: Skeleton.boneCount) }

@@ -22,3 +22,6 @@ play --frames "$out/screens" --size 1728x1117 --screen all
 play --frames "$out/olympia" --size 3456x2234 --wonder 4 --screen stages,wonder-done
 play --record-sound "$out/level10.wav" 60 --level 10 | tail -2
 play --frames "$out/upright" --size 1206x2622 --screen play,strike,wonder-done
+# as on a phone, by the light way of drawing, which the build before does not know
+play --frames "$out/phone1" --phone --size 1284x2778 --level 1 --play --at 2,12 --day 0.05,0.55,1
+play --frames "$out/phone38" --phone --size 1284x2778 --level 38 --play --at 14 --day 0.3

@@ -103,7 +103,7 @@ final class Baker {
             finishMips(c, carved)
             keep(carved, dropping: dropped, c, in: kept)
         }
-        return Carving(relief: kept[0], colour: kept[1], finish: kept[2], domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)) - Float(dropped), dropped: dropped)
+        return Carving(relief: kept[0], colour: kept[1], finish: kept[2], domain: domain, displacementLod: log2(Float(size) / (domain > 2 ? 224 : 64)) - Float(dropped) + Quality.smoother, dropped: dropped)
     }
 
     /// Close-up grain: stone in one texture, metal in the other.
@@ -152,7 +152,7 @@ final class Baker {
     }
 
     /// The reflections of every hour, one cube each, blurrier in every mip.
-    func reflections(hours: Int, face: Int = 256) -> MTLTexture {
+    func reflections(hours: Int, face: Int = Quality.reflections) -> MTLTexture {
         let d = MTLTextureDescriptor()
         d.textureType = .typeCubeArray
         d.pixelFormat = .rgba16Float

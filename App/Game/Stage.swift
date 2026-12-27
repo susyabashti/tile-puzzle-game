@@ -33,7 +33,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         Canvas.startsUpright = layer.bounds.width < layer.bounds.height
         renderer = try Renderer(device: device, output: .rgba16Float)
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
-        meter = options.measure.map { FrameMeter(seconds: $0) }
+        meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.mostFrames)) }
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -80,7 +80,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         isFast = s.isFast
         metal.wantsExtendedDynamicRangeContent = s.hasHDR
         renderer.governor.most = s.isFinest ? 1 : 0.75
-        let top: Float = s.isFast ? 120 : 60
+        let top = Float(s.isFast ? Quality.mostFrames : 60)
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
     }
 
@@ -100,7 +100,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
         if renderer.drewWorld {
             let isSlow = !isFast || ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
-            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(display.fastest, 60)), gpu: renderer.lastGPUTime())
+            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, Quality.mostFrames), 60)), gpu: renderer.lastGPUTime())
         }
         renderer.fit(t.width, t.height)
         renderer.headroom = metal.wantsExtendedDynamicRangeContent ? min(max(display.headroom, 1), 2.5) : 1
@@ -108,7 +108,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         camera = scene.camera
         renderer.draw(scene, to: update.drawable)
         onFrame?()
-        if let meter, meter.add(refresh: dt, cpu: CACurrentMediaTime() - began, gpu: renderer.lastGPUTime()) {
+        if let meter, meter.add(refresh: dt, cpu: CACurrentMediaTime() - began - renderer.waited, gpu: renderer.lastGPUTime()) {
             finishMeasuring()
         }
     }
@@ -156,8 +156,11 @@ final class FrameMeter {
     let seconds: Double
     private var refresh: [Double] = [], cpu: [Double] = [], gpu: [Double] = []
     private var skipped = 0
+    private let goal: Double
+    private let heat = Heat.now
 
-    init(seconds: Double) { self.seconds = seconds }
+    /// `goal`: how long a frame should take.
+    init(seconds: Double, goal: Double) { (self.seconds, self.goal) = (seconds, goal) }
 
     /// Returns true when the time is up.
     func add(refresh r: Double, cpu c: Double, gpu g: Double) -> Bool {
@@ -178,6 +181,19 @@ final class FrameMeter {
         line("refresh", refresh)
         line("cpu    ", cpu)
         line("gpu    ", gpu)
-        print("late frames:", refresh.filter { $0 > 1 / 100 }.count)
+        print("late frames:", refresh.filter { $0 > goal * 1.2 }.count)
+        print("heat: \(heat) at first, \(Heat.now) at the end")
+    }
+}
+
+/// How the device itself judges its temperature. A hot chip is slowed down, so figures from one say little.
+enum Heat {
+    static var now: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "none"
+        case .fair: "a little"
+        case .serious: "much"
+        default: "too much"
+        }
     }
 }

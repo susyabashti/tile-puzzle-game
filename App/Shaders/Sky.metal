@@ -36,7 +36,7 @@ kernel void scatterSky(texture2d<float, access::write> air [[texture(0)]], textu
     if (b < 0. && h > 0.) t = min(t, -b - sqrt(h));
     float3 R = float3(0.), M = float3(0.), D = float3(0.);
     float p0 = 0.;
-    const int steps = 128;
+    const int steps = kLight ? 64 : 128;
     for (int i = 0; i < steps; i++) {
         float k = (float(i) + 1.) / float(steps), p1 = t * k * k, dt = p1 - p0, m = (p0 + p1) * .5;
         p0 = p1;
@@ -82,7 +82,7 @@ kernel void marchClouds(texture3d<float> noise [[texture(0)]], texture2d<float, 
         out.write(float4(0., 0., 0., 1.), id);
         return;
     }
-    const int steps = 72;
+    const int steps = kLight ? 48 : 72;
     float dt = (t1 - t0) / float(steps), T = 1.;
     uint2 b = id & 3;
     uint x = b.x ^ b.y;
@@ -147,7 +147,7 @@ static float3 nightSky(float az, float ev, float night, float time) {
     float nt = night * sstep(.25, .95, night), up = sstep(.012, .10, ev);
     float band = az * .62 - ev * 1.9 + .16 + .05 * sin(az * 5.), milky = exp(-band * band * 26.);
     float2 q = float2(az, ev), m = float2(az * 3.1 + ev * 5.3, ev * 8.7 - az * 2.4);
-    float f = fbm(m * 1.6), g = fbm(m * 4.1 + 7.), lane = sstep(.40, .66, fbm(m * 2.3 + 13.) + .18 * exp(-band * band * 220.));
+    float f = soft(m * 1.6), g = soft(m * 4.1 + 7.), lane = sstep(.40, .66, soft(m * 2.3 + 13.) + .18 * exp(-band * band * 220.));
     float3 c = mix(float3(.12, .17, .34), float3(.46, .36, .40), exp(-band * band * 90.) * f * 1.2) * milky * (.42 + 1.5 * f * g) * (1. - .80 * lane) * .50;
     float r1, r2, r3;
     float s1 = star(q * 58., .86, .085, r1), s2 = star(q * 150. + 5., .74 - .34 * milky, .17, r2), s3 = star(q * 27. + 9., .90, .052, r3);
@@ -165,7 +165,7 @@ static float4 moonFace(float3 n, float3 moon) {  // colour, and how much of the 
     float r = length(p);
     if (dot(n, moon) <= 0. || r > 1.) return float4(0.);
     float2 s = p * (1. + .28 * r * r * r);
-    float seas = sstep(.42, .62, fbm(s * 1.35 + 3.1) * .75 + .25 * fbm(s * 3. + 1.)), craters = 0.;
+    float seas = sstep(.42, .62, soft(s * 1.35 + 3.1) * .75 + .25 * soft(s * 3. + 1.)), craters = 0.;
     for (int k = 0; k < 3; k++) {
         float2 q = s * (3.2 + float(k) * 3.7) + float(k) * 9.3, i = floor(q), f = fract(q) - .5, o = (h22(i) - .5) * .5;
         float rad = .10 + .26 * h21(i + 5.), d = length(f - o) / rad, on = step(.45, h21(i + 2.));
@@ -174,7 +174,7 @@ static float4 moonFace(float3 n, float3 moon) {  // colour, and how much of the 
                    (1. + float(k) * .5);
     }
     float rays = pow(max(0., 1. - length(s - float2(-.16, -.62))), 3.) * (.5 + .5 * sin(atan2(s.y + .62, s.x + .16) * 17.)) * .5;
-    float3 al = mix(float3(1.02, .99, .92), float3(.55, .58, .64), seas) * (.88 + .22 * fbm(s * 9.)) * (1. + craters * .8) + rays * .2;
+    float3 al = mix(float3(1.02, .99, .92), float3(.55, .58, .64), seas) * (.88 + .22 * soft(s * 9.)) * (1. + craters * .8) + rays * .2;
     return float4(al * (.62 + .38 * sqrt(max(0., 1. - r * r))) * float3(1.42, 1.46, 1.55), sstep(1., .955, r));
 }
 
@@ -212,7 +212,7 @@ fragment float4 domeFragment(DomeOut in [[stage_in]], constant SkyUniforms& u [[
 
     {  // high cirrus
         float2 q = float2(az * 3.2 + ev * 2.5 + u.time * .0009, ev * 15.);
-        float f = fbm(q + fbm(q * float2(.7, 2.) + 3.) * 1.4), s = fbm(float2(q.x * 4. + f * 2., q.y * 1.4));
+        float f = soft(q + soft(q * float2(.7, 2.) + 3.) * 1.4), s = soft(float2(q.x * 4. + f * 2., q.y * 1.4));
         float k = sstep(.52, .82, f * .72 + s * .32) * sstep(.03, .12, ev) * (1. - u.night * .75);
         float3 cc = atmosphere(air, haze, u.exposure, max(e * .4, .02), da * .7, mu * .98) * u.warmth;
         c = mix(c, c * .72 + cc * .55 + u.glow * .10 * exp(-ang * 3.), k * .62);

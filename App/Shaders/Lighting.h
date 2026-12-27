@@ -1,6 +1,6 @@
 // How light meets a surface: sun or moon, sky, rim, reflections, shadow.
 #pragma once
-#include "Common.h"
+#include "Light.h"
 #include "ShaderTypes.h"
 
 constexpr sampler kShadow(filter::linear, compare_func::less_equal, address::clamp_to_edge);
@@ -59,6 +59,11 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
     }
     if (s.z > 1.) return 1.;
     float z = s.z - .0004, texel = c.frame.shadowTexel;
+    if (kLight) {  // the chip itself mixes four points in each look, so these cover 25
+        const float o = texel * 1.25;
+        return .25 * (c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, -o), map, z) + c.shadowMap.sample_compare(kShadow, s.xy + float2(o, -o), map, z) +
+                      c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, o), map, z) + c.shadowMap.sample_compare(kShadow, s.xy + o, map, z));
+    }
     float j = fract(52.9829189 * fract(dot(pixel, float2(.06711056, .00583715)))) * 6.2831853;
     float2x2 turn = float2x2(cos(j), sin(j), -sin(j), cos(j));
     const float widest = 14.;
@@ -105,6 +110,7 @@ static inline void addFlares(thread Lobe& o, constant FrameUniforms& frame, floa
     if (count == 0) return;
     Finish wide = f;
     wide.coatRoughness = max(f.coatRoughness, .20);  // a flame is not a point: its reflection has a size
+    if (kLight) wide.coat = 0.;
     float wideAlpha = max(alpha, .05);
     for (int i = 0; i < count; i++) {
         float4 place = frame.flarePlaces[i], bar = frame.flareBars[i];

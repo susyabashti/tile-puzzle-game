@@ -80,10 +80,10 @@ struct Flares {
     /// The brightest of all that burn in this frame. The last of them are dimmed, so that one that drops out is hardly missed.
     static func keepBrightest(_ all: inout [Flare]) {
         all.removeAll { !($0.power > 0.02) }
-        guard all.count > Flare.most else { return }
+        guard all.count > Quality.flares else { return }
         all.sort { $0.power > $1.power }
-        let next: Float = all[Flare.most].power
-        all.removeLast(all.count - Flare.most)
+        let next: Float = all[Quality.flares].power
+        all.removeLast(all.count - Quality.flares)
         for i in all.indices {
             let power = all[i].power
             all[i].strength *= 0.5 + 0.5 * clamp((power - next) / (0.3 * power))

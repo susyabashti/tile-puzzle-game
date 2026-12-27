@@ -23,13 +23,16 @@ struct Bench {
             func pace() -> Double { renderer.pace(scene, width: w, height: h, frames: 90) * 1000 }
             renderer.leftOut = []
             let all = pace()
-            print(String(format: "hour %.2f: %.2f ms a frame, %.0f per second", hour, all, 1000 / all))
+            print(String(format: "hour %.2f: %.2f ms a frame, %.0f per second, drawn at %.0f%%, heat: %@", hour, all, 1000 / all, renderer.governor.scale * 100, Heat.now))
             for part in Renderer.Part.allCases {
+                renderer.leftOut = []
+                let all = pace()  // anew each time, because a chip that gets hot slows down
                 renderer.leftOut = [part]
                 let t = pace()
                 print(String(format: "  without %@ %5.2f ms, saves %5.2f", part.rawValue.padding(toLength: 24, withPad: " ", startingAt: 0), t, all - t))
             }
             renderer.leftOut = []
+            print("  heat:", Heat.now)
             for scale in [0.85, 0.7] {
                 let t = renderer.pace(scene, width: Int(Double(w) * scale), height: Int(Double(h) * scale), frames: 90) * 1000
                 print(String(format: "  at %.0f%% size %5.2f ms", scale * 100, t))

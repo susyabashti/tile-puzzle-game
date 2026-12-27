@@ -319,6 +319,8 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
 
 // ---- paint ----
 constexpr sampler kPaint(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
+constexpr sampler kPaintLight(filter::linear, mip_filter::linear, address::clamp_to_edge);
+static inline float4 lookPaint(texture2d_array<float> t, float2 uv, uint layer) { return kLight ? t.sample(kPaintLight, uv, layer) : t.sample(kPaint, uv, layer); }
 
 /// A normal from a picture, which knows the rest pose, turned the way the body has turned.
 static float3 turned(PersonOut in, float3 n) {
@@ -578,13 +580,13 @@ fragment float4 personFragment(PersonOut in [[stage_in]], bool isOutside [[front
     m.gleam = 1.;
     m.creep = m.through = m.strand = m.glow = float3(0.);
     if (in.part == kWear) {
-        paintWear(in, body, wearColour.sample(kPaint, in.uv, body.wear, bias(-.7)), wearDetail.sample(kPaint, in.uv, body.wear), wearFinish.sample(kLinear, in.uv, body.wear), view,
+        paintWear(in, body, (kLight ? wearColour.sample(kPaintLight, in.uv, body.wear, bias(-.7)) : wearColour.sample(kPaint, in.uv, body.wear, bias(-.7))), lookPaint(wearDetail, in.uv, body.wear), wearFinish.sample(kLinear, in.uv, body.wear), view,
                   pixel, frame.skyColour, m);
     } else if (in.part == kSkin) {
-        paintSkin(in, who, body, bodyColour.sample(kPaint, in.uv, body.body), bodyDetail.sample(kPaint, in.uv, body.body), bodyFinish.sample(kLinear, in.uv, body.body),
+        paintSkin(in, who, body, lookPaint(bodyColour, in.uv, body.body), lookPaint(bodyDetail, in.uv, body.body), bodyFinish.sample(kLinear, in.uv, body.body),
                   float4(0.), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kHead) {
-        paintSkin(in, who, body, headColour.sample(kPaint, in.uv, body.head), headDetail.sample(kPaint, in.uv, body.head), headFinish.sample(kLinear, in.uv, body.head),
+        paintSkin(in, who, body, lookPaint(headColour, in.uv, body.head), lookPaint(headDetail, in.uv, body.head), headFinish.sample(kLinear, in.uv, body.head),
                   folds.sample(kLinear, in.uv, 0), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kEye) {
         paintEye(in, who, body, view, pixel, frame.skyColour + frame.lightColour * (frame.lightIntensity * .35), m);

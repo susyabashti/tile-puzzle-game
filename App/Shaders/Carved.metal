@@ -64,11 +64,11 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
                                texture2d<float> metalGrain [[texture(4)]], texturecube<float> environment [[texture(5)]],
                                depth2d_array<float> shadowMap [[texture(6)]], texture2d<float> drifts [[texture(7), function_constant(kGround)]]) {
     bool onWall = in.wall > .5;
-    float4 carving = kGround ? relief.sample(kRepeat, in.uv) : relief.sample(kSharp, in.uv);
+    float4 carving = kGround ? lookRepeat(relief, in.uv) : lookSharp(relief, in.uv);
     float ao = mix(carving.w, .75, in.wall);
     float3 n = float3(carving.xy, sqrt(max(0., 1. - dot(carving.xy, carving.xy))));
-    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4. - m.dropped)).rgb : (kGround ? colourMap.sample(kRepeat, in.uv) : colourMap.sample(kSharp, in.uv)).rgb;
-    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4. - m.dropped)) : (kGround ? finishMap.sample(kRepeat, in.uv) : finishMap.sample(kSharp, in.uv));  // rough, metal, glass
+    float3 colour = onWall ? colourMap.sample(kLinear, in.uv, level(4. - m.dropped)).rgb : (kGround ? lookRepeat(colourMap, in.uv) : lookSharp(colourMap, in.uv)).rgb;
+    float4 finish = onWall ? finishMap.sample(kLinear, in.uv, level(4. - m.dropped)) : (kGround ? lookRepeat(finishMap, in.uv) : lookSharp(finishMap, in.uv));  // rough, metal, glass
     // the sides of a keystone and its worn edges: too steep for a picture that was painted from the front
     float3 facet = cross(dfdx(in.world), dfdy(in.world));
     bool isSteep = m.glow == 3 && (onWall || abs(dot(facet, in.axisZ)) < .55 * length(facet));
@@ -99,7 +99,7 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         bool onSide = (onWall && dot(in.wallNormal, in.axisZ) > -.5) || (isSteep && !onWall);  // and not on the back
         float2 dq = ((onSide ? float2(in.local.x + in.local.y, in.height * (m.glow == 3 ? 3. : 1.3)) : in.local) +
                      (vary > 0. ? .5 + fract(float2(vary * .713, vary * .371)) : float2(0.))) * .5 * m.fineFrequency;
-        float4 ds = stoneGrain.sample(kMirror, dq), dm = metalGrain.sample(kMirror, dq);
+        float4 ds = lookMirror(stoneGrain, dq), dm = lookMirror(metalGrain, dq);
         float gem = (1. - finish.y) * sstep(.1, .5, finish.z), stone = (1. - finish.y) * (1. - sstep(.0, .3, finish.z));
         float2 dn = (ds.xy - .5) * 2. * stone * m.fineStone + (dm.xy - .5) * 2. * finish.y * m.fineMetal;
         if (!onWall) n = normalize(float3(n.xy + dn, n.z));
@@ -109,8 +109,8 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         if (m.depth > 0.) {  // clouds that hang below the polished face of a gem
             float3 vt = view * frameOf;
             float2 off = -vt.xy / max(vt.z, .4);
-            float c1 = metalGrain.sample(kMirror, (in.local + off * m.depth) * .65 + vary * 3.1).a;
-            float c2 = metalGrain.sample(kMirror, (in.local + off * m.depth * 2.4) * 1.45 + .31 + vary * 5.7).a;
+            float c1 = lookMirror(metalGrain, (in.local + off * m.depth) * .65 + vary * 3.1).a;
+            float c2 = kLight ? c1 : lookMirror(metalGrain, (in.local + off * m.depth * 2.4) * 1.45 + .31 + vary * 5.7).a;
             deep = gem * (c1 * .62 + c2 * .38);
             colour *= mix(1., .52 + .95 * c1 * .7 + .55 * c2, gem);
         }
@@ -119,14 +119,17 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float cover = 1.;
     if (kGround) {
         float2 q = in.local;
-#define DRIFT(p) drifts.sample(kMirror, (p) / 32.).r
+#define DRIFT(p) lookMirror(drifts, (p) / 32.).r
         float wide = DRIFT(q * .42), drift = wide * 5. + DRIFT(q * 2.1) * 1.2;
         float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * DRIFT(q * 3.)));
         float phase = q.y * 14. + q.x * 3.4 + 15. * wide, ripple = pow(.5 + .5 * sin(phase), 2.2);
         float ripples = sstep(2.2, .5, fwidth(phase)) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.))) * frame.ripples;
         float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
-        float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples) * (1. + near_ * .30 * (vn(q * 34.) - .5));
-        dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)) * near_);
+        float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples);
+        if (near_ > 0.) {  // single grains and pebbles
+            dune *= 1. + near_ * .30 * (vn(q * 34.) - .5);
+            dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)) * near_);
+        }
         // where it rains, grass grows up to the building site
         if (frame.meadow.w > 0.) {
             float turf = frame.meadow.w * sstep(9., 19., q.y + 7. * (wide - .5) + 3. * vn(q * .5)) * sstep(.10, .55, vn(q * .9 + 5.) * .6 + vn(q * 3.1) * .4 + .25 * frame.meadow.w);

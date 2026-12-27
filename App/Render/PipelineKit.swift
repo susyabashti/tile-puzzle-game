@@ -12,6 +12,8 @@ struct PipelineKit {
         let c = MTLFunctionConstantValues()
         var g = ground
         c.setConstantValue(&g, type: .bool, index: 0)
+        var isLight = Quality.isLight
+        c.setConstantValue(&isLight, type: .bool, index: 1)
         return try library.makeFunction(name: name, constantValues: c)
     }
 
@@ -36,7 +38,7 @@ struct PipelineKit {
     }
     /// Something that stands in the scene: multisampled, in high range, with depth.
     func scene(_ v: String, _ f: String, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
-        try render(v, f, .rgba16Float, samples: 4, depth: true, blend: blend, ground: ground)
+        try render(v, f, Quality.picture, samples: 4, depth: true, blend: blend, ground: ground)
     }
     func shadow(_ v: String) throws -> MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
@@ -46,7 +48,7 @@ struct PipelineKit {
         return try device.makeRenderPipelineState(descriptor: d)
     }
     func compute(_ name: String) throws -> MTLComputePipelineState {
-        try device.makeComputePipelineState(function: library.makeFunction(name: name)!)
+        try device.makeComputePipelineState(function: function(name))
     }
 }
 

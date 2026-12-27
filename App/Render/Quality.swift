@@ -1,26 +1,59 @@
+import Foundation
 import Metal
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// How much detail is worth its memory on this device. Whatever is left out here would never have reached the screen.
+/// How much detail is worth its memory and its time on this device. Whatever is left out here would hardly have reached the screen.
 ///
 /// Surfaces are carved at their full size everywhere, and then the finest levels are dropped that no screen of the device can show.
 /// A rune covers at most 300 pixels on a Mac (from close by, when it bursts) and 240 on an iPad, but is carved with 1024.
 enum Quality {
     #if os(macOS)
+    /// Drawn the light way: phones, and tablets with a chip of the same class. `--phone` does it on a Mac, to look at and to measure.
+    static let isLight = CommandLine.arguments.contains("--phone")
+    private static let isPhone = isLight
     /// How many of the finest levels go, of the runes and tiles and of the temple.
-    static let droppedOfTiles = 1, droppedOfTemple = 0
-    /// Points along each side of the two shadow maps at the board, and of the one for the land.
-    static let shadows = 4096, landShadows = 2048
+    static let droppedOfTiles = isPhone ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
     #else
     private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    static let isLight = isPhone || ProcessInfo.processInfo.physicalMemory < 7_500_000_000
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
-    static let shadows = isPhone ? 2048 : 4096, landShadows = isPhone ? 1024 : 2048
     #endif
 
+    /// Points along each side of the two shadow maps at the board, and of the one for the land.
+    static let shadows = isLight ? 2048 : 4096, landShadows = isLight ? 1024 : 2048
     /// Sixteen bits tell depths apart to half a millimetre at the board, far less than the shadows leave as a margin.
     static let shadowFormat = MTLPixelFormat.depth16Unorm
+
+    /// The sizes the world may be drawn at, as shares of the screen's, and which of them comes first. The interface always has every pixel.
+    /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move.
+    static let sizes: [Float] = isPhone ? [0.66, 0.60, 0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : [])
+    static let firstSize = isLight ? (isPhone ? 2 : 3) : 0
+    /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
+    static let mostFrames = isLight ? 60 : 120
+
+    /// What the world is painted on. Nine bits for each colour under a common exponent take half the room, and four samples of them
+    /// with their depth just fit into the memory that the chip of a phone has on the spot for each pixel.
+    static let picture = isLight ? MTLPixelFormat.rgb9e5Float : .rgba16Float
+    /// Along each side of the six faces of what gold and gems mirror.
+    static let reflections = isLight ? 128 : 256
+    /// How far the hour moves on before the reflections, and the colours of the air, are worked out again.
+    static let reflectionStep: Float = isLight ? 0.008 : 0.002, airStep: Float = isLight ? 0.002 : 0.0008
+    static let air = isLight ? (128, 96) : (256, 192)
+    /// Each frame renews one band of the clouds.
+    static let clouds = isLight ? (960, 336) : (1600, 560), cloudBands = isLight ? 56 : 20
+    /// How much smaller than the picture some things are drawn: light shafts, contact shade, and the largest of the glows (a power of two).
+    static let shafts = isLight ? 6 : 4, contactShade = isLight ? 3 : 2, firstGlow = isLight ? 2 : 1
+    /// Lights of bursting runes that a surface looks at.
+    static let flares = isLight ? 3 : 8
+
+    /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
+    /// Triangles smaller than a few pixels make the chip work out every pixel several times.
+    static let plate = isLight ? 16 : 40, plateShadow = isLight ? 14 : 20, keystone = isLight ? 20 : 40, slab = isLight ? 12 : 20
+    static let temple = isLight ? 160 : 300, templeShadow = isLight ? 100 : 160
+    /// How much blurrier the relief is that their points are lifted to.
+    static let smoother: Float = isLight ? 1 : 0
 }
 
 extension MTLTextureDescriptor {

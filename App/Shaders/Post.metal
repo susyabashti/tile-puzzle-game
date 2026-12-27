@@ -1,5 +1,5 @@
 // The lens: light shafts, glow, contact shade, exposure and grade, with real highlights on an HDR display.
-#include "Common.h"
+#include "Light.h"
 #include "ShaderTypes.h"
 
 struct ScreenOut {
@@ -45,12 +45,12 @@ fragment float4 boardFragment() { return float4(0., 0., 0., 1.); }
 
 // Shafts of light: how much bright sky lies between here and the sun. Soft by nature, so a quarter of the size is plenty.
 fragment float4 shaftFragment(ScreenOut in [[stage_in]], constant GradeUniforms& g [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
-    const int steps = 24;
+    const int steps = kLight ? 16 : 24;
     float2 d = (g.sunOnScreen - in.uv) / float(steps), p = in.uv + d * fract(52.9829189 * fract(dot(in.position.xy, float2(.06711056, .00583715))));
     float a = 0., w = 1.;
     for (int i = 0; i < steps; i++) {
         a += sstep(1.1, 2.6, dot(t.sample(kLinear, p).rgb, float3(.4, .4, .2))) * w;
-        w *= .947;
+        w *= kLight ? .9216 : .947;
         p += d;
     }
     return float4(a / float(steps));
@@ -118,7 +118,7 @@ kernel void contactShade(depth2d<float> d [[texture(0)]], texture2d<float, acces
     float3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(e.z) ? c : e));
     float j = fract(52.9829189 * fract(dot(float2(id), float2(.06711056, .00583715)))), o = 0.;
     float2 k = R * float2(f.projection[0][0], f.projection[1][1] * (part.y - part.x)) * .5 / -p.z;
-    const int count = 10;
+    const int count = kLight ? 6 : 10;
     for (int i = 0; i < count; i++) {
         float r = (float(i) + j) / float(count), g = float(i) * 2.4 + j * 6.2832;
         float3 v = viewPosition(d, uv + float2(cos(g), sin(g)) * r * k, f, part) - p;

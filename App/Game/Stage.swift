@@ -94,14 +94,12 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         let top = Float(resting ?? (isFast ? Quality.mostFrames : 60))
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
     }
-    /// While nothing moves but the crew and the clouds, a phone shows fewer pictures and stays cooler: behind a menu, and once it is getting
-    /// warm also while the player thinks. The first touch ends that. Fast displays can show 40 a second evenly, all others only 30, which
-    /// is too few for the board.
+    /// While nothing moves behind a menu but the crew and the clouds, a phone shows fewer pictures and stays cooler. The first touch ends that.
+    /// Fast displays can show 40 a second evenly, all others only 30. Never during a level: the change itself holds up one picture for 40 ms.
     private func rest(_ dt: Double, on display: Display) {
         guard Quality.isLight else { return }
-        let isMenu = director.isCalmMenu, few = display.fastest > 100 ? 40 : 30
-        rested = isMenu || (director.isPlaying && game.isAtRest) ? rested + dt : 0
-        pace(rested > 1.5 && (isMenu || (few == 40 && Heat.level > 0)) ? few : nil)
+        rested = director.isCalmMenu ? rested + dt : 0
+        pace(rested > 1.5 ? (display.fastest > 100 ? 40 : 30) : nil)
     }
     private func pace(_ few: Int?) {
         guard few != resting else { return }

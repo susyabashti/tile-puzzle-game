@@ -10,16 +10,33 @@ struct Bench {
     func run() {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = try? Renderer(device: device, output: .rgba16Float) else { return print("no renderer") }
         let w = options.width, h = options.height, aspect = Float(w) / Float(h)
-        let game = Game(number: options.number ?? 0, fractures: renderer.fractures)
-        game.fit(aspect: aspect)
-        game.autoplay = true
-        for _ in 0..<Int((options.times.max() ?? 20) * 120) { game.update(1 / 120) }
+        func start() -> Game {  // with the same dice, so that it goes the same way each time
+            let game = Game(number: options.number ?? 0, fractures: renderer.fractures, seed: 5)
+            game.fit(aspect: aspect)
+            game.autoplay = true
+            return game
+        }
+        var steps = Int((options.times.max() ?? 20) * 120)
+        if options.isBusiest {
+            let game = start()
+            var most = -1, busiest = 0
+            for i in 1...max(steps, 1) {
+                game.update(1 / 120)
+                guard i % 12 == 0 else { continue }
+                let s = game.scene(aspect: aspect), all = s.shards.count + s.chips.count + s.particles.count
+                if all > most { (most, busiest) = (all, i) }
+            }
+            steps = busiest
+        }
+        let game = start()
+        for _ in 0..<steps { game.update(1 / 120) }
         let clock = PassClock(device, frames: Renderer.framesInFlight)
         print("\(device.name), \(w) x \(h), level \((options.number ?? 0) + 1)")
         for hour in options.day.isEmpty ? [0.3, 1] : options.day {
             game.heldHour = hour
             game.update(1 / 120)
             let scene = game.scene(aspect: aspect)
+            print(String(format: "after %.1f s: ", Float(steps) / 120) + "\(scene.shards.count) shards, \(scene.chips.count) chips, \(scene.particles.count) sparks, \(scene.flares.count) flares")
             func pace() -> Double { renderer.pace(scene, width: w, height: h, frames: 90) * 1000 }
             renderer.leftOut = []
             let all = pace()

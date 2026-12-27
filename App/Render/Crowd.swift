@@ -19,9 +19,7 @@ final class Crowd {
         struct Block: Decodable { var at: Int, count: Int }
         struct Picture: Decodable { var at: Int, format: String, width: Int, height: Int, slices: Int, levels: Int }
         struct Person: Decodable {
-            var vertices: [Int]
-            /// First index and how many. The first is always even: from the others the virtual graphics chip of macOS 26 draws people in shreds.
-            var levels: [[Int]]
+            var vertices: [Int], levels: [[Int]]
             var head: Int32, body: Int32, wear: Int32
             var skin: SIMD3<Float>, dye: SIMD3<Float>, linen: SIMD3<Float>
             var scale: Float, girth: Float, ball: Float

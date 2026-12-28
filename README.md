@@ -1,6 +1,6 @@
 # Wonders Reborn
 
-A match-3 game for Macs with Apple silicon, iPads and iPhones, written in Swift and Metal. The project and the app's file are still called SevenWonders, the first name of the game.
+A match-3 game for Macs with Apple silicon, iPads and iPhones, written in Swift and Metal. The project is still called SevenWonders, the first name of the game.
 
 Match runes to break the tiles behind them. The broken tiles fall as blocks, and a crew of workers carries every block away and builds a wonder with it: the pyramid, the gardens, the temple, the statue, the mausoleum, the colossus and the lighthouse, in seven levels each.
 
@@ -10,7 +10,7 @@ You need macOS 15 or later, Xcode with the Metal toolchain, and an M-series Mac.
 
 ```
 xcodebuild -project SevenWonders.xcodeproj -scheme SevenWonders -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build build
-open build/Build/Products/Release/SevenWonders.app
+open "build/Build/Products/Release/Wonders Reborn.app"
 ```
 
 For an iPad or iPhone with iOS 18 or later, open the project in Xcode, choose your team under Signing, connect the device and press Run.

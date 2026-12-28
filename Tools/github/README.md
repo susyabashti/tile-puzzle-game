@@ -12,7 +12,7 @@ Every push that changes the game starts the workflow "App" (`.github/workflows/b
 ## Get the results
 
 ```
-Tools/github/fetch.sh mac BRANCH         # build/github/mac/SevenWonders.app
+Tools/github/fetch.sh mac BRANCH         # "build/github/mac/Wonders Reborn.app"
 Tools/github/fetch.sh iphone BRANCH      # build/github/iphone/SevenWonders.app, not signed
 Tools/github/fetch.sh pictures BRANCH    # build/github/pictures
 ```

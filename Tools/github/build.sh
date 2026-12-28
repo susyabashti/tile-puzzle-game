@@ -5,13 +5,13 @@ cd "$(dirname "$0")/../.."
 if [ -d "$XCODE" ]; then export DEVELOPER_DIR=$XCODE; fi
 xcodebuild -version
 xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-products=build/Build/Products/Release
+products=build/Build/Products/Release app="Wonders Reborn.app"
 options=()
 if [ "$1" = iOS ]; then
-    products=$products-iphoneos
+    products=$products-iphoneos app=SevenWonders.app
     options=(CODE_SIGNING_ALLOWED=NO)
 fi
 xcodebuild -project SevenWonders.xcodeproj -scheme SevenWonders -configuration Release -destination "generic/platform=$1" \
     -derivedDataPath build -quiet "${options[@]}" build
-du -sh "$products/SevenWonders.app"
-ditto -c -k --keepParent "$products/SevenWonders.app" "$2"  # keeps what a plain zip loses: links and what may be run
+du -sh "$products/$app"
+ditto -c -k --keepParent "$products/$app" "$2"  # keeps what a plain zip loses: links and what may be run

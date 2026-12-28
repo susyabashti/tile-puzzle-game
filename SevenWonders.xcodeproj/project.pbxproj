@@ -212,6 +212,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = App/Shaders/ShaderTypes.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				WRAPPER_NAME = "$(TARGET_NAME).app";
+				"WRAPPER_NAME[sdk=macosx*]" = "$(PRODUCT_NAME).app";
 			};
 			name = Debug;
 		};
@@ -245,6 +246,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = App/Shaders/ShaderTypes.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				WRAPPER_NAME = "$(TARGET_NAME).app";
+				"WRAPPER_NAME[sdk=macosx*]" = "$(PRODUCT_NAME).app";
 			};
 			name = Release;
 		};

@@ -47,12 +47,12 @@ jobs:
       - name: Play levels
         env:  # one of each wonder while somebody works on a branch; all of them on the main branch, for a release and in runs started by hand
           LEVELS: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch && '1 9 17 25 33 41 49' || '' }}
-        run: Tools/github/rehearse.sh build/Build/Products/Release/SevenWonders.app "$LEVELS"
+        run: Tools/github/rehearse.sh "build/Build/Products/Release/Wonders Reborn.app" "$LEVELS"
       - name: Draw pictures
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           LIST: ${{ inputs.pictures }}
-        run: Tools/github/pictures.sh build/Build/Products/Release/SevenWonders.app pictures "$LIST"
+        run: Tools/github/pictures.sh "build/Build/Products/Release/Wonders Reborn.app" pictures "$LIST"
       - name: Keep the pictures
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -94,7 +94,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -q SevenWonders-mac.zip
-          mv SevenWonders.app "Wonders Reborn.app"  # the name a player sees in the Finder
-          zip -qry Wonders-Reborn-mac.zip "Wonders Reborn.app"
+          mv SevenWonders-mac.zip Wonders-Reborn-mac.zip
           gh release create "$GITHUB_REF_NAME" Wonders-Reborn-mac.zip --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Wonders Reborn ${GITHUB_REF_NAME#v}"

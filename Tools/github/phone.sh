@@ -3,7 +3,7 @@
 # Nothing personal is kept here: the profile is the newest one on this Mac for the app, and the certificate is the one it names.
 # Xcode makes both when it builds the app for a device once. With a free Apple account they last seven days.
 set -e
-app=${1:-build/github/iphone/SevenWonders.app} device=$2
+app=${1:-build/github.noindex/iphone/SevenWonders.app} device=$2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")

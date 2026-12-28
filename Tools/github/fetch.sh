@@ -1,7 +1,8 @@
 #!/bin/bash
 # fetch.sh <mac, iphone or pictures> <branch or number of a run> [folder]: gets what GitHub made last. Needs `gh`, signed in.
+# The Mac's search leaves out folders whose names end in .noindex, so the apps in there are not offered beside the one in Applications.
 set -e
-what=$1 from=$2 to=${3:-build/github/$1}
+what=$1 from=$2 to=${3:-build/github.noindex/$1}
 actions=repos/susyabashti/tile-puzzle-game/actions
 if [[ $from =~ ^[0-9]+$ ]]; then
     found=$(gh api "$actions/runs/$from/artifacts" --jq ".artifacts[] | select(.name == \"$what\" and (.expired | not)) | \"\(.id) \(.workflow_run.head_sha)\"")

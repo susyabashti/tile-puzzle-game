@@ -12,9 +12,9 @@ Every push that changes the game starts the workflow "App" (`.github/workflows/b
 ## Get the results
 
 ```
-Tools/github/fetch.sh mac BRANCH         # "build/github/mac/Wonders Reborn.app"
-Tools/github/fetch.sh iphone BRANCH      # build/github/iphone/SevenWonders.app, not signed
-Tools/github/fetch.sh pictures BRANCH    # build/github/pictures
+Tools/github/fetch.sh mac BRANCH         # "build/github.noindex/mac/Wonders Reborn.app"
+Tools/github/fetch.sh iphone BRANCH      # build/github.noindex/iphone/SevenWonders.app, not signed
+Tools/github/fetch.sh pictures BRANCH    # build/github.noindex/pictures
 ```
 
 Instead of a branch it takes the number of a run. In a cloud environment this needs network access to `productionresultssa0.blob.core.windows.net` to `productionresultssa19.blob.core.windows.net`, where GitHub keeps the files.
@@ -22,7 +22,7 @@ Instead of a branch it takes the number of a run. In a cloud environment this ne
 The app for the phone has to be signed on a Mac that has the certificate and the profile. Neither belongs in this repository, which is public.
 
 ```
-Tools/github/phone.sh                    # signs build/github/iphone/SevenWonders.app and installs it on the connected device
+Tools/github/phone.sh                    # signs build/github.noindex/iphone/SevenWonders.app and installs it on the connected device
 ```
 
 ## Draw something else

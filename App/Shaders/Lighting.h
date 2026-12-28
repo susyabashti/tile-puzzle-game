@@ -63,12 +63,15 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
         const float o = texel * 2.;
         float all = c.shadowMap.sample_compare(kShadow, s.xy, map, z);
         for (int i = 0; i < 4; i++) all += c.shadowMap.sample_compare(kShadow, s.xy + o * float2(i & 1 ? 1. : -1., i & 2 ? 1. : -1.), map, z);
-        if (all < .01 || all > 4.99) return all * .2;
+        if (kPlainShadow || all < .01 || all > 4.99) return all * .2;
         for (int i = 0; i < 4; i++) all += c.shadowMap.sample_compare(kShadow, s.xy + o * (i & 1 ? 1. : -1.) * (i & 2 ? float2(1., 0.) : float2(0., 1.)), map, z);
         return all / 9.;
     }
     if (kLight) {  // the chip itself mixes four points in each look, so these cover 25
         const float o = texel * 1.25;
+        if (kPlainShadow) {
+            return .5 * (c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, o) * .5, map, z) + c.shadowMap.sample_compare(kShadow, s.xy + float2(o, -o) * .5, map, z));
+        }
         return .25 * (c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, -o), map, z) + c.shadowMap.sample_compare(kShadow, s.xy + float2(o, -o), map, z) +
                       c.shadowMap.sample_compare(kShadow, s.xy + float2(-o, o), map, z) + c.shadowMap.sample_compare(kShadow, s.xy + o, map, z));
     }
@@ -126,6 +129,10 @@ static inline void addFlares(thread Lobe& o, constant FrameUniforms& frame, floa
         d -= bar.xyz * clamp(dot(d, bar.xyz) * bar.w, -1., 1.);  // to the nearest point of a bar
         float away = dot(d, d), left = 1. - away / (place.w * place.w);
         if (left <= 0.) continue;
+        if (kPlainLight) {  // over in the blink of an eye: that it gets bright is enough
+            o.diffuse += frame.flareColours[i].rgb * (left * left / (away + .35) * saturate(dot(n, d) * rsqrt(max(away, 1e-4))) / M_PI_F);
+            continue;
+        }
         addLight(o, d * rsqrt(max(away, 1e-4)), frame.flareColours[i].rgb * (left * left / (away + .35)), n, v, nv, wideAlpha, f0, wide);
     }
 }
@@ -138,7 +145,9 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
 
     Lobe direct = {float3(0.), float3(0.), float3(0.)};
     addLight(direct, c.frame.lightDirection, c.frame.lightColour * c.frame.lightIntensity * lit, n, v, nv, alpha, f0, f);
-    addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, f);
+    Finish bare = f;  // only the sun shines in the coat as well
+    if (kPlainLight) bare.coat = 0.;
+    addLight(direct, c.frame.rimDirection, c.frame.rimColour, n, v, nv, alpha, f0, bare);
 
     float3 fire = float3(0.);  // the bowls together, as one light from where most of it comes
     float all = 0.;
@@ -150,7 +159,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     }
     if (all > .004) {
         float one = length(fire);
-        addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, f);
+        addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, bare);
         direct.diffuse += c.frame.fireColour * (max(all - one, 0.) * .5 / M_PI_F);
     }
     addFlares(direct, c.frame, world, n, v, nv, alpha, f0, f);
@@ -161,8 +170,10 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     float3 single = f0 * e.x + e.y;
     float missing = 1. - (e.x + e.y);
     float3 average = f0 + (1. - f0) * .047619, multiple = single * average / (1. - missing * average) * missing;
-    float3 r = normalize(mix(reflect(-v, n), n, alpha));
-    float3 indirectSpecular = reflected(c, r, roughness) * f.environment * single + multiple * wide;
+    // one look at the surroundings can serve for the coat and for what lies below it, where hardly anything is mirrored
+    float sharp = kPlainLight ? mix(roughness, f.coatRoughness, f.coat) : roughness;
+    float3 r = normalize(mix(reflect(-v, n), n, kPlainLight ? sharp * sharp : alpha)), mirrored = reflected(c, r, sharp);
+    float3 indirectSpecular = mirrored * f.environment * single + multiple * wide;
     float3 indirectDiffuse = around * diffuseColour * (1. - max3(single.x + multiple.x, single.y + multiple.y, single.z + multiple.z));
 
     float ao = f.occlusion, amb = c.frame.ambient;
@@ -171,7 +182,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     colour += f.emission;
     if (f.coat > 0.) {
         float2 ce = environmentTerm(nv, max(f.coatRoughness, .0525));
-        float3 coat = direct.coat + reflected(c, reflect(-v, n), f.coatRoughness) * f.environment * (.04 * ce.x + ce.y) * ao;
+        float3 coat = direct.coat + (kPlainLight ? mirrored : reflected(c, reflect(-v, n), f.coatRoughness)) * f.environment * (.04 * ce.x + ce.y) * ao;
         colour = colour * (1. - f.coat * schlick(float3(.04), nv)) + coat * f.coat;
     }
     return colour;

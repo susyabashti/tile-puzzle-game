@@ -21,6 +21,37 @@ enum Quality {
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
 
+    /// What the light way of drawing can do without on top, to keep a phone cooler. For now each is only asked for, `--spare light,looks`,
+    /// until a phone has shown what it is worth. A renderer keeps those that it was made with.
+    enum Spare: String, CaseIterable {
+        /// Only the sun shines in every way there is; one look at the surroundings for all that is mirrored.
+        case light
+        /// Fewer looks at the grain of stone, metal and sand.
+        case looks
+        /// Fewer looks at the shadow maps.
+        case shadow
+        /// Less work for each pixel of the screen after the small picture has been made larger.
+        case ending
+        /// Larger triangles.
+        case shapes
+
+        var bit: UInt32 {
+            switch self {
+            case .light: 1
+            case .looks: 2
+            case .shadow: 4
+            case .ending: 8
+            case .shapes: 16
+            }
+        }
+    }
+    nonisolated(unsafe) static var spares: Set<Spare> = {
+        let all = CommandLine.arguments
+        guard isLight, let list = all.firstIndex(of: "--spare").flatMap({ all.dropFirst($0 + 1).first }) else { return [] }
+        return list == "all" ? Set(Spare.allCases) : Set(list.split(separator: ",").compactMap { Spare(rawValue: String($0)) })
+    }()
+    private static var isCoarse: Bool { spares.contains(.shapes) }
+
     /// For measuring: a number that follows a word on the command line.
     private static func asked(_ word: String) -> Float? {
         let all = CommandLine.arguments
@@ -33,12 +64,13 @@ enum Quality {
     static let shadowFormat = MTLPixelFormat.depth16Unorm
 
     /// The sizes the world may be drawn at, as shares of the screen's, and which of them comes first. The interface always has every pixel.
-    /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move.
-    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.66, 0.60, 0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : []))
-    static let firstSize = isLight && sizes.count > 1 ? (isPhone ? 2 : 3) : 0
+    /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move. More than that is within reach of a
+    /// cool iPhone 13 Pro, but all it brought was a warm one within a minute.
+    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : []))
+    static let firstSize = isLight && sizes.count > 1 ? (isPhone ? 0 : 3) : 0
     /// Which of the sizes is the largest while a phone or tablet is cool, a little warm, hot, and too hot. A hot chip gets slower and slower,
     /// so it pays to ask less of it before that.
-    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 2, 3, 4] : [0, 3, 4, 5]
+    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [0, 3, 4, 5]
     /// How many points of each pixel are looked at to find the edges.
     static let samples = asked("--samples") == 2 ? 2 : 4
     /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
@@ -63,18 +95,23 @@ enum Quality {
 
     /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
-    static let plate = isLight ? 16 : 40, plateShadow = isLight ? 14 : 20, keystone = isLight ? 20 : 40, slab = isLight ? 12 : 20
-    static let temple = isLight ? 160 : 300, templeShadow = isLight ? 100 : 160
+    static var plate: Int { isCoarse ? 10 : isLight ? 16 : 40 }
+    static var plateShadow: Int { isCoarse ? 8 : isLight ? 14 : 20 }
+    static var keystone: Int { isCoarse ? 14 : isLight ? 20 : 40 }
+    static var slab: Int { isCoarse ? 8 : isLight ? 12 : 20 }
+    static var temple: Int { isCoarse ? 112 : isLight ? 160 : 300 }
+    static var templeShadow: Int { isCoarse ? 64 : isLight ? 100 : 160 }
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
-    static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
+    static var nearCell: Float { isCoarse ? 0.035 : isPhone ? 0.025 : 0.015 }
+    static let awayCell: Float = isPhone ? 0.16 : 0.08
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : 0
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.
-    static let plainPeople: Float = isLight ? 80 : 0
+    static var plainPeople: Float { isCoarse ? 120 : isLight ? 80 : 0 }
     /// How much blurrier the relief is that their points are lifted to.
     static let smoother: Float = isLight ? 1 : 0
 }

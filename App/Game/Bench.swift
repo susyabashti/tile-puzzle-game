@@ -30,7 +30,6 @@ struct Bench {
         }
         let game = start()
         for _ in 0..<steps { game.update(1 / 120) }
-        if options.comparesSpares { return compare(renderer, device, game, aspect) }
         let clock = PassClock(device, frames: Renderer.framesInFlight)
         print("\(device.name), \(w) x \(h), level \((options.number ?? 0) + 1)")
         for hour in options.day.isEmpty ? [0.3, 1] : options.day {
@@ -62,40 +61,5 @@ struct Bench {
             renderer.clock = nil
             fflush(stdout)
         }
-    }
-
-    /// The same picture by turns, with a spare and without, so that a chip that gets hot and slow slows down both.
-    private func compare(_ plain: Renderer, _ device: MTLDevice, _ game: Game, _ aspect: Float) {
-        let w = options.width, h = options.height
-        print("\(device.name), \(w) x \(h), level \((options.number ?? 0) + 1), at \(options.times.max() ?? 20) s")
-        let candidates = Quality.Spare.allCases.map { ($0.rawValue, Set([$0])) } + [("all", Set(Quality.Spare.allCases))]
-        for (name, spares) in candidates {
-            Quality.spares = spares
-            guard let sparing = try? Renderer(device: device, output: .rgba16Float) else { return print("no renderer") }
-            for hour in options.day.isEmpty ? [0.3, 1] : options.day {
-                game.heldHour = hour
-                game.update(1 / 120)
-                let scene = game.scene(aspect: aspect)
-                func pace(_ r: Renderer, _ s: Set<Quality.Spare>, frames: Int = 40) -> Double {
-                    Quality.spares = s
-                    return r.pace(scene, width: w, height: h, frames: frames) * 1000
-                }
-                _ = (pace(plain, [], frames: 1), pace(sparing, spares, frames: 1))
-                let turns = (0..<8).map { i in
-                    if i % 2 == 0 {
-                        let a = pace(plain, [])
-                        return (a, pace(sparing, spares))
-                    }
-                    let b = pace(sparing, spares)
-                    return (pace(plain, []), b)
-                }
-                func middle(_ v: [Double]) -> Double { v.sorted()[v.count / 2] }
-                let shares = turns.map { $1 / $0 }
-                print(String(format: "%@ hour %.2f: %5.2f ms, without it %5.2f, saves %4.1f %% (%.1f to %.1f), heat: %@", name.padding(toLength: 7, withPad: " ", startingAt: 0), hour,
-                    middle(turns.map(\.1)), middle(turns.map(\.0)), (1 - middle(shares)) * 100, (1 - shares.max()!) * 100, (1 - shares.min()!) * 100, "\(Heat.now)"))
-                fflush(stdout)
-            }
-        }
-        Quality.spares = []
     }
 }

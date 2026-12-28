@@ -120,6 +120,8 @@ final class Game {
     private var shownPatience: Float = 1
 
     var autoplay = false
+    /// How long it looks at the board before each move.
+    var thinks: Float = 0.4
     private var nextMove: Float = 1.2
     private let fractures: [Fracture]
     /// Chance, for whatever stones do: with the same seed a level goes, and sounds, the same again.
@@ -208,6 +210,12 @@ final class Game {
     }
 
     // MARK: Time
+
+    /// The player thinks: nothing happens on the board, and nobody touches it. The crew goes on working.
+    var isAtRest: Bool {
+        guard case .playing = stage else { return false }
+        return board.isSettled && hold == nil && turned >= 1 && fragments.isEmpty && chips.isEmpty && flares.isEmpty
+    }
 
     func update(_ frame: Float) {
         let dt = min(frame, 1 / 20)
@@ -530,8 +538,9 @@ final class Game {
     private func playByItself(_ dt: Float) {
         guard !isWaiting else { return }
         nextMove -= dt
+        if thinks > 0.4, !board.isSettled { nextMove = thinks }  // only what lies still can be thought about
         guard nextMove <= 0, board.isSettled, !board.isLocked, let m = board.possibleMove() else { return }
-        nextMove = 0.4
+        nextMove = thinks
         moved = m.0.place
         board.swap(m.0, m.1)
     }

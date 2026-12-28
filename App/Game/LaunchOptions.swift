@@ -13,6 +13,8 @@ import Foundation
 ///   --screen title      a screen to begin with, or to take pictures of; `all` takes one of each
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
+///   --think 4           and look at the board for so long before each move, as a person does
+///   --calm              draw every second picture only while the player thinks, on a phone or tablet
 ///   --from-menu         on the way there, stay in the menus for a few seconds, as a player does
 ///   --diary             print twice a second how smoothly the game runs
 ///   --no-hdr            nothing shines brighter than white, on a phone or tablet, to see what that costs in heat
@@ -20,8 +22,6 @@ import Foundation
 ///   --share 0.54        always draw the world at this share of the screen's size
 ///   --samples 2         look at two points of each pixel instead of four
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
-///   --spare light,looks leave out more on a phone: light, looks, shadow, ending, shapes, or `all`
-///   --spares            with `--bench`: draw by turns with and without each of them, and say what it saves
 ///   --busiest           with `--bench`: the moment up to then at which the most stone, sparks and light fly about
 ///   --rehearse          play every level (or the one of `--level`) to its end without a picture, say what went wrong, and quit
 ///   --lap 1             the second journey, for `--rehearse`
@@ -42,12 +42,13 @@ struct LaunchOptions {
     var screen: String?
     var wonder = 0
     var measure: Double?
+    var thinks: Float = 0.4
+    var isCalm = false
     var startsInMenu = false
     var keepsDiary = false
     var hasHDR = true
     var bench = false
     var isBusiest = false
-    var comparesSpares = false
     var staysInWindow = false
     var rehearses = false
     var lap = 0
@@ -101,12 +102,13 @@ struct LaunchOptions {
             case "--measure":
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true
+            case "--think": thinks = max(rest.popFirst().flatMap { Float($0) } ?? 4, 0.4)
+            case "--calm": isCalm = true
             case "--from-menu": startsInMenu = true
             case "--diary": keepsDiary = true
             case "--no-hdr": hasHDR = false
             case "--bench": bench = true
             case "--busiest": isBusiest = true
-            case "--spares": comparesSpares = true
             case "--rehearse": rehearses = true
             case "--lap": lap = max(rest.popFirst().flatMap { Int($0) } ?? 0, 0)
             case "--window": staysInWindow = true

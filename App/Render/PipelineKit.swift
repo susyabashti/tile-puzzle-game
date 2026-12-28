@@ -14,8 +14,6 @@ struct PipelineKit {
         c.setConstantValue(&g, type: .bool, index: 0)
         var isLight = Quality.isLight
         c.setConstantValue(&isLight, type: .bool, index: 1)
-        var spares = Quality.spares.reduce(UInt32(0)) { $0 | $1.bit }
-        c.setConstantValue(&spares, type: .uint, index: 2)
         return try library.makeFunction(name: name, constantValues: c)
     }
 

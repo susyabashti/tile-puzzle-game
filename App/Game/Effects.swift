@@ -76,6 +76,7 @@ struct Flares {
         }
         list.removeAll { $0.age >= $0.life }
     }
+    var isEmpty: Bool { list.isEmpty }
     func show(in out: inout [Flare]) { out += list }
     /// The brightest of all that burn in this frame. The last of them are dimmed, so that one that drops out is hardly missed.
     static func keepBrightest(_ all: inout [Flare]) {

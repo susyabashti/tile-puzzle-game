@@ -29,6 +29,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     private var isFast = true
     /// How long nothing has happened, and how many pictures a second are enough because of it.
     private var rested = 0.0, resting: Int?
+    /// Whether every second picture is left out while the player thinks, how long that has been so, and whether the last one was left out.
+    private let savesPictures: Bool
+    private var thought = 0.0, isLeftOut = false
 
     init(on layer: CAMetalLayer, options: LaunchOptions) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
@@ -38,6 +41,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.mostFrames)) }
         diary = Diary(options)
+        savesPictures = options.isCalm && Quality.isLight
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -101,6 +105,16 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         rested = director.isCalmMenu ? rested + dt : 0
         pace(rested > 1.5 ? (display.fastest > 100 ? 40 : 30) : nil)
     }
+    /// While the player thinks, only the crew and the clouds move. Then a phone draws every second picture, which halves the work of both of its
+    /// chips. The display keeps its pace, so nothing is held up when that begins or ends, and the first touch ends it at once.
+    private func isSpared() -> Bool {
+        guard savesPictures, thought > 0.5, !isLeftOut else {
+            isLeftOut = false
+            return false
+        }
+        isLeftOut = true
+        return true
+    }
     private func pace(_ few: Int?) {
         guard few != resting else { return }
         resting = few
@@ -118,12 +132,15 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let wasThinking = isLeftOut
+        if isSpared() { return }
         let shown = update.targetPresentationTimestamp, dt = lastShown > 0 ? shown - lastShown : 1 / 120
         lastShown = shown
         let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
         rest(dt, on: display)
         renderer.governor.enter(level: director.screen == .play)
-        if renderer.drewWorld, resting == nil {  // the pace at rest says nothing about what the GPU can manage
+        thought = director.isPlaying && game.isAtRest ? thought + dt : 0
+        if renderer.drewWorld, resting == nil, !wasThinking {  // the pace at rest says nothing about what the GPU can manage
             let isSlow = !isFast || ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
             renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, Quality.mostFrames), 60)), gpu: renderer.lastGPUTime())
         }
@@ -135,7 +152,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         onFrame?()
         let work = CACurrentMediaTime() - began - renderer.waited
         diary?.add(refresh: dt, cpu: work, gpu: renderer.lastGPUTime(), size: renderer.governor.scale) { director.whereabouts }
-        if let meter, meter.add(refresh: dt, cpu: work, gpu: renderer.lastGPUTime()) { finishMeasuring() }
+        if let meter, meter.add(refresh: dt, cpu: work, gpu: renderer.lastGPUTime(), isDouble: wasThinking) { finishMeasuring() }
     }
 
     // MARK: Hands. Places are 0...1 from the top left.
@@ -145,6 +162,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
 
     func press(_ p: SIMD2<Float>) {
         rested = 0
+        thought = 0
         pace(nil)
         canvas.point(at: p)
         canvas.press()
@@ -182,20 +200,22 @@ struct Edges: Equatable {
 final class FrameMeter {
     let seconds: Double
     private var refresh: [Double] = [], cpu: [Double] = [], gpu: [Double] = []
-    private var skipped = 0
+    private var skipped = 0, late = 0, doubles = 0
     private let goal: Double
     private let heat = Heat.now
 
     /// `goal`: how long a frame should take.
     init(seconds: Double, goal: Double) { (self.seconds, self.goal) = (seconds, goal) }
 
-    /// Returns true when the time is up.
-    func add(refresh r: Double, cpu c: Double, gpu g: Double) -> Bool {
+    /// Returns true when the time is up. `isDouble`: the picture before this one was left out on purpose.
+    func add(refresh r: Double, cpu c: Double, gpu g: Double, isDouble: Bool) -> Bool {
         skipped += 1
         if skipped < 60 { return false }  // the first frames are busy with starting up
         refresh.append(r)
         cpu.append(c)
         gpu.append(g)
+        if r > goal * (isDouble ? 2.2 : 1.2) { late += 1 }
+        if isDouble { doubles += 1 }
         return refresh.reduce(0, +) >= seconds
     }
     func report() {
@@ -208,7 +228,7 @@ final class FrameMeter {
         line("refresh", refresh)
         line("cpu    ", cpu)
         line("gpu    ", gpu)
-        print("late frames:", refresh.filter { $0 > goal * 1.2 }.count)
+        print("late frames: \(late)" + (doubles > 0 ? ", and \(doubles) left out on purpose" : ""))
         print("heat: \(heat) at first, \(Heat.now) at the end")
     }
 }

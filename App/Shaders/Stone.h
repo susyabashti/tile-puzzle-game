@@ -36,7 +36,7 @@ static inline StoneFace stoneFace(StoneOut in, constant FrameUniforms& frame, co
     float3 q = in.local * m.scale * .25 + vary * float3(7.13, 3.71, 5.37);
     float2 a = q.zy, b = q.xz + float2(.37, .11), c = q.xy + float2(.19, .63);
     // most faces look along one axis, and then one side is all there is to read
-    W = W * step(kFewLooks ? max3(W.x, W.y, W.z) : kLight ? .2 : .02, W);
+    W = W * step(kLight ? .2 : .02, W);
     W /= W.x + W.y + W.z;
     float2 ax = dfdx(a), ay = dfdy(a), bx = dfdx(b), by = dfdy(b), cx = dfdx(c), cy = dfdy(c);
     float3 al = float3(0.);

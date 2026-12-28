@@ -21,37 +21,6 @@ enum Quality {
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
 
-    /// What the light way of drawing can do without on top, to keep a phone cooler. For now each is only asked for, `--spare light,looks`,
-    /// until a phone has shown what it is worth. A renderer keeps those that it was made with.
-    enum Spare: String, CaseIterable {
-        /// Only the sun shines in every way there is; one look at the surroundings for all that is mirrored.
-        case light
-        /// Fewer looks at the grain of stone, metal and sand. The quarry's stone stays sharp at a slant, or the building plot blends into the sand.
-        case looks
-        /// Fewer looks at the shadow maps.
-        case shadow
-        /// Less work for each pixel of the screen after the small picture has been made larger.
-        case ending
-        /// Larger triangles for runes, temple, shadows and people, but not for tiles and the wonder, where they show.
-        case shapes
-
-        var bit: UInt32 {
-            switch self {
-            case .light: 1
-            case .looks: 2
-            case .shadow: 4
-            case .ending: 8
-            case .shapes: 16
-            }
-        }
-    }
-    nonisolated(unsafe) static var spares: Set<Spare> = {
-        let all = CommandLine.arguments
-        guard isLight, let list = all.firstIndex(of: "--spare").flatMap({ all.dropFirst($0 + 1).first }) else { return [] }
-        return list == "all" ? Set(Spare.allCases) : Set(list.split(separator: ",").compactMap { Spare(rawValue: String($0)) })
-    }()
-    private static var isCoarse: Bool { spares.contains(.shapes) }
-
     /// For measuring: a number that follows a word on the command line.
     private static func asked(_ word: String) -> Float? {
         let all = CommandLine.arguments
@@ -95,13 +64,9 @@ enum Quality {
 
     /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
-    /// With fewer cells the corners of a tile are cut off.
-    static let slab = isLight ? 12 : 20
-    static var plate: Int { isCoarse ? 12 : isLight ? 16 : 40 }
-    static var plateShadow: Int { isCoarse ? 8 : isLight ? 14 : 20 }
-    static var keystone: Int { isCoarse ? 14 : isLight ? 20 : 40 }
-    static var temple: Int { isCoarse ? 112 : isLight ? 160 : 300 }
-    static var templeShadow: Int { isCoarse ? 64 : isLight ? 100 : 160 }
+    /// With fewer than these the corners of a tile are cut off, and the frame of a rune gets angular.
+    static let plate = isLight ? 12 : 40, plateShadow = isLight ? 8 : 20, keystone = isLight ? 14 : 40, slab = isLight ? 12 : 20
+    static let temple = isLight ? 112 : 300, templeShadow = isLight ? 64 : 160
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
     static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
@@ -111,7 +76,7 @@ enum Quality {
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.
-    static var plainPeople: Float { isCoarse ? 120 : isLight ? 80 : 0 }
+    static let plainPeople: Float = isLight ? 120 : 0
     /// How much blurrier the relief is that their points are lifted to.
     static let smoother: Float = isLight ? 1 : 0
 }

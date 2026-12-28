@@ -170,6 +170,7 @@ final class Director {
         (screen, sheets) = (.play, [])
         game.runsItself = options.measure != nil
         game.autoplay = options.plays
+        game.thinks = options.thinks
         game.heldHour = options.hour
         game.begin(number, lap: progress.lap)
         game.look(at: .board)

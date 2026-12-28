@@ -26,13 +26,13 @@ enum Quality {
     enum Spare: String, CaseIterable {
         /// Only the sun shines in every way there is; one look at the surroundings for all that is mirrored.
         case light
-        /// Fewer looks at the grain of stone, metal and sand.
+        /// Fewer looks at the grain of stone and metal. The ground keeps its own, or it blends into the sand.
         case looks
         /// Fewer looks at the shadow maps.
         case shadow
         /// Less work for each pixel of the screen after the small picture has been made larger.
         case ending
-        /// Larger triangles.
+        /// Larger triangles for runes, temple, shadows and people, but not for tiles and the wonder, where they show.
         case shapes
 
         var bit: UInt32 {
@@ -95,16 +95,16 @@ enum Quality {
 
     /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
-    static var plate: Int { isCoarse ? 10 : isLight ? 16 : 40 }
+    /// With fewer cells the corners of a tile are cut off.
+    static let slab = isLight ? 12 : 20
+    static var plate: Int { isCoarse ? 12 : isLight ? 16 : 40 }
     static var plateShadow: Int { isCoarse ? 8 : isLight ? 14 : 20 }
     static var keystone: Int { isCoarse ? 14 : isLight ? 20 : 40 }
-    static var slab: Int { isCoarse ? 8 : isLight ? 12 : 20 }
     static var temple: Int { isCoarse ? 112 : isLight ? 160 : 300 }
     static var templeShadow: Int { isCoarse ? 64 : isLight ? 100 : 160 }
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
-    static var nearCell: Float { isCoarse ? 0.035 : isPhone ? 0.025 : 0.015 }
-    static let awayCell: Float = isPhone ? 0.16 : 0.08
+    static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : 0

@@ -100,7 +100,7 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
         float2 dq = ((onSide ? float2(in.local.x + in.local.y, in.height * (m.glow == 3 ? 3. : 1.3)) : in.local) +
                      (vary > 0. ? .5 + fract(float2(vary * .713, vary * .371)) : float2(0.))) * .5 * m.fineFrequency;
         float4 ds = float4(.5, .5, .5, 1.), dm = float4(.5);
-        if (kFewLooks) {  // a point is stone or metal, hardly ever both
+        if (kFewLooks && !kGround) {  // a point is stone or metal, hardly ever both; the ground lies at a slant and needs all of it
             float2 dx = dfdx(dq), dy = dfdy(dq);
             if (finish.y > .5) dm = metalGrain.sample(kMirrorPlain, dq, gradient2d(dx, dy));
             else ds = stoneGrain.sample(kMirrorPlain, dq, gradient2d(dx, dy));
@@ -127,9 +127,9 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float cover = 1.;
     if (kGround) {
         float2 q = in.local;
-#define DRIFT(p) (kFewLooks ? drifts.sample(kMirrorPlain, (p) / 32.) : lookMirror(drifts, (p) / 32.)).r
+#define DRIFT(p) lookMirror(drifts, (p) / 32.).r
         float wide = DRIFT(q * .42), drift = wide * 5. + DRIFT(q * 2.1) * 1.2;
-        float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * (kFewLooks ? .5 : DRIFT(q * 3.))));
+        float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * DRIFT(q * 3.)));
         float phase = q.y * 14. + q.x * 3.4 + 15. * wide, ripple = pow(.5 + .5 * sin(phase), 2.2);
         float ripples = (kLight ? sstep(3., 1., fwidth(phase)) : sstep(2.2, .5, fwidth(phase))) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.))) * frame.ripples;
         float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));

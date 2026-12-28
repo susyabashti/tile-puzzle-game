@@ -50,11 +50,19 @@ final class Diary {
         gpu.removeAll(keepingCapacity: true)
     }
 
+    /// The battery's level tells what a run costs, and charging warms the phone as well. iOS rounds the level.
     private var power: String {
         #if os(iOS)
-        UIDevice.current.batteryState == .unplugged ? "" : ", on the cable"
+        let device = UIDevice.current
+        let state = switch device.batteryState {
+        case .unplugged: ""
+        case .charging: ", charging"
+        case .full: ", full and on power"
+        default: ", power unknown"
+        }
+        return device.batteryLevel < 0 ? state : String(format: ", battery %.0f%%", device.batteryLevel * 100) + state
         #else
-        ""
+        return ""
         #endif
     }
     private func say(_ line: String) {

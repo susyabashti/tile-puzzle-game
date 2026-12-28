@@ -23,7 +23,6 @@ struct StoneFace {
 constexpr sampler kQuarry(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(4));
 constexpr sampler kQuarryLight(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(3));
 static inline float4 lookQuarry(texture2d<float> t, float2 uv, float2 dx, float2 dy) {
-    if (kFewLooks) return t.sample(kMirrorPlain, uv, gradient2d(dx, dy));
     return kLight ? t.sample(kQuarryLight, uv, gradient2d(dx, dy)) : t.sample(kQuarry, uv, gradient2d(dx, dy));
 }
 

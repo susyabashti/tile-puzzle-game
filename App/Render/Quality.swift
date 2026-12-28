@@ -26,7 +26,7 @@ enum Quality {
     enum Spare: String, CaseIterable {
         /// Only the sun shines in every way there is; one look at the surroundings for all that is mirrored.
         case light
-        /// Fewer looks at the grain of stone and metal. The ground keeps its own, or it blends into the sand.
+        /// Fewer looks at the grain of stone, metal and sand. The quarry's stone stays sharp at a slant, or the building plot blends into the sand.
         case looks
         /// Fewer looks at the shadow maps.
         case shadow

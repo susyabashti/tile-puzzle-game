@@ -426,7 +426,7 @@ extension Director {
         #else
         toggle("taps", l, 212, "Vibration", "", &s.taps)
         #endif
-        toggle("fast", l, 280, "Up to 120 frames a second", "Smoothest on a ProMotion display", &s.isFast)
+        toggle("fast", l, 280, "Up to 120 frames a second", Quality.isHeld ? "In menus, levels keep a steady 60" : "Smoothest on a ProMotion display", &s.isFast)
         toggle("hdr", l, 372, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
         toggle("fine", l, 464, "Highest detail", "Turn off to save battery", &s.isFinest)
         head(r, 150, "Sound")

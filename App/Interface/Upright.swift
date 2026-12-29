@@ -320,7 +320,7 @@ extension Director {
         toggle("marks", 640, "Marks on runes", "Tells them apart without colour", &s.marks)
         head(722, "Picture")
         let isPhone = canvas.isTouched && canvas.window.w < 700, up: Float = isPhone ? 76 : 0
-        if !isPhone { toggle("fast", 776, "Up to 120 frames a second", "Smoothest where the screen can do it", &s.isFast) }  // a phone always aims at 60
+        if !isPhone { toggle("fast", 776, "Up to 120 frames a second", Quality.isHeld ? "In menus, levels keep a steady 60" : "Smoothest where the screen can do it", &s.isFast) }  // a phone always aims at 60
         toggle("hdr", 852 - up, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
         toggle("fine", 928 - up, "Highest detail", "Turn off to save battery", &s.isFinest)
         if s != settings { settings = s }

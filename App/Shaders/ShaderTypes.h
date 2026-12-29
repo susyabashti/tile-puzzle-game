@@ -199,6 +199,10 @@ struct SkyUniforms {
     float squeeze;
     vector_float3 cloudLow;
     uint32_t firstRow;
+    float cloudShare;        // how far the older clouds have given way to the newer ones, 0...1
+    float pad0;
+    float pad1;
+    float pad2;
 };
 
 // Limestone on any shape: one baked quarry face, projected from three sides.

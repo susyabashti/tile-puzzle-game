@@ -53,11 +53,15 @@ final class Renderer {
     private var size = SIMD2<Int>.zero
     private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlur, shafts, shadeA, shadeB, softA, softB: MTLTexture!
     private var glow: [MTLTexture] = []
-    private let shadowMap, air, haze, cloudsRaw, cloudsSmooth: MTLTexture
+    private let shadowMap, air, haze, cloudsRaw: MTLTexture
+    /// Two of these are shown, the older giving way to the newer, while the third is made band by band. So no edge between bands ever shows.
+    private let cloudSets: [MTLTexture]
     private var scattered: Float = 100
     private var cloudBand = 0
     /// What one frame has drawn and the next may use again, on a phone.
     private struct Kept {
+        /// Where the light came from.
+        var light: SIMD3<Float>?
         /// How the two shadow maps were drawn.
         var shadows: [(matrix: simd_float4x4, softness: Float, place: Wonder)?] = [nil, nil]
         /// Where everything on the board was then, and how it leaned.
@@ -74,11 +78,15 @@ final class Renderer {
     private var kept = Kept()
     /// Counts the frames, for what is drawn in every other one of them.
     private var turn = 0
+    /// The hour moves on, and with it all shadows. Then none of them may wait for the next frame, or they move in jerks.
+    private var isTurning = false
     /// The picture that is still there from the frame before, blurred for a menu, and how it was graded.
     private var still: (moment: Int, grade: GradeUniforms)?
     private var cloudsReady = false
-    /// The hour the clouds were last lit for, and how many of their bands still show another one after it has jumped.
-    private var cloudHour: Float = 0, staleBands = 0
+    /// The sets of clouds that are shown, and the hours they were made for.
+    private var older = (set: 0, hour: Float(0)), newer = (set: 0, hour: Float(0))
+    /// What the set in the making is made for, all of it, and the hour of the last frame.
+    private var cloudLook = SkyUniforms(), cloudHour: Float = 0, lastHour: Float = 0
 
     /// How far past paper white the display can go at the moment.
     var headroom: Float = 1
@@ -196,7 +204,7 @@ final class Renderer {
         air = target(Self.hdr, Quality.air.0, Quality.air.1, [.shaderRead, .shaderWrite])
         haze = target(Self.hdr, Quality.air.0, Quality.air.1, [.shaderRead, .shaderWrite])
         cloudsRaw = target(Self.hdr, Quality.clouds.0, Quality.clouds.1, [.shaderRead, .shaderWrite])
-        cloudsSmooth = target(Self.hdr, Quality.clouds.0, Quality.clouds.1, [.shaderRead, .shaderWrite])
+        cloudSets = (0..<3).map { _ in target(Self.hdr, Quality.clouds.0, Quality.clouds.1, [.shaderRead, .shaderWrite]) }
         clouds = CloudNoise.make(device)
 
         // ---- carving ----
@@ -339,16 +347,19 @@ final class Renderer {
 
     /// On a phone the shadows of the whole site are drawn in every other frame, and lie as they were in between. So do those around
     /// the board, in the frames between, but only while nothing on it moves: a rune that comes down would stand in its own old shadow.
+    /// While the light turns, both are drawn every time.
     private func turnShadows(_ u: inout FrameUniforms, _ scene: Scene) -> (near: Bool, far: Bool) {
+        isTurning = kept.light.map { simd_distance($0, u.lightDirection) > 1e-5 } ?? false
+        kept.light = u.lightDirection
         guard Quality.isLight else { return (true, true) }
         var draws = (near: true, far: true)
-        if let old = kept.shadows[1], old.place == scene.place, turn % 2 == 1 {
+        if let old = kept.shadows[1], old.place == scene.place, turn % 2 == 1, !isTurning {
             (u.shadow.1, u.shadowSoftness.y) = (old.matrix, old.softness)
             draws.far = false
         } else {
             kept.shadows[1] = (u.shadow.1, u.shadowSoftness.y, scene.place)
         }
-        if let old = kept.shadows[0], old.place == scene.place, turn % 2 == 0, rests(scene) {
+        if let old = kept.shadows[0], old.place == scene.place, turn % 2 == 0, !isTurning, rests(scene) {
             (u.shadow.0, u.shadowSoftness.x) = (old.matrix, old.softness)
             draws.near = false
         } else {
@@ -374,10 +385,10 @@ final class Renderer {
         return scene.runes.allSatisfy(isSame) && scene.slabs.allSatisfy(isSame) && k == kept.board.count
     }
 
-    /// On a phone the distance is drawn in every other frame as well, as long as no camera has moved by more than a pixel of it.
+    /// On a phone the distance is drawn in every other frame as well, as long as the light stays and no camera has moved by more than a pixel of it.
     private func keepsDistance(_ panes: [Pane]) -> Bool {
         guard Quality.isLight else { return false }
-        if turn % 2 == 0, panes.count == kept.distance.count, zip(panes, kept.distance).allSatisfy({ isSeenAlike($0, $1) }) { return true }
+        if turn % 2 == 0, !isTurning, panes.count == kept.distance.count, zip(panes, kept.distance).allSatisfy({ isSeenAlike($0, $1) }) { return true }
         kept.distance = panes.map { Kept.Seen(view: $0.scene.camera.projection * $0.scene.camera.view, frame: $0.frame, shown: $0.shown, isWalled: $0.isWalled, place: $0.scene.place) }
         return false
     }
@@ -583,12 +594,14 @@ final class Renderer {
         let sun = scene.steadyCamera.ray(places.sun), moon = scene.moon ?? scene.steadyCamera.ray(places.moon)
         let country = shapes.country(scene.place)
         var frameUniforms = uniforms(scene, hour, sun: sun, moon: moon, in: country)
-        let draws = turnShadows(&frameUniforms, scene), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
+        let draws = turnShadows(&frameUniforms, scene)
+        var skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
         let frameAt = arena.push(frameUniforms)
 
         updateReflections(c, hour)
-        updateSky(c, skyLook, hour: scene.hour)
-        let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun, in: country)
+        updateSky(c, &skyLook, hour: scene.hour)
+        // out there the moon takes over little by little, or all shadows would jump at once
+        let farUniforms = Landscape.uniforms(h, towards: simd_normalize(mix(sun, moon, smooth(0.5, 0.7, h.moon))), in: country)
         landscape.shadows(c, farUniforms, arena, depth: solid, in: country)
         let list = drawList(scene, h, arena)
         clock?.note("\(scene.shards.count) shards, \(scene.chips.count) chips, \(scene.particles.count) sparks, \(scene.flares.count) flares, \(scene.people.count) people, at \(Int(governor.scale * 100)) %")
@@ -986,11 +999,13 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func updateSky(_ c: MTLCommandBuffer, _ look: SkyUniforms, hour: Float) {
-        // A level begins at dawn, wherever the menu was. At one band in every other frame the clouds would take two seconds to follow.
-        if Quality.cloudRush > 1, cloudsReady, abs(hour - cloudHour) > 0.02 { (cloudBand, staleBands) = (0, Quality.cloudBands) }
-        cloudHour = hour
-        if Quality.isLight, cloudsReady, staleBands == 0, turn % 2 == 1, abs(look.sunElevation - scattered) <= Quality.airStep { return }  // nobody sees a cloud move
+    private func updateSky(_ c: MTLCommandBuffer, _ look: inout SkyUniforms, hour: Float) {
+        defer { look.cloudShare = Float(cloudBand) / Float(Quality.cloudBands) }
+        // A level begins at dawn, wherever the menu was. Then what was begun for another hour is of no use.
+        if abs(hour - lastHour) > 0.02 { cloudBand = 0 }
+        lastHour = hour
+        let isLate = abs(hour - older.hour) > 0.001 || abs(hour - newer.hour) > 0.001
+        if Quality.isLight, cloudsReady, !isLate, turn % 2 == 1, abs(look.sunElevation - scattered) <= Quality.airStep { return }  // nobody sees a cloud move
         var u = look
         let e = compute(c, "Sky")
         func run(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int) {
@@ -1004,18 +1019,26 @@ final class Renderer {
             scattered = u.sunElevation
             run(scatter, [air, haze], air.width, air.height)
         }
-        // clouds drift slowly, so each frame renews one band of them
-        let height = cloudsRaw.height / Quality.cloudBands, bands = !cloudsReady ? Quality.cloudBands : staleBands > 0 ? Quality.cloudRush : 1
+        // Clouds drift slowly, so each frame makes one band of the next set of them, and more while the light turns.
+        // All bands of a set are made for the same moment.
         if !cloudsReady { cloudBand = 0 }
-        let rows = height * bands
-        u.firstRow = UInt32(cloudBand * height)
-        run(march, [clouds, cloudsRaw], cloudsRaw.width, rows)
-        // smoothing looks two rows ahead, so after a jump the last two of the bands before are smoothed again, or a line would stay there
-        let again = staleBands > 0 && cloudBand > 0 ? 2 : 0
-        u.firstRow -= UInt32(again)
-        run(smoothClouds, [cloudsRaw, cloudsSmooth], cloudsRaw.width, rows + again)
-        cloudBand = (cloudBand + bands) % Quality.cloudBands
-        staleBands = cloudsReady ? max(0, staleBands - bands) : 0
+        if cloudBand == 0 { (cloudLook, cloudHour) = (look, hour) }
+        u = cloudLook
+        let height = cloudsRaw.height / Quality.cloudBands, left = Quality.cloudBands - cloudBand
+        let bands = !cloudsReady ? left : min(isLate ? Quality.cloudRush : 1, left), making = (0..<3).first { $0 != older.set && $0 != newer.set }!
+        let first = cloudBand * height, end = first + bands * height
+        u.firstRow = UInt32(first)
+        run(march, [clouds, cloudsRaw], cloudsRaw.width, bands * height)
+        // smoothing looks two rows ahead, so it stays two rows behind
+        let from = max(first - 2, 0), to = bands == left ? cloudsRaw.height : end - 2
+        u.firstRow = UInt32(from)
+        run(smoothClouds, [cloudsRaw, cloudSets[making]], cloudsRaw.width, to - from)
+        cloudBand += bands
+        if cloudBand == Quality.cloudBands {
+            cloudBand = 0
+            older = cloudsReady ? newer : (making, cloudHour)
+            newer = (making, cloudHour)
+        }
         cloudsReady = true
         e.endEncoding()
     }
@@ -1088,7 +1111,8 @@ final class Renderer {
             e.setRenderPipelineState(domePipeline)
             e.setFragmentTexture(air, index: 0)
             e.setFragmentTexture(haze, index: 1)
-            e.setFragmentTexture(cloudsSmooth, index: 2)
+            e.setFragmentTexture(cloudSets[older.set], index: 2)
+            e.setFragmentTexture(cloudSets[newer.set], index: 3)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             landscape.drawLamps(e, far, in: country)
         }

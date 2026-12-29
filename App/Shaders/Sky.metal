@@ -52,6 +52,8 @@ kernel void scatterSky(texture2d<float, access::write> air [[texture(0)]], textu
 }
 
 // ---- clouds: marched through a slab of drifting vapour, each step shaded by the vapour towards the light ----
+// What is kept is how much of the sun, of the glow from below and of the sky reaches the eye, and how much passes through. The colours come
+// with `domeFragment`, so all of the clouds have those of the same moment, whenever each part of them was marched.
 static float vapour(texture3d<float> noise, float3 p, float time, float cover, bool fine) {
     float h = (p.y - 1.0) / 3.4;
     if (h < 0. || h > 1.) return 0.;
@@ -102,7 +104,7 @@ kernel void marchClouds(texture3d<float> noise [[texture(0)]], texture2d<float, 
             s *= 1.7;
         }
         float h = clamp((p.y - 1.0) / 2.2, 0., 1.), beer = exp(-o * 6.5) + .22 * exp(-o * 1.5), powder = 1. - exp(-r * 9.);
-        float3 light = u.cloudSun * beer * mix(.55, 1., powder) * phase + mix(u.cloudLow, u.cloudAmbient, h) * (.26 + .58 * h);
+        float3 light = float3(beer * mix(.55, 1., powder) * phase, (1. - h) * (.26 + .58 * h), h * (.26 + .58 * h));
         float a = 1. - exp(-r * dt * 7.), far_ = exp(-t * .022);
         C += T * a * light * far_;
         T *= 1. - a * far_;
@@ -179,7 +181,7 @@ static float4 moonFace(float3 n, float3 moon) {  // colour, and how much of the 
 }
 
 fragment float4 domeFragment(DomeOut in [[stage_in]], constant SkyUniforms& u [[buffer(0)]], texture2d<float> air [[texture(0)]],
-                             texture2d<float> haze [[texture(1)]], texture2d<float> clouds [[texture(2)]]) {
+                             texture2d<float> haze [[texture(1)]], texture2d<float> clouds [[texture(2)]], texture2d<float> newer [[texture(3)]]) {
     float3 n = normalize(in.direction);
     // the view is a long lens, so the visible strip shows more sky than it strictly would
     float ev = asin(clamp(n.y, -1., 1.)), az = atan2(n.x, -n.z), e = max(ev * 2.15, -.012);
@@ -218,8 +220,9 @@ fragment float4 domeFragment(DomeOut in [[stage_in]], constant SkyUniforms& u [[
         c = mix(c, c * .72 + cc * .55 + u.glow * .10 * exp(-ang * 3.), k * .62);
     }
     float2 cu = float2(az / (2. * u.halfWidth) + .5, (ev - u.bottom) / (u.top - u.bottom));
-    float4 cl = clouds.sample(kLinear, clamp(cu, .003, .997));
-    c = c * cl.a + cl.rgb;
+    cu = clamp(cu, .003, .997);
+    float4 cl = mix(clouds.sample(kLinear, cu), newer.sample(kLinear, cu), u.cloudShare);
+    c = c * cl.a + u.cloudSun * cl.x + u.cloudLow * cl.y + u.cloudAmbient * cl.z;
     c = mix(c, mix(u.horizon, u.horizonSun, pow(max(0., dot(n, u.sun)), 1.6)) * 1.12, sstep(.004, -.060, ev));
     return float4(c, 1.);
 }

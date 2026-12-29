@@ -36,7 +36,7 @@ enum Quality {
     static let trial = Int32(asked("--trial") ?? 0)
 
     /// Points along each side of the two shadow maps at the board, and of the one for the land.
-    static let shadows = isLight ? 2048 : 4096, landShadows = isLight ? 1024 : 2048
+    static let shadows = isLight ? 2048 : 4096, landShadows = isPhone ? 1024 : 2048
     /// Sixteen bits tell depths apart to half a millimetre at the board, far less than the shadows leave as a margin.
     static let shadowFormat = MTLPixelFormat.depth16Unorm
 
@@ -69,7 +69,7 @@ enum Quality {
     static let air = isLight ? (128, 96) : (256, 192)
     /// Each frame renews one band of the clouds.
     static let clouds = isLight ? (960, 336) : (1600, 560), cloudBands = isLight ? 56 : 20
-    /// How many bands at once when the hour has jumped. Must divide the number of bands.
+    /// How many bands at once while the hour moves on, so that the clouds are never far behind the light.
     static let cloudRush = isLight ? 4 : 1
     /// How much smaller than the picture some things are drawn: light shafts, contact shade, and the largest of the glows (a power of two).
     static let shafts = isLight ? 6 : 4, contactShade = isPhone ? 3 : 2, firstGlow = isLight ? 2 : 1

@@ -168,7 +168,7 @@ final class Landscape {
     /// The numbers for one hour. `towards` is where the sun or the moon stands.
     static func uniforms(_ h: Hour, towards d: SIMD3<Float>, in country: Country?) -> FarUniforms {
         var u = FarUniforms()
-        let e = max(0.16, h.night > 0.5 ? 0.5 : h.sunElevation), a = atan2(d.x, -d.z)
+        let e = max(0.16, mix(h.sunElevation, 0.5, smooth(0.3, 0.7, h.night))), a = atan2(d.x, -d.z)
         let l = simd_normalize(SIMD3(sin(a) * cos(e) * 1.25 - 0.5 * e, sin(e), mix(0.02, 0.45, clamp(e))))
         u.light = l
         u.sun = h.farSun * h.farSunStrength
@@ -204,9 +204,10 @@ final class Landscape {
         return arena.push(places)
     }
 
-    /// The shadows out there move so slowly that they are drawn only when the light has turned a little.
+    /// Nothing out there moves that throws a shadow, so they are drawn only when the light has turned. But then every time: `draw` looks them
+    /// up with the numbers of the moment, and in an older picture of them they would slide away and jump back.
     func shadows(_ c: MTLCommandBuffer, _ u: FarUniforms, _ arena: Arena, depth: MTLDepthStencilState, in country: Country?) {
-        guard simd_distance(u.light, lightFor) > 0.012 || shadowsOf !== country || areOfGiza != (country == nil) else { return }
+        guard u.light != lightFor || shadowsOf !== country || areOfGiza != (country == nil) else { return }
         lightFor = u.light
         (shadowsOf, areOfGiza) = (country, country == nil)
         let p = MTLRenderPassDescriptor()

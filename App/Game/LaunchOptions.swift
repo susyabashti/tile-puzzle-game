@@ -14,7 +14,7 @@ import Foundation
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --think 4           and look at the board for so long before each move, as a person does
-///   --calm              draw every second picture only while the player thinks, on a phone or tablet
+///   --no-calm           draw every picture while the player thinks, on a phone or tablet too, to see what that costs in heat
 ///   --from-menu         on the way there, stay in the menus for a few seconds, as a player does
 ///   --diary             print twice a second how smoothly the game runs
 ///   --no-hdr            nothing shines brighter than white, on a phone or tablet, to see what that costs in heat
@@ -43,7 +43,7 @@ struct LaunchOptions {
     var wonder = 0
     var measure: Double?
     var thinks: Float = 0.4
-    var isCalm = false
+    var isCalm = true
     var startsInMenu = false
     var keepsDiary = false
     var hasHDR = true
@@ -103,7 +103,7 @@ struct LaunchOptions {
                 measure = rest.popFirst().flatMap { Double($0) } ?? 20
                 plays = true
             case "--think": thinks = max(rest.popFirst().flatMap { Float($0) } ?? 4, 0.4)
-            case "--calm": isCalm = true
+            case "--no-calm": isCalm = false
             case "--from-menu": startsInMenu = true
             case "--diary": keepsDiary = true
             case "--no-hdr": hasHDR = false

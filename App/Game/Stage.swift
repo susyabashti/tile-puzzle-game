@@ -108,7 +108,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     /// While the player thinks, only the crew and the clouds move. Then a phone draws every second picture, which halves the work of both of its
     /// chips. The display keeps its pace, so nothing is held up when that begins or ends, and the first touch ends it at once.
     private func isSpared() -> Bool {
-        guard savesPictures, thought > 0.5, !isLeftOut else {
+        guard savesPictures, thought > 0.1, !isLeftOut else {
             isLeftOut = false
             return false
         }

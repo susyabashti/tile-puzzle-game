@@ -211,10 +211,12 @@ final class Game {
 
     // MARK: Time
 
-    /// The player thinks: nothing happens on the board, and nobody touches it. The crew goes on working.
+    /// The player thinks: nothing happens on the board, and nobody touches it. The crew goes on working, and broken pieces may still roll out,
+    /// as long as none moves farther in a second than from one tile to the next.
     var isAtRest: Bool {
         guard case .playing = stage else { return false }
-        return board.isSettled && hold == nil && turned >= 1 && fragments.isEmpty && chips.isEmpty && flares.isEmpty
+        return board.isSettled && hold == nil && turned >= 1 && flares.isEmpty
+            && stones.bodies.allSatisfy { $0.isAsleep || simd_length_squared($0.velocity) < 1 } && chips.allSatisfy { simd_length_squared($0.velocity) < 1 }
     }
 
     func update(_ frame: Float) {

@@ -90,8 +90,6 @@ enum Quality {
     static let sand: Float = isPhone ? 58 : 95
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
-    /// People who are fewer pixels tall than this are drawn with plainer bodies, `--plain 0` never.
-    static let plainPeople: Float = asked("--plain") ?? (isLight ? 120 : 0)
     /// How much blurrier the relief is that their points are lifted to.
     static let smoother: Float = isLight ? 1 : 0
 }

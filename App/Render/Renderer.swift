@@ -526,16 +526,18 @@ final class Renderer {
         }
     }
 
-    /// Draws one frame into memory, for pictures and tests.
-    func picture(_ scene: Scene, width: Int, height: Int) -> CGImage {
+    /// Draws one frame into memory, for pictures and tests. One that follows the last may use what is left of that, as in a window.
+    func picture(_ scene: Scene, width: Int, height: Int, follows: Bool = false) -> CGImage {
         fit(width, height)
         ready.wait()
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget]
         d.storageMode = .shared
         let t = device.makeTexture(descriptor: d)!, c = queue.makeCommandBuffer()!
-        cloudsReady = false
-        kept = Kept()
+        if !follows {
+            cloudsReady = false
+            kept = Kept()
+        }
         encode(scene, into: c, output: t, ending: toFile, headroom: 1)
         c.addCompletedHandler { [ready] _ in ready.signal() }
         c.commit()

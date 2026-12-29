@@ -6,6 +6,7 @@ import Foundation
 ///   --size 1728x1117    how big they are
 ///   --hour 0.7          hold the light at one time of day (0 sunrise, 1 night)
 ///   --day 0,0.3,0.6     then one more picture for each of these hours
+///   --film 90           instead of those, this many pictures in a row, 60 to a second, while the light goes from the first of these hours to the last
 ///   --play              the game plays by itself
 ///   --view crew         those pictures stand close to the people
 ///   --layer 3           start with this part of the first wonder, 0 to 6
@@ -40,6 +41,7 @@ struct LaunchOptions {
     var height = 1117
     var hour: Float?
     var day: [Float] = []
+    var film = 0
     var plays = false
     var seesCrew = false
     var number: Int?
@@ -97,6 +99,7 @@ struct LaunchOptions {
                 if s.count == 2 { (width, height) = (s[0], s[1]) }
             case "--hour": hour = rest.popFirst().flatMap { Float($0) }
             case "--day": day = rest.popFirst()?.split(separator: ",").compactMap { Float($0) } ?? []
+            case "--film": film = max(rest.popFirst().flatMap { Int($0) } ?? 0, 0)
             case "--play": plays = true
             case "--view": seesCrew = rest.popFirst() == "crew"
             case "--layer": number = min(max(rest.popFirst().flatMap { Int($0) } ?? 0, 0), 6)

@@ -21,8 +21,8 @@ struct FrameWriter {
             let game = Game(number: options.number ?? 0, fractures: renderer.fractures), aspect = Float(options.width) / Float(options.height)
             game.fit(aspect: aspect)
 
-            func write(_ name: String, _ scene: Scene) {
-                let image = renderer.picture(scene, width: options.width, height: options.height)
+            func write(_ name: String, _ scene: Scene, follows: Bool = false) {
+                let image = renderer.picture(scene, width: options.width, height: options.height, follows: follows)
                 let url = folder.appendingPathComponent(name + ".png")
                 guard let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
                 CGImageDestinationAddImage(out, image, nil)
@@ -52,6 +52,14 @@ struct FrameWriter {
                     time += 1 / 120
                 }
                 write(String(format: "%02d-%.2fs", i, at), game.scene(aspect: aspect))
+            }
+            if options.film > 1, let dusk = options.day.first, let night = options.day.last {  // shows what jumps or flickers from one picture to the next
+                for i in 0..<options.film {
+                    game.heldHour = dusk + (night - dusk) * Float(i) / Float(options.film - 1)
+                    game.update(1 / 60)
+                    write(String(format: "film-%03d", i), game.scene(aspect: aspect), follows: i > 0)
+                }
+                return
             }
             for hour in options.day {
                 game.heldHour = hour

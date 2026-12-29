@@ -44,7 +44,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.levelFrames)) }
         diary = Diary(options)
-        savesPictures = options.isCalm && Quality.isHeld
+        savesPictures = options.isCalm && Quality.isLight
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -112,6 +112,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     }
     /// While the player thinks, only the crew and the clouds move. Then a phone draws every second picture, which halves the work of both of its
     /// chips. The display keeps its pace, so nothing is held up when that begins or ends, and the first touch ends it at once.
+    /// Not on an iPad with M4: there the pictures after a pause came late, one pause in three, and its chip was busy just as long.
     private func isSpared() -> Bool {
         guard savesPictures, thought > 0.1, !isLeftOut else {
             isLeftOut = false

@@ -29,6 +29,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
     private var isFast = true
     /// How long nothing has happened, and how many pictures a second are enough because of it.
     private var rested = 0.0, resting: Int?
+    private var isInLevel = false {
+        didSet { if isInLevel != oldValue { setPace() } }  // it changes in the dark, where nobody sees that it holds up a picture
+    }
     /// Whether every second picture is left out while the player thinks, how long that has been so, and whether the last one was left out.
     private let savesPictures: Bool
     private var thought = 0.0, isLeftOut = false
@@ -39,9 +42,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         Canvas.startsUpright = layer.bounds.width < layer.bounds.height
         renderer = try Renderer(device: device, output: .rgba16Float)
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
-        meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.mostFrames)) }
+        meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.levelFrames)) }
         diary = Diary(options)
-        savesPictures = options.isCalm && Quality.isLight
+        savesPictures = options.isCalm && Quality.isHeld
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -94,8 +97,10 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         renderer.governor.most = s.isFinest ? 1 : 0.75
         setPace()
     }
+    /// How many pictures a second are aimed for.
+    private var fastest: Int { !isFast ? 60 : isInLevel ? Quality.levelFrames : Quality.mostFrames }
     private func setPace() {
-        let top = Float(resting ?? (isFast ? Quality.mostFrames : 60))
+        let top = Float(resting ?? fastest)
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
     }
     /// While nothing moves behind a menu but the crew and the clouds, a phone shows fewer pictures and stays cooler. The first touch ends that.
@@ -138,11 +143,12 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         lastShown = shown
         let began = CACurrentMediaTime(), t = update.drawable.texture, display = display()
         rest(dt, on: display)
-        renderer.governor.enter(level: director.screen == .play)
+        isInLevel = director.screen == .play
+        renderer.governor.enter(level: isInLevel)
         thought = director.isPlaying && game.isAtRest ? thought + dt : 0
         if renderer.drewWorld, resting == nil, !wasThinking {  // the pace at rest says nothing about what the GPU can manage
-            let isSlow = !isFast || ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
-            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, Quality.mostFrames), 60)), gpu: renderer.lastGPUTime())
+            let isSlow = ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
+            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, fastest), 60)), gpu: renderer.lastGPUTime())
         }
         renderer.fit(t.width, t.height)
         renderer.headroom = metal.wantsExtendedDynamicRangeContent ? min(max(display.headroom, 1), 2.5) : 1

@@ -13,7 +13,7 @@ struct Governor {
 
     private var step: Int
     private var clock = 0.0
-    private var settling = Quality.isLight ? 0.5 : 1.5
+    private var settling = Quality.isHeld ? 0.5 : 1.5
     private var frames = 0, late = 0, busy = 0.0, passed = 0.0
     private var calm = 0.0
     private var grewAt = -100.0
@@ -27,7 +27,7 @@ struct Governor {
     /// Menus show other things than a level does, so each has a size of its own, and a level begins with the one that the last level kept up.
     private var isLevel = false, other = Quality.firstSize
     mutating func enter(level: Bool) {
-        guard Quality.isLight, level != isLevel else { return }
+        guard Quality.isHeld, level != isLevel else { return }
         isLevel = level
         let last = step
         change(to: max(other, Self.largest))
@@ -36,7 +36,7 @@ struct Governor {
         (frames, late, busy, passed) = (0, 0, 0, 0)
     }
     /// The largest size that the device can keep up without getting hotter.
-    private static var largest: Int { Quality.isLight ? Quality.sizesByHeat[Heat.level] : 0 }
+    private static var largest: Int { Quality.isHeld ? Quality.sizesByHeat[Heat.level] : 0 }
 
     mutating func add(refresh: Double, wanted: Double, gpu: Double) {
         clock += refresh
@@ -47,7 +47,7 @@ struct Governor {
         passed += min(refresh, wanted * 3)
         if refresh > wanted * 1.4 { late += 1 }
         // a phone that begins too large is seen to stutter, so there a few frames in a row are enough
-        guard frames >= 60 || (passed > 0.7 && late >= 8) || (Quality.isLight && late >= 6 && late * 4 >= frames * 3) else { return }
+        guard frames >= 60 || (passed > 0.7 && late >= 8) || (Quality.isHeld && late >= 6 && late * 4 >= frames * 3) else { return }
         let largest = Self.largest
         // frames that wait for each other seem to take longer than they do, but never longer than from one to the next
         let mean = min(busy, passed) / Double(frames)
@@ -61,7 +61,7 @@ struct Governor {
             calm += passed
             if step > largest, calm > wait {
                 let more = Double(Self.steps[step - 1] / Self.steps[step])
-                if mean * more * more < wanted * (Quality.isLight ? 0.8 : 0.9) {  // what runs without a break also gets hot
+                if mean * more * more < wanted * (Quality.isHeld ? 0.8 : 0.9) {  // what runs without a break also gets hot
                     grewAt = clock
                     change(to: step - 1)
                 }

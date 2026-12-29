@@ -1,7 +1,6 @@
 // Loaded into the game before it starts (DYLD_INSERT_LIBRARIES), so that chance falls the same way in every run and two builds
 // can be compared picture by picture. Swift takes all its random numbers from arc4random_buf.
 #include <dlfcn.h>
-#include <mach-o/dyld.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,7 +19,7 @@ __attribute__((destructor)) static void end(void) { printf("dice: the game rolle
 static int isGame(const void *from) {
     Dl_info info;
     if (!dladdr(from, &info) || !info.dli_fname) return 0;
-    return info.dli_fbase == (const void *)_dyld_get_image_header(0) || strstr(info.dli_fname, "libswiftCore") != NULL;
+    return strstr(info.dli_fname, ".app/Contents/MacOS/") || strstr(info.dli_fname, "libswiftCore");
 }
 
 static void loaded(void *to, size_t size) {

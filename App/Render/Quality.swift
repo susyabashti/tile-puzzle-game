@@ -13,10 +13,13 @@ enum Quality {
     /// Drawn the light way: phones, and tablets with a chip of the same class. `--phone` does it on a Mac, to look at and to measure.
     static let isLight = CommandLine.arguments.contains("--phone")
     private static let isPhone = isLight
+    /// A device held in the hands, where heat counts as much as speed.
+    static let isHeld = isLight
     /// How many of the finest levels go, of the runes and tiles and of the temple.
     static let droppedOfTiles = isPhone ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
     #else
     private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    static let isHeld = true
     static let isLight = isPhone || ProcessInfo.processInfo.physicalMemory < 7_500_000_000
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
@@ -35,8 +38,8 @@ enum Quality {
     /// The sizes the world may be drawn at, as shares of the screen's, and which of them comes first. The interface always has every pixel.
     /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move. More than that is within reach of a
     /// cool iPhone 13 Pro, but all it brought was a warm one within a minute.
-    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isLight ? [0.60, 0.52] : []))
-    static let firstSize = isLight && sizes.count > 1 ? (isPhone ? 0 : 3) : 0
+    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isHeld ? [0.60, 0.52] : []))
+    static let firstSize = isHeld && sizes.count > 1 ? (isPhone ? 0 : 3) : 0
     /// Which of the sizes is the largest while a phone or tablet is cool, a little warm, hot, and too hot. A hot chip gets slower and slower,
     /// so it pays to ask less of it before that.
     static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [0, 3, 4, 5]
@@ -44,6 +47,8 @@ enum Quality {
     static let samples = asked("--samples") == 2 ? 2 : 4
     /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
     static let mostFrames = isLight ? 60 : 120
+    /// And during a level. An iPad Pro with M4 managed 80 to 95 there, unevenly and at the smallest size, so an even 60 is worth more.
+    static let levelFrames = isHeld ? 60 : 120
 
     /// What the world is painted on. Nine bits for each colour under a common exponent take half the room, and four samples of them
     /// with their depth just fit into the memory that the chip of a phone has on the spot for each pixel.

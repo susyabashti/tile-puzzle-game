@@ -26,7 +26,7 @@ final class WonderShapes {
         guard w != place else { return land }
         (place, land, meshes) = (w, nil, [])
         guard w != .giza, let book = Wonders.book, let region = book.region(w) else { return nil }
-        let wanted = Self.shapes(of: w, in: book), cells = Quality.isLight ? Self.cells(of: w, in: book) : []
+        let wanted = Self.shapes(of: w, in: book), cells = Quality.isHeld ? Self.cells(of: w, in: book) : []
         var out = [Mesh?](repeating: nil, count: book.shapes.count), around: Country?
         out.withUnsafeMutableBufferPointer { p in
             withUnsafeMutablePointer(to: &around) { q in
@@ -51,7 +51,7 @@ final class WonderShapes {
         return isWanted.indices.filter { isWanted[$0] }.sorted { book.shapes[$0].corners > book.shapes[$1].corners }
     }
 
-    /// How close together points may be in each shape before nobody can tell them apart on a phone: a share of a pixel where it stands
+    /// How close together points may be in each shape before nobody can tell them apart on a phone or tablet: a share of a pixel where it stands
     /// largest and nearest. Olympia alone has more than a million triangles on the land around it, and Ephesus as many in its temple.
     static func cells(of w: Wonder, in book: WonderBook) -> [SIMD3<Float>] {
         var out = [SIMD3<Float>](repeating: SIMD3(repeating: .infinity), count: book.shapes.count)

@@ -19,6 +19,7 @@ import Foundation
 ///   --diary             print twice a second how smoothly the game runs
 ///   --no-hdr            nothing shines brighter than white, on a phone or tablet, to see what that costs in heat
 ///   --phone             draw the way phones do, on a Mac
+///   --tablet            the same for an iPad Pro
 ///   --share 0.54        always draw the world at this share of the screen's size
 ///   --samples 2         look at two points of each pixel instead of four
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit

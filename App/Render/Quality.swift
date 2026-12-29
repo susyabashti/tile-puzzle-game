@@ -13,8 +13,8 @@ enum Quality {
     /// Drawn the light way: phones, and tablets with a chip of the same class. `--phone` does it on a Mac, to look at and to measure.
     static let isLight = CommandLine.arguments.contains("--phone")
     private static let isPhone = isLight
-    /// A device held in the hands, where heat counts as much as speed.
-    static let isHeld = isLight
+    /// A device held in the hands, where heat counts as much as speed. `--tablet` draws like one on a Mac.
+    static let isHeld = isLight || CommandLine.arguments.contains("--tablet")
     /// How many of the finest levels go, of the runes and tiles and of the temple.
     static let droppedOfTiles = isPhone ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
     #else
@@ -69,12 +69,13 @@ enum Quality {
 
     /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
-    /// With fewer than these the corners of a tile are cut off, and the frame of a rune gets angular.
-    static let plate = isLight ? 12 : 40, plateShadow = isLight ? 8 : 20, keystone = isLight ? 14 : 40, slab = isLight ? 12 : 20
-    static let temple = isLight ? 112 : 300, templeShadow = isLight ? 64 : 160
+    /// With fewer than these the corners of a tile are cut off, and the frame of a rune gets angular. A rune is about 85 pixels wide on a
+    /// phone, 130 on an iPad Pro and 200 on a Mac.
+    static let plate = isLight ? 12 : isHeld ? 20 : 40, plateShadow = isLight ? 8 : isHeld ? 12 : 20, keystone = isLight ? 14 : isHeld ? 24 : 40, slab = isLight ? 12 : 20
+    static let temple = isLight ? 112 : isHeld ? 180 : 300, templeShadow = isLight ? 64 : isHeld ? 100 : 160
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
-    /// out of focus. A phone shows 33 pixels to a cell there, and 7. Only the light way asks.
-    static let nearCell: Float = isPhone ? 0.025 : 0.015, awayCell: Float = isPhone ? 0.16 : 0.08
+    /// out of focus. A phone shows 33 pixels to a cell there, and 7. Macs draw every point there is.
+    static let nearCell: Float = isPhone ? 0.025 : isLight ? 0.015 : 0.012, awayCell: Float = isPhone ? 0.16 : isLight ? 0.08 : 0.06
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : 0

@@ -23,6 +23,7 @@ import Foundation
 ///   --phone             draw the way phones do, on a Mac
 ///   --tablet            the way iPads do
 ///   --share 0.54        always draw the world at this share of the screen's size
+///   --half              on a phone or tablet, work out light with sixteen bits to a number instead of thirty-two
 ///   --samples 2         look at two points of each pixel instead of four
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit
 ///   --busiest           with `--bench`: the moment up to then at which the most stone, sparks and light fly about

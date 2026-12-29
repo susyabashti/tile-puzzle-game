@@ -10,7 +10,7 @@ import Foundation
 ///   --view crew         those pictures stand close to the people
 ///   --layer 3           start with this part of the first wonder, 0 to 6
 ///   --level 12          start with this level, 1 to 49
-///   --screen title      a screen to begin with, or to take pictures of; `all` takes one of each
+///   --screen title      a screen to take pictures of, or to stay on while measuring; `all` takes one of each
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --think 4           and look at the board for so long before each move, as a person does

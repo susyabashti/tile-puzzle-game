@@ -125,7 +125,9 @@ final class Director {
     func begin() {
         for p in Canvas.startsUpright ? Part.allUpright : Part.all { _ = canvas.kit.texture(p) }  // before anybody asks for them
         let first = options.number ?? progress.next
-        if options.startsInMenu {
+        if options.measure != nil, let wanted = options.screen {
+            arrange(wanted)  // and it stays there, to see what a menu costs
+        } else if options.startsInMenu {
             showTitle()
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [self] in turn(dark: true) { self.showStages(Journey.wonder(of: first)) } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [self] in turn(dark: true) { self.play(first) } }

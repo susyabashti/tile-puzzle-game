@@ -78,6 +78,7 @@ final class Director {
         (self.game, self.canvas, self.sound, self.options, self.keeps) = (game, canvas, sound, options, keeps)
         pictures = Pictures(device)
         settings = keeps ? Store.read("settings", as: Settings.self) ?? Settings() : Settings()
+        settings.isMuted = settings.isMuted || options.measure != nil  // still mixed, so that it costs the same
         progress = keeps ? Store.read("progress", as: Progress.self) ?? Progress() : Progress()
         game.sound = sound
         canvas.onTouch = { [weak self] in self?.answer($0) }

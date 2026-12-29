@@ -3,7 +3,6 @@
 #include "Common.h"
 
 constant bool kLight [[function_constant(1)]];
-constant int kTrial [[function_constant(2)]];  // to be measured with `--trial`, never on by itself
 
 // Close to square on the screen, a surface needs no more than these. Only the ground is seen at a slant.
 constexpr sampler kMirrorLight(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(2));

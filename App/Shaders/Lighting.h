@@ -147,8 +147,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
     }
     if (all > .004) {
         float one = length(fire);
-        if ((kTrial & 2) && roughness > .5 && f.coat <= 0.) direct.diffuse += c.frame.fireColour * (max(dot(n, fire), 0.) / M_PI_F);
-        else addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, f);
+        addLight(direct, fire / max(one, 1e-4), c.frame.fireColour * one, n, v, nv, alpha, f0, f);
         direct.diffuse += c.frame.fireColour * (max(all - one, 0.) * .5 / M_PI_F);
     }
     addFlares(direct, c.frame, world, n, v, nv, alpha, f0, f);

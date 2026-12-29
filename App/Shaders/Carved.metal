@@ -119,19 +119,19 @@ fragment float4 carvedFragment(CarvedOut in [[stage_in]], constant FrameUniforms
     float cover = 1.;
     if (kGround) {
         float2 q = in.local;
-#define DRIFT(p) (kTrial & 1 ? .5 : lookMirror(drifts, (p) / 32.).r)
+#define DRIFT(p) lookMirror(drifts, (p) / 32.).r
         float wide = DRIFT(q * .42), drift = wide * 5. + DRIFT(q * 2.1) * 1.2;
         float sand = max(sstep(6.4, 9.4, q.y + drift), .85 * sstep(.56, .70, DRIFT(q * .33 + 3.)) * sstep(.02, .12, .4 - carving.z + .2 * DRIFT(q * 3.)));
         float phase = q.y * 14. + q.x * 3.4 + 15. * wide, ripple = pow(.5 + .5 * sin(phase), 2.2);
         float ripples = (kLight ? sstep(3., 1., fwidth(phase)) : sstep(2.2, .5, fwidth(phase))) * (.35 + .65 * sstep(.35, .62, DRIFT(q * .23 + 9.))) * frame.ripples;
-        float near_ = kTrial & 1 ? 0. : sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
+        float near_ = sstep(1.2, .3, fwidth(q.x * 34.) + fwidth(q.y * 34.));
         float3 dune = frame.dustColour * (.70 + .46 * DRIFT(q * .9)) * (1. - .16 * ripples + .34 * ripple * ripples);
         if (near_ > 0.) {  // single grains and pebbles
             dune *= 1. + near_ * .30 * (vn(q * 34.) - .5);
             dune = mix(dune, dune * float3(.52, .48, .46) * (1. + .8 * vn(q * 2.)), sstep(.87, .91, vn(q * 7.3 + 4.)) * sstep(.45, .7, vn(q * .6 + 2.)) * near_);
         }
         // where it rains, grass grows up to the building site
-        if (!(kTrial & 1) && frame.meadow.w > 0.) {
+        if (frame.meadow.w > 0.) {
             float turf = frame.meadow.w * sstep(9., 19., q.y + 7. * (wide - .5) + 3. * vn(q * .5)) * sstep(.10, .55, vn(q * .9 + 5.) * .6 + vn(q * 3.1) * .4 + .25 * frame.meadow.w);
             dune = mix(dune, frame.meadow.rgb * (.45 + .75 * vn(q * float2(5., 3.))) * (.75 + .5 * vn(q * float2(19., 11.))), turf);
         }

@@ -1297,7 +1297,8 @@ final class Game {
             m.columns.3 = m * SIMD4(-c.x, -c.y, -0.05, 1)  // it turns about its own middle
             s.shards.append(Scene.Shard(slab: f.slab, pattern: f.pattern, piece: f.piece, instance: InstanceData(m, glow: ember, vary: 1)))
         }
-        for b in blocks where seesBoard || b.body.position.z < -6 {
+        // without the temple, stones do not come out of the air: they show once they lie there, and with whoever carries them
+        for b in blocks where seesBoard || b.body.isHeld || b.body.position.z < -6 || (isUpright && b.body.position.y < Place.ground + 1) {
             let grow = clamp(0.55 + b.body.age * 4)
             s.blocks.append(InstanceData(pose(b.body, b.body.half * 2 * grow), vary: b.vary, tint: b.tint))
             let p = b.body.position, near = 1 - clamp((p.y - Place.ground - 0.24) / 0.9)
@@ -1305,10 +1306,14 @@ final class Game {
         }
         for j in SiteDrawing.jars where seesBoard { s.groundContacts.append(SIMD4(j.x, j.y, 0.42 * j.z, 0.9)) }
         for (i, b) in s.bowls.enumerated() where !s.hiddenBowls.contains(i) { s.groundContacts.append(SIMD4(b.at.x, b.at.z, 0.55 * b.size, 0.9)) }
-        for c in chips { s.chips.append(c.instance) }
+        for c in chips where seesBoard || c.at.z < Place.behind { s.chips.append(c.instance) }
         particles.show(in: &s.particles)
         signs(&s.particles)
         flares.show(in: &s.flares)
+        if !seesBoard {  // the board that is not there does not sparkle; the bowls beside it burn on
+            s.particles.removeAll { $0.positionSize.z >= Place.behind && abs($0.positionSize.x) < Place.wall + 0.6 }
+            s.flares.removeAll { $0.at.z >= Place.behind }
+        }
         steadyFlares(&s.flares)
         Flares.keepBrightest(&s.flares)
     }

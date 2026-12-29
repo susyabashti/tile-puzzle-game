@@ -166,9 +166,10 @@ extension Director {
         canvas.text("Level \(chosen + 1)", x + 56, y + 66, 388, size: 24, .sand, .middle)
         canvas.text(w.stages[chosen].name, x + 40, y + 96, 420, size: 34, .cream, .middle, height: 1.15)
         canvas.part(.slab, x + 66, y + 162, 54, 54)
-        goal(x, y + 168, number(level.tiles.joined().reduce(0, +)), "tiles to break")
+        let tiles = level.tiles.joined().reduce(0, +), keys = level.keystones.count
+        goal(x, y + 168, number(tiles), tiles == 1 ? "tile to break" : "tiles to break")
         canvas.part(.keystone, x + 66, y + 228, 54, 54)
-        goal(x, y + 234, number(level.keystones.count), "keystones to drop")
+        goal(x, y + 234, number(keys), keys == 1 ? "keystone to drop" : "keystones to drop")
         canvas.icon(.glass, middle: [x + 93, y + 321], size: 54, line: 1.5, .gold)
         goal(x, y + 300, time(Int(level.patience.rounded())), "of patience")
         if canvas.button("go", "Start building", x + 70, y + 378, .gold, sub: progress.best(first + chosen).map { "Your best: \(number($0))" }, isDefault: true) {

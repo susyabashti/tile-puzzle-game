@@ -133,6 +133,8 @@ extension Director {
         let b = game.board, away: Float = canvas.isStill ? 0 : 1 - a
         canvas.group(alpha: a, shift: [0, -60 * away], live: isLive && a > 0.6) {
             darken(brow + 162, 0x060E24, 0.72)
+            // on a tablet the picture of the wonder is low, and the words stand before bright sand instead of the sky
+            if canvas.window.w > 700 { canvas.shape(Box(left + 24, brow + 12, 330, 56), Ink(0x060E24, 0.55), corner: 28, soft: 44) }
             canvas.text(wonder.title, left + 28, brow + 8, 390, size: 30, .cream, height: 1.15, cast: .soft(Ink(0x040A1E, 0.85)))
             canvas.text("Level \(game.layer + 1)" + (game.lap > 0 ? ", second journey" : ""), left + 28, brow + 45, 390, size: 22, .pale, cast: .soft(Ink(0x040A1E, 0.9)))
             if canvas.round("hint", .hint, "Show a move", right - 184, brow) { b.showHint() }

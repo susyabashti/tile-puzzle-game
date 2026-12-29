@@ -82,6 +82,8 @@ enum Quality {
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : isLight ? 0.018 : 0
+    /// Grains of sand in the tube to a cell of the board. Finer ones would vanish on a phone, and coarser ones look like gravel on a tablet.
+    static let sand: Float = isPhone ? 58 : 95
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.

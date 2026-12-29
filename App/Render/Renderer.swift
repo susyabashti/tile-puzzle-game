@@ -676,7 +676,7 @@ final class Renderer {
         crowd.draw(list.crowd, e, memory)
 
         e.setRenderPipelineState(tubePipeline)
-        var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, 0), lit = scene.gems
+        var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, Quality.sand), lit = scene.gems
         e.setFragmentBytes(&state, length: 16, index: 3)
         if list.gemCount > 0 { e.draw(rod, memory, at: list.tube) }
         e.setRenderPipelineState(gemPipeline)

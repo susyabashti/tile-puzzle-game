@@ -3,6 +3,7 @@
 #include "Common.h"
 
 constant bool kLight [[function_constant(1)]];
+constant bool kHalf [[function_constant(2)]];  // light is worked out with half the digits, `--half`
 
 // Close to square on the screen, a surface needs no more than these. Only the ground is seen at a slant.
 constexpr sampler kMirrorLight(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(2));

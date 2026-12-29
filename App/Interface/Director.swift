@@ -2,6 +2,7 @@ import Foundation
 import GameCore
 import Metal
 import MetalKit
+import QuartzCore
 import simd
 
 /// Foundation has a `Progress` too.
@@ -58,6 +59,9 @@ final class Director {
     private let options: LaunchOptions
     // the change from one screen to the next
     private var pending: (() -> Void)?
+    /// What the world has to catch up with while it is dark, stride by stride, so that hands and sounds are never kept waiting for it.
+    /// Each call is one stride, and says whether there is more to do.
+    private var chore: (() -> Bool)?
     private var isDark = false, leadsToMap = false
     private(set) var veil: Float = 1
     private(set) var shown: Float = 0
@@ -101,7 +105,7 @@ final class Director {
 
     /// Fades out, does something, and fades in again; through darkness when the world changes as well.
     func turn(dark: Bool = false, toMap: Bool = false, _ then: @escaping () -> Void) {
-        guard pending == nil else { return }
+        guard pending == nil, chore == nil else { return }
         pending = then
         (isDark, leadsToMap) = (dark, toMap)
     }
@@ -142,7 +146,10 @@ final class Director {
         game.heldHour = 0.07
         game.begin(Journey.wonder(of: min(progress.next, Journey.count - 1)).rawValue * Wonder.levels + 5)  // where the journey has got to
         game.look(at: .wonder(aside: 0.22))
-        game.skip(18)
+        catchUp(strides: 18 * 30) { [game = self.game] in
+            game.stride()
+            return true
+        }
     }
     func showMap() {
         (screen, sheets) = (progress.isComplete && !progress.isCelebrated ? .journeyDone : .map, [])
@@ -206,7 +213,21 @@ final class Director {
         listen(0)  // this may be the last thing that happens before the window is hidden
     }
     /// The crew has brought up what was still lying about: straight on to the celebration.
-    func hurry() { turn(dark: true) { self.game.skipToEnd() } }
+    func hurry() { turn(dark: true) { self.catchUp(strides: 120 * 30) { [game = self.game] in game.strideToEnd() } } }
+
+    /// Call it only in the dark, which then lasts until this is done.
+    private func catchUp(strides: Int, _ stride: @escaping () -> Bool) {
+        var left = strides
+        chore = {
+            left -= 1
+            return stride() && left > 0
+        }
+    }
+    /// Does as much of it as fits into this time.
+    private func work(for seconds: Double) {
+        let end = CACurrentMediaTime() + seconds
+        while let stride = chore, CACurrentMediaTime() < end { if !stride() { chore = nil } }
+    }
 
     /// Where the player is, in a few words, for the diary.
     var whereabouts: String {
@@ -239,7 +260,7 @@ final class Director {
     func frame(_ dt: Float, width: Int, height: Int) -> Scene {
         let calm = min(dt, 1 / 20), aspect = Float(width) / Float(height)
         turnPage(calm)
-        if isWorldMoving { game.update(dt) }
+        if isWorldMoving, chore == nil { game.update(dt) }
         follow(calm)
         var s = game.scene(aspect: aspect)
         canvas.begin(width: width, height: height, calm)
@@ -284,6 +305,9 @@ final class Director {
                 pending = nil
                 then()
             }
+        } else if chore != nil {
+            veil = 1
+            work(for: 0.010)
         } else {
             veil = max(0, veil - dt / 0.8)
             if veil < 0.5 { shown = min(1, shown + dt / 0.24) }
@@ -377,6 +401,7 @@ final class Director {
         let wonder = Wonder(rawValue: options.wonder) ?? .giza, first = wonder.rawValue * Wonder.levels
         func build(_ n: Int) { for i in 0..<n { progress.finish(i, score: 41_000 + i * 1_370) } }
         func settled() {
+            work(for: .infinity)
             (veil, shown, pending) = (0, 1, nil)
             let isMenu = !sheets.isEmpty && sheets.last != .strike
             (dim, soft) = isMenu ? (1, 1) : (0, 0)

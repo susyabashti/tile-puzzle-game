@@ -392,15 +392,18 @@ final class Game {
         for _ in 0..<Int(seconds * 60) { update(1 / 60) }
         isSkipping = false
     }
-    /// The crew brings up everything that is still lying about, all at once.
-    func skipToEnd() {
+    /// Some of what is to pass at once, in steps as long as those of a slow display. The caller decides how many of them fit between two pictures.
+    func stride() {
         isSkipping = true
-        for _ in 0..<120 * 60 {
-            guard case .building = phase else { break }
-            update(1 / 60)
-        }
+        update(1 / 30)
         isSkipping = false
+    }
+    /// The crew brings up everything that is still lying about. Each call is one stride of it, and says whether there is more to do.
+    func strideToEnd() -> Bool {
+        if case .building = phase { stride() }
+        if case .building = phase { return true }
         if case .cheering = phase { rejoice() }
+        return false
     }
     /// Plays by itself to the end of the level, for pictures. Nobody loses patience.
     func playToEnd() {

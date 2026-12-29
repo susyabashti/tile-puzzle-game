@@ -31,6 +31,10 @@ enum Quality {
         return all.firstIndex(of: word).flatMap { all.dropFirst($0 + 1).first }.flatMap { Float($0) }
     }
 
+    /// What to leave out of the shaders for a measurement. 1: all patterns of the ground, the most that baking them could ever save.
+    /// 2: the shine of the fires on rough surfaces. 3: both. `--trial` sets it.
+    static let trial = Int32(asked("--trial") ?? 0)
+
     /// Points along each side of the two shadow maps at the board, and of the one for the land.
     static let shadows = isLight ? 2048 : 4096, landShadows = isLight ? 1024 : 2048
     /// Sixteen bits tell depths apart to half a millimetre at the board, far less than the shadows leave as a margin.

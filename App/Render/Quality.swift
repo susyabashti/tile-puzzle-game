@@ -20,7 +20,7 @@ enum Quality {
     #else
     private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
     static let isHeld = true
-    static let isLight = isPhone || ProcessInfo.processInfo.physicalMemory < 7_500_000_000
+    static let isLight = isPhone || CommandLine.arguments.contains("--light") || ProcessInfo.processInfo.physicalMemory < 7_500_000_000
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
 
@@ -48,7 +48,7 @@ enum Quality {
     /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
     static let mostFrames = isLight ? 60 : 120
     /// And during a level. An iPad Pro with M4 managed 80 to 95 there, unevenly and at the smallest size, so an even 60 is worth more.
-    static let levelFrames = isHeld ? 60 : 120
+    static let levelFrames = asked("--fps").map { min(max(Int($0), 20), 120) } ?? (isHeld ? 60 : 120)
 
     /// What the world is painted on. Nine bits for each colour under a common exponent take half the room, and four samples of them
     /// with their depth just fit into the memory that the chip of a phone has on the spot for each pixel.

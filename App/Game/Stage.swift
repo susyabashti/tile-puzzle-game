@@ -44,7 +44,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.levelFrames)) }
         diary = Diary(options)
-        savesPictures = options.isCalm && Quality.isLight
+        savesPictures = options.isCalm ?? Quality.isLight
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()
@@ -151,7 +151,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
             renderer.governor.rest()
         } else if renderer.drewWorld, resting == nil {  // the pace at rest says nothing about what the GPU can manage
             let isSlow = ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
-            renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, fastest), 60)), gpu: renderer.lastGPUTime())
+            renderer.governor.add(refresh: dt, wanted: 1 / Double(max(min(display.fastest, fastest, isSlow ? 60 : fastest), 20)), gpu: renderer.lastGPUTime())
         }
         renderer.fit(t.width, t.height)
         renderer.headroom = metal.wantsExtendedDynamicRangeContent ? min(max(display.headroom, 1), 2.5) : 1

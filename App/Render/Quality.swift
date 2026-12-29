@@ -61,7 +61,7 @@ enum Quality {
     /// Along each side of the six faces of what gold and gems mirror.
     static let reflections = isLight ? 128 : 256
     /// How far the hour moves on before the reflections, and the colours of the air, are worked out again.
-    static let reflectionStep: Float = isLight ? 0.008 : 0.002, airStep: Float = isLight ? 0.002 : 0.0008
+    static let reflectionStep: Float = 0.002, airStep: Float = 0.0002
     static let air = isLight ? (128, 96) : (256, 192)
     /// Each frame renews one band of the clouds.
     static let clouds = isLight ? (960, 336) : (1600, 560), cloudBands = isLight ? 56 : 20

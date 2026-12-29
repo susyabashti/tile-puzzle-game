@@ -308,6 +308,30 @@ final class Renderer {
         return (m, (high.z - low.z) * 0.055 / texel)
     }
 
+    /// The same around the board, but with points that keep their places on it while the light turns. Otherwise the points of the map run
+    /// across everything that stands still, and with as few looks at them as a phone or tablet takes, the edges of shadows flicker.
+    /// It looks along the light and is laid out on the plane of the board, turned a little, so that long level edges cross its rows.
+    private static let nearAxes = (across: SIMD2<Float>(cos(.pi / 12), sin(.pi / 12)), down: SIMD2<Float>(sin(.pi / 12), -cos(.pi / 12)))
+    private static func onBoard(_ axis: SIMD2<Float>, _ light: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3(axis, -(axis.x * light.x + axis.y * light.y) / light.z)
+    }
+    /// How large it is: enough for every hour, since it may not change with the light. Between two hours it never takes more than at them.
+    private static let nearSize: SIMD2<Float> = Hour.all.reduce(SIMD2(repeating: 0)) { most, h in
+        func wide(_ axis: SIMD2<Float>) -> Float {
+            let places = nearBounds.map { simd_dot($0, onBoard(axis, h.direction)) }
+            return (places.max()! - places.min()! + 0.2) * (1 + 2 / Float(shadowSize))
+        }
+        return simd_max(most, SIMD2(wide(nearAxes.across), wide(nearAxes.down)))
+    }
+    private static func steady(_ view: simd_float4x4, _ light: SIMD3<Float>) -> simd_float4x4 {
+        func row(_ axis: SIMD2<Float>, _ size: Float) -> SIMD4<Float> {
+            let a = onBoard(axis, light), point = size / Float(shadowSize), low = nearBounds.map { simd_dot($0, a) }.min()! - 0.1
+            return SIMD4(a, -(low / point).rounded(.down) * point) / size
+        }
+        let old = view.transpose
+        return simd_float4x4(rows: [row(nearAxes.across, nearSize.x), row(nearAxes.down, nearSize.y), old.columns.2, old.columns.3])
+    }
+
     private func uniforms(_ scene: Scene, _ hour: (hour: Hour, from: Int, to: Int, mix: Float), sun: SIMD3<Float>, moon: SIMD3<Float>, in country: Country?) -> FrameUniforms {
         let h = hour.hour
         var u = FrameUniforms()
@@ -333,7 +357,8 @@ final class Renderer {
         u.meadow = country?.meadow ?? .zero
         u.viewport = SIMD2(Float(size.x), Float(size.y))
         let near = Self.shadowView(u.lightDirection, Self.nearBounds), far = Self.shadowView(u.lightDirection, Self.farBounds + scene.reach)
-        u.shadow = (near.matrix, far.matrix)
+        u.shadow = (Quality.isLight ? Self.steady(near.matrix, u.lightDirection) : near.matrix, far.matrix)
+        (u.nearAcross, u.nearDown) = (near.matrix.transpose.columns.0, near.matrix.transpose.columns.1)
         u.shadowSoftness = SIMD2(near.softness, far.softness)
         u.shadowTexel = 1 / Float(Self.shadowSize)
         var lights = [SIMD4<Float>](repeating: .zero, count: 4)

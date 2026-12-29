@@ -82,6 +82,8 @@ struct FrameUniforms {
     vector_float3 skinLight;      // the light that glows through skin
     float pad4;
     vector_float4 meadow;         // the grass on the far side of the forecourt, and how much of it there is
+    vector_float4 nearAcross;     // where the shadow map around the board counts, the light way: from 0 to 1 in both
+    vector_float4 nearDown;
     // lights that burn for a moment, where a rune bursts or a beam runs along the board
     vector_float4 flareCount;     // x: how many there are
     vector_float4 flarePlaces[8]; // their middle, and how far they reach

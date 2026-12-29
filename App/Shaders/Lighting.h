@@ -51,7 +51,12 @@ static inline float sunlight(thread const LightContext& c, float3 world, float3 
     float4 s = c.frame.shadow[0] * float4(world + n * .02, 1.);
     uint map = 0;
     float softness = c.frame.shadowSoftness.x;
-    if (any(abs(s.xy - .5) > .496) || s.z > 1.) {
+    bool isOutside = any(abs(s.xy - .5) > .496) || s.z > 1.;
+    if (kLight) {  // its map lies askew and reaches further at the corners, where not everything is in it
+        float4 p = float4(world + n * .02, 1.);
+        isOutside = isOutside || any(abs(float2(dot(c.frame.nearAcross, p), dot(c.frame.nearDown, p)) - .5) > .496);
+    }
+    if (isOutside) {
         s = c.frame.shadow[1] * float4(world + n * .05, 1.);
         map = 1;
         softness = c.frame.shadowSoftness.y;

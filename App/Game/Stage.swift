@@ -44,7 +44,7 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         game = Game(number: options.number ?? 0, fractures: renderer.fractures)
         meter = options.measure.map { FrameMeter(seconds: $0, goal: 1 / Double(Quality.levelFrames)) }
         diary = Diary(options)
-        savesPictures = options.isCalm ?? Quality.isLight
+        savesPictures = options.isCalm ?? Quality.savesPictures
         if meter != nil { renderer.clock = PassClock(device, frames: Renderer.framesInFlight) }
         director = Director(game: game, canvas: renderer.canvas, sound: Sound(), device: device, options: options, keeps: options.measure == nil)
         super.init()

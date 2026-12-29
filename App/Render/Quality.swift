@@ -10,17 +10,18 @@ import UIKit
 /// A rune covers at most 300 pixels on a Mac (from close by, when it bursts) and 240 on an iPad, but is carved with 1024.
 enum Quality {
     #if os(macOS)
-    /// Drawn the light way: phones, and tablets with a chip of the same class. On a Mac `--phone` and `--light` do it, to look at and to measure.
+    /// Drawn the light way: phones and tablets. In level 38 it made a whole iPad Pro (M4) use 19 % of its battery an hour instead of 40, with the
+    /// same number of pictures, and side by side they look alike. `--full` turns it off on a tablet; on a Mac `--phone` and `--tablet` turn it on.
     private static let isPhone = CommandLine.arguments.contains("--phone")
-    static let isLight = isPhone || CommandLine.arguments.contains("--light")
-    /// A device held in the hands, where heat counts as much as speed. `--tablet` draws like one on a Mac.
-    static let isHeld = isLight || CommandLine.arguments.contains("--tablet")
+    static let isLight = isHeld && (isPhone || !CommandLine.arguments.contains("--full"))
+    /// A device held in the hands, where heat counts as much as speed.
+    static let isHeld = isPhone || CommandLine.arguments.contains("--tablet")
     /// How many of the finest levels go, of the runes and tiles and of the temple.
     static let droppedOfTiles = isHeld ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
     #else
     private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
     static let isHeld = true
-    static let isLight = isPhone || CommandLine.arguments.contains("--light") || ProcessInfo.processInfo.physicalMemory < 7_500_000_000
+    static let isLight = isPhone || !CommandLine.arguments.contains("--full")
     static let droppedOfTiles = 2, droppedOfTemple = isPhone ? 1 : 0
     #endif
 
@@ -51,6 +52,9 @@ enum Quality {
     /// And during a level. An iPad Pro with M4 managed 80 to 95 there, unevenly and at the smallest size, so an even 60 is worth more.
     static let levelFrames = asked("--fps").map { min(max(Int($0), 20), 120) } ?? (isHeld ? 60 : 120)
 
+    /// Whether every second picture is left out while the player thinks. `--calm` and `--no-calm` override it. On an iPad Pro it saves another
+    /// fifth of the power, but at its full size of 84 % one pause in three ended with late pictures; to be tried again at 66 %.
+    static let savesPictures = isPhone
     /// What the world is painted on. Nine bits for each colour under a common exponent take half the room, and four samples of them
     /// with their depth just fit into the memory that the chip of a phone has on the spot for each pixel.
     static let picture = isLight ? MTLPixelFormat.rgb9e5Float : .rgba16Float

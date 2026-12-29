@@ -16,12 +16,12 @@ import Foundation
 ///   --think 4           and look at the board for so long before each move, as a person does
 ///   --calm, --no-calm   leave out every second picture while the player thinks, or don't. Phones do it by themselves.
 ///   --fps 40            aim for this many pictures a second in levels
-///   --light             draw the way phones do on any iPad, which otherwise only old ones do; with `--share` at any size
+///   --full              on an iPad, or with `--tablet`, draw with all the light and shadow of a Mac, as iPads first did
 ///   --from-menu         on the way there, stay in the menus for a few seconds, as a player does
 ///   --diary             print twice a second how smoothly the game runs
 ///   --no-hdr            nothing shines brighter than white, on a phone or tablet, to see what that costs in heat
 ///   --phone             draw the way phones do, on a Mac
-///   --tablet            the same for an iPad Pro
+///   --tablet            the way iPads do
 ///   --share 0.54        always draw the world at this share of the screen's size
 ///   --samples 2         look at two points of each pixel instead of four
 ///   --bench             draw the state at the last of `--at` over and over, say what each part of it costs, and quit

@@ -14,7 +14,7 @@ import Foundation
 ///   --wonder 3          those pictures show this wonder, 1 to 7
 ///   --measure 20        play for this many seconds, print frame times and quit
 ///   --think 4           and look at the board for so long before each move, as a person does
-///   --calm, --no-calm   leave out every second picture while the player thinks, or don't. Phones do it by themselves.
+///   --calm, --no-calm   leave out every second picture while the player thinks, or don't. Phones and tablets do it by themselves.
 ///   --fps 40            aim for this many pictures a second in levels
 ///   --full              on an iPad, or with `--tablet`, draw with all the light and shadow of a Mac, as iPads first did
 ///   --from-menu         on the way there, stay in the menus for a few seconds, as a player does

@@ -10,9 +10,9 @@ import UIKit
 /// A rune covers at most 300 pixels on a Mac (from close by, when it bursts) and 240 on an iPad, but is carved with 1024.
 enum Quality {
     #if os(macOS)
+    private static let isPhone = CommandLine.arguments.contains("--phone")
     /// Drawn the light way: phones and tablets. In level 38 it made a whole iPad Pro (M4) use 19 % of its battery an hour instead of 40, with the
     /// same number of pictures, and side by side they look alike. `--full` turns it off on a tablet; on a Mac `--phone` and `--tablet` turn it on.
-    private static let isPhone = CommandLine.arguments.contains("--phone")
     static let isLight = isHeld && (isPhone || !CommandLine.arguments.contains("--full"))
     /// A device held in the hands, where heat counts as much as speed.
     static let isHeld = isPhone || CommandLine.arguments.contains("--tablet")
@@ -52,9 +52,9 @@ enum Quality {
     /// And during a level. An iPad Pro with M4 managed 80 to 95 there, unevenly and at the smallest size, so an even 60 is worth more.
     static let levelFrames = asked("--fps").map { min(max(Int($0), 20), 120) } ?? (isHeld ? 60 : 120)
 
-    /// Whether every second picture is left out while the player thinks. `--calm` and `--no-calm` override it. On an iPad Pro it saves another
-    /// fifth of the power, but at its full size of 84 % one pause in three ended with late pictures; to be tried again at 66 %.
-    static let savesPictures = isPhone
+    /// Whether every second picture is left out while the player thinks. `--calm` and `--no-calm` override it. An iPad Pro uses 15 % of its
+    /// battery an hour with it instead of 19. One pause in 16 ended with a late picture there, against one in three when it drew the full way.
+    static let savesPictures = isLight
     /// What the world is painted on. Nine bits for each colour under a common exponent take half the room, and four samples of them
     /// with their depth just fit into the memory that the chip of a phone has on the spot for each pixel.
     static let picture = isLight ? MTLPixelFormat.rgb9e5Float : .rgba16Float

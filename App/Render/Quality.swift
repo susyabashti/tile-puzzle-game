@@ -75,7 +75,8 @@ enum Quality {
     static let temple = isLight ? 112 : isHeld ? 180 : 300, templeShadow = isLight ? 64 : isHeld ? 100 : 160
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Macs draw every point there is.
-    static let nearCell: Float = isPhone ? 0.025 : isLight ? 0.015 : 0.012, awayCell: Float = isPhone ? 0.16 : isLight ? 0.08 : 0.06
+    /// On an iPad Pro, 0.012 on the wonder already bent the meander at the feet of the statue of Helios.
+    static let nearCell: Float = isPhone ? 0.025 : isLight ? 0.015 : 0.007, awayCell: Float = isPhone ? 0.16 : isLight ? 0.08 : 0.06
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : 0

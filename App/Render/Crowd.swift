@@ -196,11 +196,13 @@ final class Crowd {
     /// Where the next run goes in each of somebody's lists of shapes.
     private let next = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 16)
 
-    /// How finely somebody is drawn, going by their height in pixels. `p`: the middle of the body as the camera sees it, `wide`: the tangent of half its angle.
+    /// How finely somebody is drawn, going by their height in pixels. The simplest bodies only throw shadows: skin and clothes are
+    /// painted for the finer ones, and on them came out torn and dirty.
+    /// `p`: the middle of the body as the camera sees it, `wide`: the tangent of half its angle.
     private static func fineness(_ scale: Float, _ p: SIMD4<Float>, _ wide: Float, _ aspect: Float, _ tall: Int) -> (level: Int?, isClose: Bool) {
         let half = -p.z * wide, pixels = 0.72 * scale / max(half, 0.01) * Float(tall)
         let isInside = half > 0 && abs(p.x) < half * aspect + 1.3 && abs(p.y) < half + 1.3
-        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : pixels < Quality.plainPeople ? 3 : 2) : nil, pixels > 330)
+        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : 2) : nil, pixels > 330)
     }
     /// The same people in the same poses, as the camera of another scene sees them.
     func load(_ same: Load, seenIn scene: Scene, tall: Int) -> Load {

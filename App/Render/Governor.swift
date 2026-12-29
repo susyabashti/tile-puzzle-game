@@ -35,6 +35,11 @@ struct Governor {
         other = last
         (frames, late, busy, passed) = (0, 0, 0, 0)
     }
+    /// Pictures were left out on purpose. Then the chip slows down as well, and takes a moment to come back, which says nothing about the size.
+    mutating func rest() {
+        settling = max(settling, 0.8)
+        (frames, late, busy, passed) = (0, 0, 0, 0)
+    }
     /// The largest size that the device can keep up without getting hotter.
     private static var largest: Int { Quality.isHeld ? Quality.sizesByHeat[Heat.level] : 0 }
 

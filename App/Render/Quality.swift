@@ -41,8 +41,8 @@ enum Quality {
     static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isHeld ? [0.60, 0.52] : []))
     static let firstSize = isHeld && sizes.count > 1 ? (isPhone ? 0 : 3) : 0
     /// Which of the sizes is the largest while a phone or tablet is cool, a little warm, hot, and too hot. A hot chip gets slower and slower,
-    /// so it pays to ask less of it before that.
-    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [0, 3, 4, 5]
+    /// so it pays to ask less of it before that. An iPad Pro said "cool" while it felt hot in the hand, so a tablet stays below what it could do.
+    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [2, 3, 4, 5]
     /// How many points of each pixel are looked at to find the edges.
     static let samples = asked("--samples") == 2 ? 2 : 4
     /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.

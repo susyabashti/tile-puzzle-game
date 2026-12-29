@@ -146,7 +146,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         isInLevel = director.screen == .play
         renderer.governor.enter(level: isInLevel)
         thought = director.isPlaying && game.isAtRest ? thought + dt : 0
-        if renderer.drewWorld, resting == nil, !wasThinking {  // the pace at rest says nothing about what the GPU can manage
+        if wasThinking {
+            renderer.governor.rest()
+        } else if renderer.drewWorld, resting == nil {  // the pace at rest says nothing about what the GPU can manage
             let isSlow = ProcessInfo.processInfo.isLowPowerModeEnabled  // then the system itself holds the display back
             renderer.governor.add(refresh: dt, wanted: 1 / Double(isSlow ? 60 : max(min(display.fastest, fastest), 60)), gpu: renderer.lastGPUTime())
         }

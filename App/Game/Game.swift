@@ -123,6 +123,8 @@ final class Game {
     /// How long it looks at the board before each move.
     var thinks: Float = 0.4
     private var nextMove: Float = 1.2
+    /// How long before a stone moves a finger is on the screen already.
+    private static let reach: Float = 0.12
     private let fractures: [Fracture]
     /// Chance, for whatever stones do: with the same seed a level goes, and sounds, the same again.
     private var dice: Dice
@@ -214,7 +216,7 @@ final class Game {
     /// The player thinks: nothing happens on the board, and nobody touches it. The crew goes on working, and broken pieces may still roll out,
     /// as long as none moves farther in a second than from one tile to the next.
     var isAtRest: Bool {
-        guard case .playing = stage else { return false }
+        guard case .playing = stage, !(autoplay && nextMove < Self.reach) else { return false }
         return board.isSettled && hold == nil && turned >= 1 && flares.isEmpty
             && stones.bodies.allSatisfy { $0.isAsleep || simd_length_squared($0.velocity) < 1 } && chips.allSatisfy { simd_length_squared($0.velocity) < 1 }
     }

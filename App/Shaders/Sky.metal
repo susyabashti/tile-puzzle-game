@@ -15,16 +15,19 @@ static float leaves(float3 o, float3 d, float r) {
 }
 static float3 density(float h) { return float3(exp(-h / 8.), exp(-h / 1.2), max(0., 1. - abs(h - 25.) / 15.)); }
 static float3 through(float3 d) { return exp(-(kRayleigh * d.x + float3(kMie * 1.11) * d.y + kOzone * d.z)); }
+/// How far below the edge of the world the sun stands for a point, in kilometres. Less than nothing where it is up.
+static float under(float3 p, float3 l) {
+    float b = dot(p, l), r2 = dot(p, p);
+    return kGroundRadius - sqrt(b < 0. ? max(0., r2 - b * b) : r2);
+}
 static float3 towardsSun(float3 p, float3 l) {
-    float b = dot(p, l), c = dot(p, p) - kGroundRadius * kGroundRadius;
-    if (b < 0. && b * b - c > 0.) {  // behind the edge of the world
-        float h = length(p) - kGroundRadius, k = kGroundRadius - sqrt(max(0., dot(p, p) - b * b));
-        if (k > 0.) return float3(9.) * min(k * k, 900.) * .12 + density(h) * (60. + 160. * sstep(0., 9., k));
-    }
     float t = leaves(p, l, kAirRadius) / 12.;
     float3 s = float3(0.);
     for (int i = 0; i < 12; i++) s += density(length(p + l * t * (float(i) + .5)) - kGroundRadius) * t;
     return s;
+}
+static float3 aroundTheEdge(float3 p, float k) {
+    return float3(9.) * min(k * k, 900.) * .12 + density(length(p) - kGroundRadius) * (60. + 160. * sstep(0., 9., k));
 }
 kernel void scatterSky(texture2d<float, access::write> air [[texture(0)]], texture2d<float, access::write> haze [[texture(1)]],
                        constant SkyUniforms& u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
@@ -35,14 +38,21 @@ kernel void scatterSky(texture2d<float, access::write> air [[texture(0)]], textu
     float t = leaves(o, d, kAirRadius), b = dot(o, d), c = dot(o, o) - kGroundRadius * kGroundRadius, h = b * b - c;
     if (b < 0. && h > 0.) t = min(t, -b - sqrt(h));
     float3 R = float3(0.), M = float3(0.), D = float3(0.);
-    float p0 = 0.;
+    float p0 = 0., k0 = under(o, l);
     const int steps = kLight ? 64 : 128;
     for (int i = 0; i < steps; i++) {
         float k = (float(i) + 1.) / float(steps), p1 = t * k * k, dt = p1 - p0, m = (p0 + p1) * .5;
         p0 = p1;
         float3 p = o + d * m, n = density(length(p) - kGroundRadius) * dt;
+        // The edge of the world crosses the view as the sun goes down. A step that it cuts counts by the share on each side of it:
+        // when all of it went over at once, the sky flickered.
+        float k1 = under(o + d * p1, l), high = max(k0, k1), low = min(k0, k1), past = saturate(high / max(high - low, 1e-3));
+        k0 = k1;
+        float3 lit = float3(0.);
+        if (past < 1.) lit += (1. - past) * through(towardsSun(p, l));
+        if (past > 0.) lit += past * through(aroundTheEdge(p, max(0., (high + max(low, 0.)) * .5)));
         D += n * .5;
-        float3 T = through(D) * through(towardsSun(p, l)), A = through(D) * max(0., l.y + .12) * .035;
+        float3 T = through(D) * lit, A = through(D) * max(0., l.y + .12) * .035;
         D += n * .5;
         R += (T + A) * n.x;
         M += (T + A) * n.y;

@@ -10,13 +10,13 @@ import UIKit
 /// A rune covers at most 300 pixels on a Mac (from close by, when it bursts) and 240 on an iPad, but is carved with 1024.
 enum Quality {
     #if os(macOS)
-    /// Drawn the light way: phones, and tablets with a chip of the same class. `--phone` does it on a Mac, to look at and to measure.
-    static let isLight = CommandLine.arguments.contains("--phone")
-    private static let isPhone = isLight
+    /// Drawn the light way: phones, and tablets with a chip of the same class. On a Mac `--phone` and `--light` do it, to look at and to measure.
+    private static let isPhone = CommandLine.arguments.contains("--phone")
+    static let isLight = isPhone || CommandLine.arguments.contains("--light")
     /// A device held in the hands, where heat counts as much as speed. `--tablet` draws like one on a Mac.
     static let isHeld = isLight || CommandLine.arguments.contains("--tablet")
     /// How many of the finest levels go, of the runes and tiles and of the temple.
-    static let droppedOfTiles = isPhone ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
+    static let droppedOfTiles = isHeld ? 2 : 1, droppedOfTemple = isPhone ? 1 : 0
     #else
     private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
     static let isHeld = true
@@ -45,8 +45,8 @@ enum Quality {
     static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [2, 3, 4, 5]
     /// How many points of each pixel are looked at to find the edges.
     static let samples = asked("--samples") == 2 ? 2 : 4
-    /// How many pictures a second are aimed for at most. Those of a phone would cost too much heat at 120.
-    static let mostFrames = isLight ? 60 : 120
+    /// How many pictures a second are aimed for at most. In the hands they would cost too much heat and battery at 120.
+    static let mostFrames = isHeld ? 60 : 120
     /// And during a level. An iPad Pro with M4 managed 80 to 95 there, unevenly and at the smallest size, so an even 60 is worth more.
     static let levelFrames = asked("--fps").map { min(max(Int($0), 20), 120) } ?? (isHeld ? 60 : 120)
 
@@ -63,7 +63,7 @@ enum Quality {
     /// How many bands at once when the hour has jumped. Must divide the number of bands.
     static let cloudRush = isLight ? 4 : 1
     /// How much smaller than the picture some things are drawn: light shafts, contact shade, and the largest of the glows (a power of two).
-    static let shafts = isLight ? 6 : 4, contactShade = isLight ? 3 : 2, firstGlow = isLight ? 2 : 1
+    static let shafts = isLight ? 6 : 4, contactShade = isPhone ? 3 : 2, firstGlow = isLight ? 2 : 1
     /// Lights of bursting runes that a surface looks at.
     static let flares = isLight ? 3 : 8
 
@@ -71,15 +71,15 @@ enum Quality {
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.
     /// With fewer than these the corners of a tile are cut off, and the frame of a rune gets angular. A rune is about 85 pixels wide on a
     /// phone, 130 on an iPad Pro and 200 on a Mac.
-    static let plate = isLight ? 12 : isHeld ? 20 : 40, plateShadow = isLight ? 8 : isHeld ? 12 : 20, keystone = isLight ? 14 : isHeld ? 24 : 40, slab = isLight ? 12 : 20
-    static let temple = isLight ? 112 : isHeld ? 180 : 300, templeShadow = isLight ? 64 : isHeld ? 100 : 160
+    static let plate = isPhone ? 12 : isHeld ? 20 : 40, plateShadow = isPhone ? 8 : isHeld ? 12 : 20, keystone = isPhone ? 14 : isHeld ? 24 : 40, slab = isPhone ? 12 : 20
+    static let temple = isPhone ? 112 : isHeld ? 180 : 300, templeShadow = isPhone ? 64 : isHeld ? 100 : 160
     /// How close together points may be, in cells of the board, on the wonder and on the land far behind it, which is drawn smaller and
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Macs draw every point there is.
     /// On an iPad Pro, 0.012 on the wonder already bent the meander at the feet of the statue of Helios.
-    static let nearCell: Float = isPhone ? 0.025 : isLight ? 0.015 : 0.007, awayCell: Float = isPhone ? 0.16 : isLight ? 0.08 : 0.06
+    static let nearCell: Float = isPhone ? 0.025 : 0.007, awayCell: Float = isPhone ? 0.16 : 0.06
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
-    static let thinnestRope: Float = isPhone ? 0.03 : 0
+    static let thinnestRope: Float = isPhone ? 0.03 : isLight ? 0.018 : 0
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with their simplest bodies.

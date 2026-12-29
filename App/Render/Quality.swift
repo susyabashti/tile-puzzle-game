@@ -38,11 +38,12 @@ enum Quality {
     /// The sizes the world may be drawn at, as shares of the screen's, and which of them comes first. The interface always has every pixel.
     /// A phone has 458 pixels to an inch, and the eye tells about 200 of them apart in things that move. More than that is within reach of a
     /// cool iPhone 13 Pro, but all it brought was a warm one within a minute.
-    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : [1, 0.92, 0.84, 0.76, 0.68] + (isHeld ? [0.60, 0.52] : []))
-    static let firstSize = isHeld && sizes.count > 1 ? (isPhone ? 0 : 3) : 0
+    /// An iPad drawn the light way looks the same at 0.66 as at 0.76, once MetalFX has enlarged it.
+    static let sizes: [Float] = asked("--share").map { [$0] } ?? (isPhone ? [0.54, 0.48, 0.42] : isLight ? [0.66, 0.60, 0.52, 0.46] : [1, 0.92, 0.84, 0.76, 0.68] + (isHeld ? [0.60, 0.52] : []))
+    static let firstSize = isHeld && !isLight && sizes.count > 1 ? 3 : 0
     /// Which of the sizes is the largest while a phone or tablet is cool, a little warm, hot, and too hot. A hot chip gets slower and slower,
     /// so it pays to ask less of it before that. An iPad Pro said "cool" while it felt hot in the hand, so a tablet stays below what it could do.
-    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isPhone ? [0, 0, 1, 2] : [2, 3, 4, 5]
+    static let sizesByHeat = sizes.count == 1 ? [0, 0, 0, 0] : isLight ? [0, 0, 1, 2] : [2, 3, 4, 5]
     /// How many points of each pixel are looked at to find the edges.
     static let samples = asked("--samples") == 2 ? 2 : 4
     /// How many pictures a second are aimed for at most. In the hands they would cost too much heat and battery at 120.
@@ -64,8 +65,9 @@ enum Quality {
     static let cloudRush = isLight ? 4 : 1
     /// How much smaller than the picture some things are drawn: light shafts, contact shade, and the largest of the glows (a power of two).
     static let shafts = isLight ? 6 : 4, contactShade = isPhone ? 3 : 2, firstGlow = isLight ? 2 : 1
-    /// Lights of bursting runes that a surface looks at.
-    static let flares = isLight ? 3 : 8
+    /// Lights of bursting runes that a surface looks at. With three, the star in the middle of a strike stayed pale on an iPad. They burn for
+    /// moments only, so there the rest costs next to nothing.
+    static let flares = isPhone ? 3 : 8
 
     /// Cells along each side of a rune, of its shadow, of a keystone, a tile, the temple and the temple's shadow.
     /// Triangles smaller than a few pixels make the chip work out every pixel several times.

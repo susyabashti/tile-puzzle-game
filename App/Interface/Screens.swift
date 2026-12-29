@@ -426,9 +426,10 @@ extension Director {
         #else
         toggle("taps", l, 212, "Vibration", "", &s.taps)
         #endif
-        toggle("fast", l, 280, "Up to 120 frames a second", Quality.isHeld ? "In menus, levels keep a steady 60" : "Smoothest on a ProMotion display", &s.isFast)
-        toggle("hdr", l, 372, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
-        toggle("fine", l, 464, "Highest detail", "Turn off to save battery", &s.isFinest)
+        let up: Float = Quality.isHeld ? 92 : 0  // what is held in the hands never aims for more than 60
+        if !Quality.isHeld { toggle("fast", l, 280, "Up to 120 frames a second", "Smoothest on a ProMotion display", &s.isFast) }
+        toggle("hdr", l, 372 - up, "HDR light", "Brighter sun, gold and fire", &s.hasHDR)
+        toggle("fine", l, 464 - up, "Highest detail", "Turn off to save battery", &s.isFinest)
         head(r, 150, "Sound")
         slider("music", 214, "Music", &s.music)
         slider("effects", 282, "Effects", &s.effects)

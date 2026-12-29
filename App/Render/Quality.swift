@@ -88,8 +88,6 @@ enum Quality {
     static let thinnestRope: Float = isPhone ? 0.03 : isLight ? 0.018 : 0
     /// Grains of sand in the tube to a cell of the board. Finer ones would vanish on a phone, and coarser ones look like gravel on a tablet.
     static let sand: Float = isPhone ? 58 : 95
-    /// To be measured: light on surfaces with sixteen bits to a number instead of thirty-two.
-    static let isHalf = isLight && CommandLine.arguments.contains("--half")
     /// Every how many-th point of the ground there is used.
     static let landStep = isLight ? 2 : 1
     /// People who are fewer pixels tall than this are drawn with plainer bodies, `--plain 0` never.

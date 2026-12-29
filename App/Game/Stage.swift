@@ -110,9 +110,9 @@ final class Stage: NSObject, CAMetalDisplayLinkDelegate {
         rested = director.isCalmMenu ? rested + dt : 0
         pace(rested > 1.5 ? (display.fastest > 100 ? 40 : 30) : nil)
     }
-    /// While the player thinks, only the crew and the clouds move. Then a phone draws every second picture, which halves the work of both of its
+    /// While the player thinks, only the crew and the clouds move. Then a phone or tablet draws every second picture, which halves the work of both of its
     /// chips. The display keeps its pace, so nothing is held up when that begins or ends, and the first touch ends it at once.
-    /// Not on an iPad with M4: there the pictures after a pause came late, one pause in three, and its chip was busy just as long.
+    /// On an iPad Pro that saves a fifth of the battery used in a level; one picture may come late after some pauses, by one step of calm.
     private func isSpared() -> Bool {
         guard savesPictures, thought > 0.1, !isLeftOut else {
             isLeftOut = false

@@ -7,7 +7,7 @@ import simd
 final class Crowd {
     /// Everybody in one frame, one after the other.
     struct Load {
-        /// How finely each is drawn, 0 the finest; nothing for those outside of the picture.
+        /// How finely each is drawn, 0 the finest and `plain` the simplest; nothing for those outside of the picture.
         var levels: [Int?] = []
         var shadowLevel = 3
         var people = 0, bones = 0, shapes = 0, flesh = 0
@@ -38,6 +38,22 @@ final class Crowd {
         let length = data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)) }
         return (try! JSONDecoder().decode(Contents.self, from: data[16..<16 + length]), data, 16 + length)
     }()
+    /// For people who are small on the screen: about half of the triangles of level 2, on the same points, so that the paint still fits.
+    /// Tools/people/plainer.py makes them. Level 3 has fewer yet, but its skin and clothes come out torn; it only throws shadows.
+    private static let plain = 4
+    private static let plainCorners: Data = {
+        let d = try! Data(contentsOf: Bundle.main.url(forResource: "PeoplePlain", withExtension: "idx")!)
+        precondition(d.count > 8 + tables.people.count * 8 && d.prefix(8).elementsEqual("PLAIN001".utf8), "PeoplePlain.idx is not what it should be")
+        return d
+    }()
+    /// Where the corners of somebody's plain body begin in that file, and how many there are.
+    private static let plainParts: [(at: Int, count: Int)] = plainCorners.withUnsafeBytes { file in
+        let people = tables.people.count
+        return (0..<people).map { i in
+            let at = Int(file.loadUnaligned(fromByteOffset: 8 + i * 8, as: UInt32.self)), count = Int(file.loadUnaligned(fromByteOffset: 12 + i * 8, as: UInt32.self))
+            return (8 + people * 8 + at * 2, count)
+        }
+    }
     /// What brings them to life, for `Crew`.
     static let figures = file.contents.people.map { p in
         var f = p.life
@@ -99,7 +115,7 @@ final class Crowd {
     private static let tables = Tables(file.contents.people)
 
     /// Points, corners and moves are drawn straight from the file, and `places` says where each begins in it.
-    private let mapped, bodies: MTLBuffer
+    private let mapped, bodies, plainer: MTLBuffer
     private let places: (vertices: Int, indices: Int, moves: Int)
     private let pictures: [MTLTexture]
     private let tools: [Crew.Tool: Mesh]
@@ -112,6 +128,7 @@ final class Crowd {
         places = (points.lowerBound, corners.lowerBound, moves.lowerBound)
         mapped = Self.begin(of: data, upTo: max(points.upperBound, corners.upperBound, moves.upperBound), kit.device)
         bodies = contents.people.map(Self.body).withUnsafeBytes { kit.device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! }
+        plainer = Self.plainCorners.withUnsafeBytes { kit.device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! }
         pictures = ["headColour", "headDetail", "headFinish", "folds", "bodyColour", "bodyDetail", "bodyFinish", "wearColour", "wearDetail", "wearFinish"].map { name in
             data.withUnsafeBytes { Self.picture(contents.textures[name]!, $0.baseAddress! + start, kit.device) }
         }
@@ -196,13 +213,12 @@ final class Crowd {
     /// Where the next run goes in each of somebody's lists of shapes.
     private let next = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 16)
 
-    /// How finely somebody is drawn, going by their height in pixels. The simplest bodies only throw shadows: skin and clothes are
-    /// painted for the finer ones, and on them came out torn and dirty.
+    /// How finely somebody is drawn, going by their height in pixels.
     /// `p`: the middle of the body as the camera sees it, `wide`: the tangent of half its angle.
     private static func fineness(_ scale: Float, _ p: SIMD4<Float>, _ wide: Float, _ aspect: Float, _ tall: Int) -> (level: Int?, isClose: Bool) {
         let half = -p.z * wide, pixels = 0.72 * scale / max(half, 0.01) * Float(tall)
         let isInside = half > 0 && abs(p.x) < half * aspect + 1.3 && abs(p.y) < half + 1.3
-        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : 2) : nil, pixels > 330)
+        return (isInside ? (pixels > 330 ? 0 : pixels > 180 ? 1 : pixels < Quality.plainPeople ? plain : 2) : nil, pixels > 330)
     }
     /// The same people in the same poses, as the camera of another scene sees them.
     func load(_ same: Load, seenIn scene: Scene, tall: Int) -> Load {
@@ -320,12 +336,13 @@ final class Crowd {
         }
         for (i, level) in load.levels.enumerated() {
             guard let level = shadow ? load.shadowLevel : level else { continue }
-            let who = Self.file.contents.people[i], part = who.levels[level]
+            let who = Self.file.contents.people[i], isPlain = level == Self.plain
+            let part = isPlain ? Self.plainParts[i] : (at: places.indices + who.levels[level][0] * 2, count: who.levels[level][1])
             if !shadow { e.setCullMode(level < 2 ? .back : .none) }  // cloth has an inside of its own, except on the simplest bodies
             // Not with a `baseVertex`: the virtual graphics chip of macOS 26 tears everybody apart whose points begin beyond 65535.
             e.setVertexBuffer(mapped, offset: places.vertices + who.vertices[0] * 28, index: 0)
             e.drawIndexedPrimitives(
-                type: .triangle, indexCount: part[1], indexType: .uint16, indexBuffer: mapped, indexBufferOffset: places.indices + part[0] * 2, instanceCount: 1,
+                type: .triangle, indexCount: part.count, indexType: .uint16, indexBuffer: isPlain ? plainer : mapped, indexBufferOffset: part.at, instanceCount: 1,
                 baseVertex: 0, baseInstance: i)
         }
         e.setCullMode(.none)

@@ -21,6 +21,10 @@ struct StoneFace {
 };
 
 constexpr sampler kQuarry(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(4));
+constexpr sampler kQuarryLight(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(3));
+static inline float4 lookQuarry(texture2d<float> t, float2 uv, float2 dx, float2 dy) {
+    return kLight ? t.sample(kQuarryLight, uv, gradient2d(dx, dy)) : t.sample(kQuarry, uv, gradient2d(dx, dy));
+}
 
 static inline float2 mirrorSigns(float2 u) { return 1. - 2. * gmod(floor(u), 2.); }  // mirrored tiles turn their slopes around
 
@@ -32,22 +36,22 @@ static inline StoneFace stoneFace(StoneOut in, constant FrameUniforms& frame, co
     float3 q = in.local * m.scale * .25 + vary * float3(7.13, 3.71, 5.37);
     float2 a = q.zy, b = q.xz + float2(.37, .11), c = q.xy + float2(.19, .63);
     // most faces look along one axis, and then one side is all there is to read
-    W = W * step(.02, W);
+    W = W * step(kLight ? .2 : .02, W);
     W /= W.x + W.y + W.z;
     float2 ax = dfdx(a), ay = dfdy(a), bx = dfdx(b), by = dfdy(b), cx = dfdx(c), cy = dfdy(c);
     float3 al = float3(0.);
     float4 na = float4(0., 0., .06, 1.), nb = na, nc = na;
     if (W.x > 0.) {
-        al += colourMap.sample(kQuarry, a, gradient2d(ax, ay)).rgb * W.x;
-        na = relief.sample(kQuarry, a, gradient2d(ax, ay));
+        al += lookQuarry(colourMap, a, ax, ay).rgb * W.x;
+        na = lookQuarry(relief, a, ax, ay);
     }
     if (W.y > 0.) {
-        al += colourMap.sample(kQuarry, b, gradient2d(bx, by)).rgb * W.y;
-        nb = relief.sample(kQuarry, b, gradient2d(bx, by));
+        al += lookQuarry(colourMap, b, bx, by).rgb * W.y;
+        nb = lookQuarry(relief, b, bx, by);
     }
     if (W.z > 0.) {
-        al += colourMap.sample(kQuarry, c, gradient2d(cx, cy)).rgb * W.z;
-        nc = relief.sample(kQuarry, c, gradient2d(cx, cy));
+        al += lookQuarry(colourMap, c, cx, cy).rgb * W.z;
+        nc = lookQuarry(relief, c, cx, cy);
     }
     al = mix(float3(.80), al, m.tone);
     al *= al * 1.5;
@@ -55,7 +59,7 @@ static inline StoneFace stoneFace(StoneOut in, constant FrameUniforms& frame, co
     nb.xy *= mirrorSigns(b);
     nc.xy *= mirrorSigns(c);
     float3 n = normalize(ln + m.bump * (float3(0., na.y, na.x) * W.x + float3(nb.x, 0., nb.y) * W.y + float3(nc.xy, 0.) * W.z));
-    float ao = mix(1., na.w * W.x + nb.w * W.y + nc.w * W.z, m.pits), rough = finishMap.sample(kQuarry, b, gradient2d(bx, by)).r;
+    float ao = mix(1., na.w * W.x + nb.w * W.y + nc.w * W.z, m.pits), rough = lookQuarry(finishMap, b, bx, by).r;
     float3 colour = in.tint.rgb * in.paint * al * (.93 + .14 * vary);
     if (m.worn) {  // edges catch the light where they are chipped
         float3 e3 = in.half_ - abs(in.local) + W * 9.;

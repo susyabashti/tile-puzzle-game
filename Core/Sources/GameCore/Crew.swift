@@ -24,6 +24,8 @@ public final class Crew {
     }
 
     enum Task { case rest, home, fetch, lift, haul, lay, back, toStone, dress }
+    /// What the body is doing. As long as it stays the same the pose goes on, and with something else it changes over.
+    enum Act: Equatable { case nothing, idle(Acting.Idle), stand, walk, haul, hold, lift, lay, set, up, dress, order, cheer, strike, sway, lie, carried, bear, raise }
 
     final class Worker {
         let index: Int
@@ -39,6 +41,8 @@ public final class Crew {
         var homeTurn: Float = 0
 
         var at: Vec3
+        /// Where they were a frame ago.
+        var before = Vec3.zero
         var turn: Float = 0
         var facing: Float = 0
         /// How fast they really get along, a little smoothed. The legs follow this.
@@ -107,7 +111,7 @@ public final class Crew {
         var from = Pose()
         var fade: Float = 1
         var fadeTime: Float = 0.4
-        var doing = ""
+        var doing = Act.nothing
         /// Put in their place without walking there: they are found in their pose, and do not take it before everybody's eyes.
         var isFresh = true
         var wasMoving = false
@@ -141,6 +145,8 @@ public final class Crew {
     /// Where the way to the site leaves the forecourt.
     public var corner = Vec3(7.4, -5.55, 1.55)
     private var spread: Float = 1
+    /// What whoever is looking for their way sees. The array keeps its room.
+    var things: [Obstacle] = []
     private var time: Float = 0
     /// Counts down while everyone looks up at the board after something broke.
     private var alert: Float = 0
@@ -189,6 +195,7 @@ public final class Crew {
         self.site = site
         self.stones = stones
         ground = stones.ground
+        precondition(carriers + masons <= 64)  // `walk` has one bit for each
         workers = (0..<carriers + masons).map { i in
             let h = Self.homes[i % Self.homes.count]
             return Worker(i, mason: i >= carriers ? i - carriers : nil, home: Vec3(h.0, stones.ground, h.1))
@@ -228,7 +235,7 @@ public final class Crew {
     // MARK: From outside
 
     public func takeEvents() -> [Event] {
-        defer { events.removeAll(keepingCapacity: true) }
+        defer { events = [] }
         return events
     }
     /// Something broke on the board: everyone looks up.
@@ -285,6 +292,7 @@ public final class Crew {
     public func reset() {
         isGathered = false
         (rescue, dropped) = (nil, nil)
+        time = 0
         rush = 1
         isLate = false
         for w in workers {
@@ -327,7 +335,8 @@ public final class Crew {
             for w in rescue?.bearers ?? [] { fit(w) }
             if let rescue { faint(rescue.patient, dropsAt: rescue.dropsAt) }
         }
-        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n), before = workers.map(\.at)
+        let n = max(1, Int(rush.rounded(.up))), part = dt * rush / Float(n)
+        for w in workers { w.before = w.at }
         for _ in 0..<n {
             time += part
             alert = max(0, alert - part)
@@ -341,8 +350,8 @@ public final class Crew {
             }
             keepApart(part)
         }
-        for (w, was) in zip(workers, before) where !w.isTreading && dt > 0 {
-            let way = Vec3(w.at.x - was.x, 0, w.at.z - was.z), real = length(way) / (dt * rush)
+        for w in workers where !w.isTreading && dt > 0 {
+            let way = Vec3(w.at.x - w.before.x, 0, w.at.z - w.before.z), real = length(way) / (dt * rush)
             w.speed += (real - w.speed) * (1 - exp(-14 * dt * rush))
             w.isMoving = w.task != .lift && w.speed > (w.isMoving ? 0.06 : 0.12)
         }
@@ -366,7 +375,8 @@ public final class Crew {
         } else {
             (rescue, dropped) = (nil, nil)
         }
-        for w in workers + (rescue?.bearers ?? []) {
+        for i in 0..<count {
+            let w = person(i)
             choosePose(w, dt * rush, mood)
             show(w, mood)
             let now = doing(w, mood)
@@ -768,16 +778,16 @@ public final class Crew {
     /// Decides what the body is doing, then eases into it from whatever it did last.
     private func choosePose(_ w: Worker, _ dt: Float, _ mood: Mood) {
         let own = time + w.own * 40
-        var p: Pose, doing: String, fade: Float = 0.30
+        var p: Pose, doing: Act, fade: Float = 0.30
         let resting = w.task == .rest
 
         if w.setDown > 0, w.setDown < 1 {
-            (p, doing, fade) = (reaching(w), "set", 0.15)
+            (p, doing, fade) = (reaching(w), .set, 0.15)
         } else if let part = rescue?.act(w, dt) {
             (p, doing, fade) = part
         } else if mood == .strike, !w.isMoving, !isBusyWithBlock(w) {
             let a = Acting.protest(time, w.own, sign: holdsSign(w))
-            (p, doing, fade) = (a.pose, "strike", 0.35)
+            (p, doing, fade) = (a.pose, .strike, 0.35)
             if w.isForeman { p = Acting.wait(.hips, own, w.own); Acting.reign(&p, .raised, beat: a.beat) }
             w.beat = a.beat
         } else if w.isMoving {
@@ -785,39 +795,39 @@ public final class Crew {
             p = stride(w, speed, load, dt)
             if abs(w.slope) > 0.02 { Acting.climb(&p, w.slope) }
             if w.isForeman { Acting.reign(&p, walks: true) }
-            doing = load > 0 ? "haul" : "walk"
+            doing = load > 0 ? .haul : .walk
         } else {
             switch w.task {
             case .lift:
-                (p, doing) = (reaching(w), "lift")
+                (p, doing) = (reaching(w), .lift)
             case .lay where w.clock > 0:
-                (p, doing) = (reaching(w), "lay")
+                (p, doing) = (reaching(w), .lay)
             case .haul, .lay:  // waiting on the ramp or turning to the place, block in hand
                 p = Pose()
                 p.chest.x = -0.13
-                doing = "hold"
+                doing = .hold
             case .dress:
                 let a = Acting.chisel(time + w.own, clamp(1 - (w.clock - w.dressing + 0.1) * 3))
-                (p, doing, fade) = (a.pose, "dress", 0.5)
+                (p, doing, fade) = (a.pose, .dress, 0.5)
                 w.mallet = a.mallet
                 if a.hit, !w.hits, let s = w.slot { events.append(.tapped(site.chiselPoint(s))) }
                 w.hits = a.hit
             case .fetch, .back, .home, .toStone:  // about to go, or letting somebody pass
                 p = Pose()
                 if w.isForeman { Acting.reign(&p) }
-                doing = "stand"
+                doing = .stand
             default:
                 if resting, mood == .cheer {
-                    (p, doing) = (Acting.cheer(time, w.own), "cheer")
+                    (p, doing) = (Acting.cheer(time, w.own), .cheer)
                     if w.isForeman { p = Acting.wait(.hips, own, w.own); Acting.reign(&p, .raised) }
                 } else if w.isForeman, isBusy {
-                    (p, doing, fade) = (Acting.order(own), "order", 0.5)
+                    (p, doing, fade) = (Acting.order(own), .order, 0.5)
                     Acting.reign(&p, .points, beat: sin(own * 4.2))
                 } else {
                     p = idle(w, dt, own)
-                    doing = "idle\(w.way)"
+                    doing = .idle(w.way)
                     // down to the ground and up again takes longer than a hand to the hip
-                    let isLow = w.way == .sit || w.way == .squat || w.doing == "idle\(Acting.Idle.sit)" || w.doing == "idle\(Acting.Idle.squat)"
+                    let isLow = w.way == .sit || w.way == .squat || w.doing == .idle(.sit) || w.doing == .idle(.squat)
                     fade = isLow ? 1.2 : 0.75
                 }
             }
@@ -1009,9 +1019,9 @@ public final class Crew {
         let isClimbing = w.slope > 0.02 || w.at.y > ground + 0.1
         var d = Doing(isNear: w.at.z > -8 || isWatchedClosely, ground: w.at.y)
         switch w.doing {
-        case "haul": (d.effort, d.load) = (isClimbing ? 0.75 : 0.66, 1)
-        case "hold": (d.effort, d.load) = (0.62, 1)
-        case "lift", "lay":
+        case .haul: (d.effort, d.load) = (isClimbing ? 0.75 : 0.66, 1)
+        case .hold: (d.effort, d.load) = (0.62, 1)
+        case .lift, .lay:
             // the bearers have no clock for it, and share the weight of the one they lift
             let u = w.task == .lay ? 1 - w.clock : w.clock, isBearer = w.index >= workers.count
             d.hold = isBearer ? 0.5 : w.closed
@@ -1019,36 +1029,36 @@ public final class Crew {
             d.effort = mix(0.45, 0.95, d.load)
             if d.load > 0.5 { d.mood = .teeth }
             d.sight = w.load?.position ?? (w.task == .lay ? site.seat(w.slot) : rescue?.stretcher)
-        case "set" where w.index < workers.count: (d.effort, d.load, d.hold) = (0.6, 1 - w.setDown, w.closed)
-        case "bear", "set", "raise":
+        case .set where w.index < workers.count: (d.effort, d.load, d.hold) = (0.6, 1 - w.setDown, w.closed)
+        case .bear, .set, .raise:
             (d.effort, d.load, d.grip) = (w.run > 0.5 ? 0.5 : 0.65, 0.5, .one)
             d.sight = rescue?.stretcher
-        case "dress":
+        case .dress:
             (d.effort, d.load, d.mood) = (0.42, 0.2, .concentrating)
             d.sight = w.slot.map { site.chiselPoint($0) }
-        case "walk": d.effort = w.isTreading ? 0.55 : w.run > 0.5 ? 0.5 : 0.28
-        case "strike", "cheer": d.effort = w.isForeman ? 0.1 : 0.32
-        case "sway", "lie", "carried":
+        case .walk: d.effort = w.isTreading ? 0.55 : w.run > 0.5 ? 0.5 : 0.28
+        case .strike, .cheer: d.effort = w.isForeman ? 0.1 : 0.32
+        case .sway, .lie, .carried:
             (d.effort, d.mood) = (0.12, .exhausted)
             d.isUnconscious = (rescue?.tilt ?? 0) > 0.3
             return d
         default: rest(w, &d)
         }
-        if w.doing == "haul" || w.doing == "hold" { d.hold = 1 }
+        if w.doing == .haul || w.doing == .hold { d.hold = 1 }
         if w.isForeman || w.mason != nil && !w.isTreading { d.grip = .one }
 
         guard w.index < workers.count else { return d }
         if mood == .strike {
             d.mood = .stern
-            if w.doing == "strike" {
+            if w.doing == .strike {
                 if holdsSign(w) { d.grip = .one } else { d.grip.y = 1 }
                 if !w.isForeman { d.voice = max(0, w.beat) }
                 d.sight = rescue?.lying?.head ?? Self.player
             }
         } else if mood == .cheer {
             d.mood = w.isForeman ? .content : .joy
-            if w.doing == "cheer", !w.isForeman { d.voice = 0.6 * max(0, sin(time * 2.6 + w.own * 6)) }
-        } else if w.isForeman, w.doing == "order" {
+            if w.doing == .cheer, !w.isForeman { d.voice = 0.6 * max(0, sin(time * 2.6 + w.own * 6)) }
+        } else if w.isForeman, w.doing == .order {
             d.mood = .pride
             d.voice = 0.4 * smooth(0.2, 0.6, sin(time * 0.7))
         }
@@ -1063,10 +1073,10 @@ public final class Crew {
             d.mood = alert > 0.7 && !w.isForeman ? .surprise : .content
             return
         }
-        guard w.doing != "order" else { return }
+        guard w.doing != .order else { return }
         switch w.way {
         case .talk:
-            let near = workers.filter { $0 !== w && $0.task == .rest && length($0.at - w.at) < 3 }.min { length($0.at - w.at) < length($1.at - w.at) }
+            let near = workers.lazy.filter { $0 !== w && $0.task == .rest && length($0.at - w.at) < 3 }.min { length($0.at - w.at) < length($1.at - w.at) }
             d.sight = near.map { $0.at + Vec3(0, 1.6 * $0.scale, 0) }
             // while the hand moves
             if sin((time + w.own * 40) * 0.55 + w.own * 6) > 0 { d.voice = 0.45 }

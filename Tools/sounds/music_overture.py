@@ -1,4 +1,4 @@
-"""Seven Wonders, the main theme. It is heard at the title and on the map, and its tune comes back in every other piece.
+"""Wonders Reborn, the main theme. It is heard at the title and on the map, and its tune comes back in every other piece.
 96 beats a minute, 4/4, on D. A lute riff and tabla from the first bar, then the tune on the flute, on the strings, and at last on everything."""
 from kit import dice
 from music_band import bass, cloud, harp, held, oud, santur, section, solo

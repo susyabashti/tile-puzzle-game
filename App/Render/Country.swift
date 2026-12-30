@@ -103,10 +103,11 @@ final class Country {
             }
         }
         var indices = [UInt32]()
-        indices.reserveCapacity(r.across * r.down * 6)
-        for j in 0..<r.down {
-            for i in 0..<r.across {
-                let a = UInt32(j * nu + i), b = a + 1, c = a + UInt32(nu), d = c + 1
+        let step = r.across % Quality.landStep == 0 && r.down % Quality.landStep == 0 ? Quality.landStep : 1
+        indices.reserveCapacity(r.across * r.down * 6 / (step * step))
+        for j in stride(from: 0, to: r.down, by: step) {
+            for i in stride(from: 0, to: r.across, by: step) {
+                let a = UInt32(j * nu + i), b = a + UInt32(step), c = a + UInt32(nu * step), d = c + UInt32(step)
                 indices.append(contentsOf: [a, b, c, b, d, c])
             }
         }

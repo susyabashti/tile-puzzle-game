@@ -1,5 +1,5 @@
 // Dust, sparks, glows, flames, and the sign that every kind of rune leaves behind when it bursts.
-#include "Common.h"
+#include "Light.h"
 #include "ShaderTypes.h"
 
 struct ParticleOut {
@@ -159,7 +159,7 @@ fragment float4 particleFragment(ParticleOut in [[stage_in]], constant FrameUnif
     switch (int(in.kind.x + .5)) {
         case kGlow: a = pow(max(0., 1. - r), 2.4); break;
         case kDust: {
-            float n = fbm(p * 1.6 + seed * 31.);
+            float n = soft(p * 1.6 + seed * 31.);
             a = sstep(1., .15, r + .55 * (n - .5)) * .8;
             c *= .75 + .5 * sstep(-.8, .8, p.y) * n * 1.6;
             hides = 1.;
@@ -170,7 +170,7 @@ fragment float4 particleFragment(ParticleOut in [[stage_in]], constant FrameUnif
             c = mix(c, float3(1.), a * .5);
             break;
         case kFlame: {
-            float y = p.y * .5 + .5, n = fbm(float2(p.x * 1.7, p.y * 1.3 - frame.time * 2.1) + seed * 9.);
+            float y = p.y * .5 + .5, n = soft(float2(p.x * 1.7, p.y * 1.3 - frame.time * 2.1) + seed * 9.);
             p.x += (n - .5) * 1.1 * y;
             float w = .62 * sqrt(max(0., y * 1.6)) * (1. - y);
             a = sstep(w, w * .12, abs(p.x)) * sstep(1., .55, y + n * .35) * sstep(0., .08, y) * sstep(1., .62, abs(in.uv.x));

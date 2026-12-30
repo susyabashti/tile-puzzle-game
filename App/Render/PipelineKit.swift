@@ -12,6 +12,8 @@ struct PipelineKit {
         let c = MTLFunctionConstantValues()
         var g = ground
         c.setConstantValue(&g, type: .bool, index: 0)
+        var isLight = Quality.isLight
+        c.setConstantValue(&isLight, type: .bool, index: 1)
         return try library.makeFunction(name: name, constantValues: c)
     }
 
@@ -36,17 +38,17 @@ struct PipelineKit {
     }
     /// Something that stands in the scene: multisampled, in high range, with depth.
     func scene(_ v: String, _ f: String, blend: Blend = .none, ground: Bool = false) throws -> MTLRenderPipelineState {
-        try render(v, f, .rgba16Float, samples: 4, depth: true, blend: blend, ground: ground)
+        try render(v, f, Quality.picture, samples: Quality.samples, depth: true, blend: blend, ground: ground)
     }
     func shadow(_ v: String) throws -> MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = v
         d.vertexFunction = try function(v)
-        d.depthAttachmentPixelFormat = .depth32Float
+        d.depthAttachmentPixelFormat = Quality.shadowFormat
         return try device.makeRenderPipelineState(descriptor: d)
     }
     func compute(_ name: String) throws -> MTLComputePipelineState {
-        try device.makeComputePipelineState(function: library.makeFunction(name: name)!)
+        try device.makeComputePipelineState(function: function(name))
     }
 }
 
@@ -59,13 +61,32 @@ final class Arena {
 
     func reset() { used = 0 }
     func push<T>(_ list: [T]) -> Int {
-        let start = (used + 255) & ~255, bytes = MemoryLayout<T>.stride * list.count
+        let start = take(MemoryLayout<T>.stride * list.count)
+        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: $0.count) } }
+        return start
+    }
+    /// Things that are only made as they are written.
+    func push<L: Collection>(each list: L) -> Int {
+        let (at, place) = room(for: list.count, L.Element.self)
+        for (i, e) in list.enumerated() { (place + i).initialize(to: e) }
+        return at
+    }
+    /// Room for so many, to be written in place.
+    func room<T>(for count: Int, _ type: T.Type) -> (at: Int, list: UnsafeMutablePointer<T>) {
+        let start = take(MemoryLayout<T>.stride * count)
+        return (start, (buffer.contents() + start).bindMemory(to: type, capacity: count))
+    }
+    private func take(_ bytes: Int) -> Int {
+        let start = (used + 255) & ~255
         precondition(start + bytes <= buffer.length, "frame arena is full")
-        list.withUnsafeBytes { if let p = $0.baseAddress { (buffer.contents() + start).copyMemory(from: p, byteCount: bytes) } }
         used = start + bytes
         return start
     }
-    func push<T>(_ value: T) -> Int { push([value]) }
+    func push<T>(_ value: T) -> Int {
+        let (at, one) = room(for: 1, T.self)
+        one.initialize(to: value)
+        return at
+    }
 }
 
 extension MTLRenderCommandEncoder {

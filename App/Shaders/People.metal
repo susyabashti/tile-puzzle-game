@@ -130,7 +130,6 @@ static Posed pose(const device PersonVertex& v, int number, const device PersonD
     bones += who.bones;
     float3 rest = float3(short3(v.position)) / 16000. + float3(0., .9, 0.), n = float3(char3(v.normal)) / 127. + float3(0., 1e-3, 0.), p = rest, turn = float3(0.);
     o.rest = rest;
-    number -= body.first;
     for (int i = who.shapeStarts[v.section]; i < who.shapeStarts[v.section + 1]; i++) {
         ShapeData s = shapes[i];
         uint k = uint(number - s.first);
@@ -277,7 +276,7 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
     f.coatRoughness = m.filmRough;
 
     Falling o = {float3(0.), {float3(0.), float3(0.), float3(0.)}};
-    float lit = sunlight(c, world + frame.lightDirection * (.05 * min(m.through.r * 2., 1.)), m.round_, pixel);  // ears and linen do not stand in their own light
+    float lit = sunlight(c, world + frame.lightDirection * (.05 * min(m.through.r * 2., 1.) + (kLight ? .03 : 0.)), m.round_, pixel);  // ears and linen do not stand in their own light, nor on a phone a leg in that of the frame before
     fall(o, m, f, frame.lightDirection, frame.lightColour * frame.lightIntensity, mix(float3(lit), float3(lit * (1.7 - .7 * lit), lit, lit), m.depth * .6), v, nv, alpha, f0);
     fall(o, m, f, frame.rimDirection, frame.rimColour, float3(ao), v, nv, alpha, f0);
     float3 fire = float3(0.);  // the bowls together, as in shade()
@@ -319,6 +318,8 @@ static float3 lightUp(thread const LightContext& c, thread const Matter& m, floa
 
 // ---- paint ----
 constexpr sampler kPaint(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
+constexpr sampler kPaintLight(filter::linear, mip_filter::linear, address::clamp_to_edge);
+static inline float4 lookPaint(texture2d_array<float> t, float2 uv, uint layer) { return kLight ? t.sample(kPaintLight, uv, layer) : t.sample(kPaint, uv, layer); }
 
 /// A normal from a picture, which knows the rest pose, turned the way the body has turned.
 static float3 turned(PersonOut in, float3 n) {
@@ -578,13 +579,13 @@ fragment float4 personFragment(PersonOut in [[stage_in]], bool isOutside [[front
     m.gleam = 1.;
     m.creep = m.through = m.strand = m.glow = float3(0.);
     if (in.part == kWear) {
-        paintWear(in, body, wearColour.sample(kPaint, in.uv, body.wear, bias(-.7)), wearDetail.sample(kPaint, in.uv, body.wear), wearFinish.sample(kLinear, in.uv, body.wear), view,
+        paintWear(in, body, (kLight ? wearColour.sample(kPaintLight, in.uv, body.wear, bias(-.7)) : wearColour.sample(kPaint, in.uv, body.wear, bias(-.7))), lookPaint(wearDetail, in.uv, body.wear), wearFinish.sample(kLinear, in.uv, body.wear), view,
                   pixel, frame.skyColour, m);
     } else if (in.part == kSkin) {
-        paintSkin(in, who, body, bodyColour.sample(kPaint, in.uv, body.body), bodyDetail.sample(kPaint, in.uv, body.body), bodyFinish.sample(kLinear, in.uv, body.body),
+        paintSkin(in, who, body, lookPaint(bodyColour, in.uv, body.body), lookPaint(bodyDetail, in.uv, body.body), bodyFinish.sample(kLinear, in.uv, body.body),
                   float4(0.), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kHead) {
-        paintSkin(in, who, body, headColour.sample(kPaint, in.uv, body.head), headDetail.sample(kPaint, in.uv, body.head), headFinish.sample(kLinear, in.uv, body.head),
+        paintSkin(in, who, body, lookPaint(headColour, in.uv, body.head), lookPaint(headDetail, in.uv, body.head), headFinish.sample(kLinear, in.uv, body.head),
                   folds.sample(kLinear, in.uv, 0), view, pixel, frame.skinLight, frame.dustColour, m);
     } else if (in.part == kEye) {
         paintEye(in, who, body, view, pixel, frame.skyColour + frame.lightColour * (frame.lightIntensity * .35), m);

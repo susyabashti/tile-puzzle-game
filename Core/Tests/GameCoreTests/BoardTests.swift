@@ -23,6 +23,26 @@ private func stripes() -> [[RuneKind]] {
         }
     }
 
+    /// Its clock begins again, or it would stand still after a day. A star or a line that was about to appear is gone with the old board.
+    @Test func aNewDealStartsAfresh() {
+        let b = Board(level: .preview)
+        run(b, 10)
+        var k = stripes()
+        for c in 2..<6 where c != 3 { k[3][c] = .sun }
+        k[4][3] = .sun
+        k[3][3] = .moon
+        b.place(k)
+        settle(b)
+        b.swap(b.rune(at: 3, 3)!, b.rune(at: 3, 4)!)
+        while !b.takeEvents().contains(where: { if case .matched = $0 { true } else { false } }) { b.step(1 / 240) }
+        b.deal(.preview)
+        #expect(b.time == 0)
+        #expect(settle(b))
+        var lines = 0
+        b.forEachRune { if $0.isLine || $0.kind == .star { lines += 1 } }
+        #expect(lines == 0 && b.isSettled && b.possibleMove() != nil)
+    }
+
     @Test func refusesASwapThatMatchesNothing() {
         let b = Board(level: .preview)
         settle(b)

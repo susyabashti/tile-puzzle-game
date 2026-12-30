@@ -1,4 +1,4 @@
-# The sounds of Seven Wonders
+# The sounds of Wonders Reborn
 
 Everything here is made by the scripts in this folder (`python3 stone.py`, `matches.py`, `runes.py`, `yard.py`, `music.py`) and lands in
 `App/Resources/Sounds` and `App/Resources/Music`. The game never plays a sound that is not listed here.

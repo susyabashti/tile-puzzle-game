@@ -72,7 +72,10 @@ public final class Board {
 
     public func deal(_ level: Level) {
         dice = Dice(seed: level.seed)
+        // left to run on, it would get coarser and coarser and stand still after a day
+        time = 0
         swaps = []
+        births = []
         wrathAt = []
         events = []
         hint = nil
@@ -140,7 +143,7 @@ public final class Board {
         for column in grid { for cell in column { if let cell { body(cell) } } }
     }
     public func takeEvents() -> [BoardEvent] {
-        defer { events.removeAll(keepingCapacity: true) }
+        defer { events = [] }
         return events
     }
 
@@ -202,7 +205,7 @@ public final class Board {
         let s = swaps[i]
         swaps[i].isDrag = false
         exchange(s.a, s.b)
-        let good = s.a.kind == .star || s.b.kind == .star || makesRun(s.a) || makesRun(s.b)
+        let kinds = kinds, good = s.a.kind == .star || s.b.kind == .star || makesRun(s.a, kinds) || makesRun(s.b, kinds)
         if good {
             swaps[i].accepted = true
             swaps[i].goal = 1
@@ -223,22 +226,22 @@ public final class Board {
         (b.column, b.row, a.column, a.row) = (c, r, u, v)
     }
 
-    private func kind(_ c: Int, _ r: Int) -> RuneKind? {
-        guard let q = rune(at: c, r), q.kind.isPlain, q.state != .popping else { return nil }
-        return q.kind
-    }
-
-    private func makesRun(_ q: Rune) -> Bool {
-        guard q.kind.isPlain else { return false }
-        for (dx, dy) in [(1, 0), (0, 1)] {
-            var count = 1
-            for s in [1, -1] {
-                var c = q.column + dx * s, r = q.row + dy * s
-                while kind(c, r) == q.kind { count += 1; c += dx * s; r += dy * s }
-            }
-            if count >= 3 { return true }
+    /// The kind of rune in each cell, column by column, or nothing where it cannot match.
+    private var kinds: [RuneKind?] {
+        (0..<n * n).map { i in
+            guard let q = grid[i / n][i % n], q.kind.isPlain, q.state != .popping else { return nil }
+            return q.kind
         }
-        return false
+    }
+    /// How many cells of one kind lie one after the other from here in one direction.
+    private func reach(_ kind: RuneKind, _ c: Int, _ r: Int, _ dx: Int, _ dy: Int, _ kinds: [RuneKind?]) -> Int {
+        var count = 0, c = c + dx, r = r + dy
+        while c >= 0, r >= 0, c < n, r < n, kinds[c * n + r] == kind { count += 1; c += dx; r += dy }
+        return count
+    }
+    private func makesRun(_ q: Rune, _ kinds: [RuneKind?]) -> Bool {
+        func along(_ dx: Int, _ dy: Int) -> Int { reach(q.kind, q.column, q.row, dx, dy, kinds) + reach(q.kind, q.column, q.row, -dx, -dy, kinds) }
+        return q.kind.isPlain && (along(1, 0) >= 2 || along(0, 1) >= 2)
     }
 
     public func showHint() {
@@ -249,40 +252,41 @@ public final class Board {
     /// The most useful move on the board, the way a good player would see it, or nothing when no move is left.
     public func possibleMove() -> (Rune, Rune)? {
         var best: (Rune, Rune)?, most = -Float.infinity
-        // how much it helps to clear a cell: what lies there itself, what it lets sink, and what it brings into line
-        var worth = [[Float]](repeating: [Float](repeating: 0, count: n), count: n)
+        // how much it helps to clear a cell: what lies there itself, what it lets sink, and what it brings into line. Column by column
+        var worth = [Float](repeating: 0, count: n * n)
         for c in 0..<n {
             for r in 0..<n {
                 if layers[c][r] > 0 {
-                    worth[c][r] += 30
-                    for below in 0...r { worth[c][below] += 3 }
-                    for beside in [c - 1, c + 1] where beside >= 0 && beside < n { for below in 0...r { worth[beside][below] += 1 } }
+                    worth[c * n + r] += 30
+                    for below in 0...r { worth[c * n + below] += 3 }
+                    if c > 0 { for below in 0...r { worth[(c - 1) * n + below] += 1 } }
+                    if c < n - 1 { for below in 0...r { worth[(c + 1) * n + below] += 1 } }
                 }
-                if grid[c][r]?.kind == .keystone { for below in 0..<r { worth[c][below] += 9 } }
+                if grid[c][r]?.kind == .keystone { for below in 0..<r { worth[c * n + below] += 9 } }
             }
         }
+        var kinds = kinds, cells: [Int] = []
         for c in 0..<n {
             for r in 0..<n {
-                for (dx, dy) in [(1, 0), (0, 1)] {
-                    guard let a = rune(at: c, r), let b = rune(at: c + dx, r + dy), a.kind != .keystone, b.kind != .keystone, a.kind != b.kind || a.kind == .star else { continue }
+                for dy in 0...1 {
+                    guard let a = rune(at: c, r), let b = rune(at: c + 1 - dy, r + dy), a.kind != .keystone, b.kind != .keystone, a.kind != b.kind || a.kind == .star else { continue }
                     var value: Float = 0
                     if a.kind == .star || b.kind == .star {
                         let other = a.kind == .star ? b.kind : a.kind
-                        forEachRune { if $0.kind == other || other == .star { value += worth[$0.column][$0.row] } }
+                        forEachRune { if $0.kind == other || other == .star { value += worth[$0.column * n + $0.row] } }
                     } else {
-                        exchange(a, b)
+                        let from = c * n + r, to = (c + 1 - dy) * n + r + dy
+                        kinds.swapAt(from, to)
                         // in a fixed order: a set would add the same numbers up differently each time, and break ties at random
-                        var cells: [SIMD2<Int>] = []
-                        for q in [a, b] {
-                            let run = runCells(q)
-                            for at in run where !cells.contains(at) { cells.append(at) }
-                            if run.count > 3 { value += Float(run.count - 3) * 12 }
-                        }
+                        cells.removeAll(keepingCapacity: true)
+                        value += Float(max(addRuns(of: a.kind, at: to, kinds, to: &cells) - 3, 0)) * 12
+                        value += Float(max(addRuns(of: b.kind, at: from, kinds, to: &cells) - 3, 0)) * 12
+                        kinds.swapAt(from, to)
                         for at in cells {
-                            value += worth[at.x][at.y] + Float(n - at.y) * 0.3
-                            if grid[at.x][at.y]?.isLine == true { for i in 0..<n { value += worth[at.x][i] + worth[i][at.y] } }
+                            value += worth[at] + Float(n - at % n) * 0.3
+                            let q = at == to ? a : at == from ? b : grid[at / n][at % n]
+                            if q?.isLine == true { for i in 0..<n { value += worth[at / n * n + i] + worth[i * n + at % n] } }
                         }
-                        exchange(a, b)
                         if cells.isEmpty { continue }
                     }
                     if value > most {
@@ -294,20 +298,20 @@ public final class Board {
         }
         return best
     }
-    /// The cells of the runs of three or more that this rune is part of.
-    private func runCells(_ q: Rune) -> [SIMD2<Int>] {
-        var out: [SIMD2<Int>] = []
-        guard q.kind.isPlain else { return out }
-        for d in [SIMD2(1, 0), SIMD2(0, 1)] {
-            let from = SIMD2(q.column, q.row)
-            var run = [from]
-            for s in [1, -1] {
-                var at = from &+ d &* s
-                while kind(at.x, at.y) == q.kind { run.append(at); at = at &+ d &* s }
+    /// Adds the cells of the runs of three or more that a rune of this kind would be part of here, but for those that are there already.
+    /// Returns how many cells the runs have.
+    private func addRuns(of kind: RuneKind, at: Int, _ kinds: [RuneKind?], to cells: inout [Int]) -> Int {
+        var count = 0
+        for dy in 0...1 {
+            let dx = 1 - dy, ahead = reach(kind, at / n, at % n, dx, dy, kinds), behind = reach(kind, at / n, at % n, -dx, -dy, kinds)
+            guard ahead + behind >= 2 else { continue }
+            count += count > 0 ? ahead + behind : ahead + behind + 1  // the rune itself lies in both runs
+            for i in 0...ahead + behind {
+                let cell = at + (i <= ahead ? i : ahead - i) * (dx * n + dy)
+                if !cells.contains(cell) { cells.append(cell) }
             }
-            if run.count >= 3 { for at in run where !out.contains(at) { out.append(at) } }
         }
-        return out
+        return count
     }
 
     // MARK: Time
@@ -707,7 +711,8 @@ public final class Board {
     }
     private func hasRun() -> Bool {
         var found = false
-        forEachRune { if makesRun($0) { found = true } }
+        let kinds = kinds
+        forEachRune { if makesRun($0, kinds) { found = true } }
         return found
     }
 

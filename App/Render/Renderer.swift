@@ -33,7 +33,12 @@ final class Renderer {
     private let carvedPipeline, groundPipeline, stonePipeline, chipPipeline, tubePipeline, gemPipeline: MTLRenderPipelineState
     private let contactPipeline, groundContactPipeline, particlePipeline, backgroundPipeline, blurPipeline, domePipeline, shaftPipeline, boardPipeline: MTLRenderPipelineState
     private let carvedShadow, stoneShadow: MTLRenderPipelineState
-    private let grade, gradeForFile, flat, flatForFile: MTLRenderPipelineState
+    /// The pipelines of the last pass: to the screen, or to a file.
+    private struct Ending { let grade, show, flat: MTLRenderPipelineState }
+    private let toScreen, toFile: Ending
+    private let gradeSmall: MTLRenderPipelineState
+    /// Only where the world is drawn smaller than the screen, and only on a phone: a Mac has the pixels.
+    private var upscaler: Upscaler?
     private let bloomDown, bloomUp, shadeFind, shadeSmooth, scatter, march, smoothClouds, mixHours: MTLComputePipelineState
     private let solid, readOnly: MTLDepthStencilState
     private let crowd: Crowd
@@ -46,16 +51,50 @@ final class Renderer {
 
     // sized with the window
     private var size = SIMD2<Int>.zero
-    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlurA, skyBlurB, shafts, shadeA, shadeB, softA, softB: MTLTexture!
+    private var colourMS, depthMS, colour, depth, skyMS, skyDepthMS, sky, skyBlur, shafts, shadeA, shadeB, softA, softB: MTLTexture!
     private var glow: [MTLTexture] = []
-    private let shadowMap, air, haze, cloudsRaw, cloudsSmooth: MTLTexture
+    private let shadowMap, air, haze, cloudsRaw: MTLTexture
+    /// Two of these are shown, the older giving way to the newer, while the third is made band by band. So no edge between bands ever shows.
+    private let cloudSets: [MTLTexture]
     private var scattered: Float = 100
     private var cloudBand = 0
+    /// What one frame has drawn and the next may use again, on a phone.
+    private struct Kept {
+        /// Where the light came from.
+        var light: SIMD3<Float>?
+        /// How the two shadow maps were drawn.
+        var shadows: [(matrix: simd_float4x4, softness: Float, place: Wonder)?] = [nil, nil]
+        /// Where everything on the board was then, and how it leaned.
+        var board: [SIMD4<Float>] = []
+        /// How the cameras saw the distance.
+        var distance: [Seen] = []
+        struct Seen {
+            var view: simd_float4x4
+            var frame: SIMD2<Float>, shown: SIMD2<Float>
+            var isWalled: Bool
+            var place: Wonder
+        }
+    }
+    private var kept = Kept()
+    /// Counts the frames, for what is drawn in every other one of them.
+    private var turn = 0
+    /// The hour moves on, and with it all shadows. Then none of them may wait for the next frame, or they move in jerks.
+    private var isTurning = false
+    /// The picture that is still there from the frame before, blurred for a menu, and how it was graded.
+    private var still: (moment: Int, grade: GradeUniforms)?
     private var cloudsReady = false
+    /// The sets of clouds that are shown, and the hours they were made for.
+    private var older = (set: 0, hour: Float(0)), newer = (set: 0, hour: Float(0))
+    /// What the set in the making is made for, all of it, and the hour of the last frame.
+    private var cloudLook = SkyUniforms(), cloudHour: Float = 0, lastHour: Float = 0
 
     /// How far past paper white the display can go at the moment.
     var headroom: Float = 1
     private(set) var gpuTime: Double = 0
+    /// Whether the last frame had the world in it. Those with nothing but a menu say nothing about how large a picture the GPU can manage.
+    private(set) var drewWorld = false
+    /// How long the processor stood still before the last frame, because the GPU was not done with an earlier one.
+    private(set) var waited = 0.0
     private let timeLock = NSLock()
 
     var governor = Governor()
@@ -67,10 +106,10 @@ final class Renderer {
         case people, peopleShadows = "people's shadows", site, runes, temple, ground, small = "chips, sparks, contacts", fires = "firelight"
         case nearShadows = "near shadows", farShadows = "far shadows", land, distance, lens
     }
-    var leftOut: Set<Part> = []
+    var leftOut: Set<Part> = [] { didSet { kept = Kept() } }
 
-    static let shadowSize = 4096
-    private static let hdr = MTLPixelFormat.rgba16Float
+    static let shadowSize = Quality.shadows
+    private static let hdr = MTLPixelFormat.rgba16Float  // for what compute shaders write
 
     init(device: MTLDevice, output: MTLPixelFormat, progress: (Float) -> Void = { _ in }) throws {
         self.device = device
@@ -80,11 +119,11 @@ final class Renderer {
 
         // ---- pipelines ----
         let kit = PipelineKit(device: device, library: library)
-        let hdr = Self.hdr
         carvedPipeline = try kit.scene("carvedVertex", "carvedFragment")
         groundPipeline = try kit.scene("carvedVertex", "carvedFragment", blend: .over, ground: true)
-        stonePipeline = try kit.scene("stoneVertex", "stoneFragment", blend: .over)
-        chipPipeline = try kit.scene("stoneVertex", "chipFragment", blend: .over)
+        // nothing solid is ever blended: the chip would have to work out every stone that others hide
+        stonePipeline = try kit.scene("stoneVertex", "stoneFragment")
+        chipPipeline = try kit.scene("stoneVertex", "chipFragment")
         tubePipeline = try kit.scene("plainVertex", "tubeFragment")
         gemPipeline = try kit.scene("plainVertex", "gemFragment")
         contactPipeline = try kit.scene("contactVertex", "contactFragment", blend: .over)
@@ -92,13 +131,17 @@ final class Renderer {
         groundContactPipeline = try kit.scene("groundContactVertex", "contactFragment", blend: .over)
         backgroundPipeline = try kit.scene("farVertex", "backgroundFragment")
         shaftPipeline = try kit.render("screenVertex", "shaftFragment", .r16Float)
-        blurPipeline = try kit.render("screenVertex", "blurFragment", hdr)
+        blurPipeline = try kit.render("screenVertex", "blurFragment", Quality.picture)
         domePipeline = try kit.scene("domeVertex", "domeFragment")
         boardPipeline = try kit.scene("boardVertex", "boardFragment")
-        grade = try kit.render("screenVertex", "gradeFragment", output)
-        gradeForFile = try kit.render("screenVertex", "gradeFragment", .bgra8Unorm_srgb)
-        flat = try kit.render("flatVertex", "flatFragment", output, blend: .over)
-        flatForFile = try kit.render("flatVertex", "flatFragment", .bgra8Unorm_srgb, blend: .over)
+        func ending(_ format: MTLPixelFormat) throws -> Ending {
+            Ending(
+                grade: try kit.render("screenVertex", "gradeFragment", format), show: try kit.render("screenVertex", "showFragment", format),
+                flat: try kit.render("flatVertex", "flatFragment", format, blend: .over))
+        }
+        toScreen = try ending(output)
+        toFile = try ending(.bgra8Unorm_srgb)
+        gradeSmall = try kit.render("screenVertex", "gradeFragment", Upscaler.format)
         carvedShadow = try kit.shadow("carvedShadow")
         stoneShadow = try kit.shadow("stoneShadow")
         bloomDown = try kit.compute("bloomDown")
@@ -129,14 +172,14 @@ final class Renderer {
             let o = Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: n, n) { roundedBox($0, $1, h, h, r) }
             return (isBacked ? o.backed() : o).mesh(device)
         }
-        plate = plateMesh(0.434, 0.085, 40)
-        keystonePlate = plateMesh(0.455, 0.05, 40, isBacked: true)
-        plateShadow = plateMesh(0.434, 0.085, 20)
-        keystoneShadow = plateMesh(0.455, 0.05, 20)
-        slabPlate = plateMesh(0.492, 0.03, 20)
+        plate = plateMesh(0.434, 0.085, Quality.plate)
+        keystonePlate = plateMesh(0.455, 0.05, Quality.keystone, isBacked: true)
+        plateShadow = plateMesh(0.434, 0.085, Quality.plateShadow)
+        keystoneShadow = plateMesh(0.455, 0.05, Quality.plateShadow)
+        slabPlate = plateMesh(0.492, 0.03, Quality.slab)
         floorPlate = Outline(from: SIMD2(-0.5, -0.5), to: SIMD2(0.5, 0.5), cells: 6, 6) { _, _ in -1 }.mesh(device)
-        templeMesh = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 300, 300, field: templeOutline).mesh(device)
-        templeShadow = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: 160, 160, field: templeOutline).mesh(device)
+        templeMesh = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: Quality.temple, Quality.temple, field: templeOutline).mesh(device)
+        templeShadow = Outline(from: SIMD2(-6, -6), to: SIMD2(6, 6), cells: Quality.templeShadow, Quality.templeShadow, field: templeOutline).mesh(device)
         groundMesh = Outline(from: SIMD2(-48, -69), to: SIMD2(56, 35), cells: 13, 13) { _, _ in -1 }.mesh(device)
         rod = Solid.rod(length: Place.tubeLength, radius: Place.tubeRadius).mesh(device)
         ball = Solid.sphere().mesh(device)
@@ -152,16 +195,16 @@ final class Renderer {
             d.storageMode = .private
             return device.makeTexture(descriptor: d)!
         }
-        let maps = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+        let maps = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Quality.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
         maps.textureType = .type2DArray
         maps.arrayLength = 2
         maps.usage = [.renderTarget, .shaderRead]
         maps.storageMode = .private
         shadowMap = device.makeTexture(descriptor: maps)!
-        air = target(hdr, 256, 192, [.shaderRead, .shaderWrite])
-        haze = target(hdr, 256, 192, [.shaderRead, .shaderWrite])
-        cloudsRaw = target(hdr, 1600, 560, [.shaderRead, .shaderWrite])
-        cloudsSmooth = target(hdr, 1600, 560, [.shaderRead, .shaderWrite])
+        air = target(Self.hdr, Quality.air.0, Quality.air.1, [.shaderRead, .shaderWrite])
+        haze = target(Self.hdr, Quality.air.0, Quality.air.1, [.shaderRead, .shaderWrite])
+        cloudsRaw = target(Self.hdr, Quality.clouds.0, Quality.clouds.1, [.shaderRead, .shaderWrite])
+        cloudSets = (0..<3).map { _ in target(Self.hdr, Quality.clouds.0, Quality.clouds.1, [.shaderRead, .shaderWrite]) }
         clouds = CloudNoise.make(device)
 
         // ---- carving ----
@@ -174,22 +217,24 @@ final class Renderer {
         }
         progress(0.3)
         let artwork = glyphs.map { baker.texture(glyph: $0!) }
-        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: artwork[i])) }
-        for i in 0..<3 { slabs.append(baker.carve(kind: Baker.Kind.slab.rawValue, size: 1024, seed: 3 + Float(i) * 11.7)) }
-        floor = baker.carve(kind: Baker.Kind.floor.rawValue, size: 512)
-        frame = baker.carve(kind: Baker.Kind.frame.rawValue, size: 3072, domain: 12, ink: baker.inscription(size: 4096))
+        // the largest first, while there is room for its bench
+        frame = baker.carve(kind: Baker.Kind.frame.rawValue, size: 3072, domain: 12, ink: baker.inscription(size: 4096), dropping: Quality.droppedOfTemple)
         paving = baker.carve(kind: Baker.Kind.paving.rawValue, size: 2048, domain: 8)
         quarry = baker.carve(kind: Baker.Kind.quarry.rawValue, size: 1024, domain: 4)
+        for i in 0..<8 { tiles.append(baker.carve(kind: Int32(i), size: 1024, seed: Float(i) * 7.3, glyph: artwork[i], dropping: Quality.droppedOfTiles)) }
+        for i in 0..<3 { slabs.append(baker.carve(kind: Baker.Kind.slab.rawValue, size: 1024, seed: 3 + Float(i) * 11.7, dropping: Quality.droppedOfTiles)) }
+        floor = baker.carve(kind: Baker.Kind.floor.rawValue, size: 512)
+        baker.tidy()
         progress(0.8)
         reflections = baker.reflections(hours: Hour.all.count)
         drifts = baker.drift()
-        let cube = MTLTextureDescriptor.textureCubeDescriptor(pixelFormat: hdr, size: reflections.width, mipmapped: true)
+        let cube = MTLTextureDescriptor.textureCubeDescriptor(pixelFormat: Self.hdr, size: reflections.width, mipmapped: true)
         cube.mipmapLevelCount = reflections.mipmapLevelCount
         cube.usage = [.shaderRead, .shaderWrite, .pixelFormatView]
         cube.storageMode = .private
         reflectionsNow = device.makeTexture(descriptor: cube)!
         canvas = Canvas(kit: try KitBaker(kit, queue: queue, glyphs: artwork, words: words, scale: 2), words: Lettering(device))
-        reflectionMips = (0..<cube.mipmapLevelCount).map { reflectionsNow.makeTextureView(pixelFormat: hdr, textureType: .typeCube, levels: $0..<$0 + 1, slices: 0..<6)! }
+        reflectionMips = (0..<cube.mipmapLevelCount).map { reflectionsNow.makeTextureView(pixelFormat: Self.hdr, textureType: .typeCube, levels: $0..<$0 + 1, slices: 0..<6)! }
         progress(1)
     }
 
@@ -204,6 +249,9 @@ final class Renderer {
     func resize(_ w: Int, _ h: Int) {
         guard w > 0, h > 0, size != SIMD2(w, h) else { return }
         size = SIMD2(w, h)
+        still = nil
+        kept = Kept()
+        clock?.note("resized", ahead: true)
         func target(_ format: MTLPixelFormat, _ w: Int, _ h: Int, _ usage: MTLTextureUsage, samples: Int = 1) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(w, 2), height: max(h, 2), mipmapped: false)
             d.usage = usage
@@ -211,23 +259,22 @@ final class Renderer {
             if samples > 1 { d.textureType = .type2DMultisample; d.sampleCount = samples }
             return device.makeTexture(descriptor: d)!
         }
-        let hdr = Self.hdr
-        colourMS = target(hdr, w, h, .renderTarget, samples: 4)
-        depthMS = target(.depth32Float, w, h, .renderTarget, samples: 4)
+        let hdr = Quality.picture
+        colourMS = target(hdr, w, h, .renderTarget, samples: Quality.samples)
+        depthMS = target(.depth32Float, w, h, .renderTarget, samples: Quality.samples)
         colour = target(hdr, w, h, [.renderTarget, .shaderRead])
         depth = target(.depth32Float, w, h, [.renderTarget, .shaderRead])
-        let bw = w * 5 / 8, bh = h * 5 / 8  // the distance is a little out of focus anyway
-        skyMS = target(hdr, bw, bh, .renderTarget, samples: 4)
-        skyDepthMS = target(.depth32Float, bw, bh, .renderTarget, samples: 4)
+        let bw = Quality.isLight ? w / 2 : w * 5 / 8, bh = Quality.isLight ? h / 2 : h * 5 / 8  // the distance is a little out of focus anyway
+        skyMS = target(hdr, bw, bh, .renderTarget, samples: Quality.samples)
+        skyDepthMS = target(.depth32Float, bw, bh, .renderTarget, samples: Quality.samples)
         sky = target(hdr, bw, bh, [.renderTarget, .shaderRead])
-        skyBlurA = target(hdr, bw, bh, [.renderTarget, .shaderRead])
-        skyBlurB = target(hdr, bw, bh, [.renderTarget, .shaderRead])
-        shafts = target(.r16Float, w / 4, h / 4, [.renderTarget, .shaderRead])
+        skyBlur = target(hdr, bw, bh, [.renderTarget, .shaderRead])
+        shafts = target(.r16Float, w / Quality.shafts, h / Quality.shafts, [.renderTarget, .shaderRead])
         softA = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
         softB = target(hdr, w / 4, h / 4, [.renderTarget, .shaderRead])
-        shadeA = target(.r8Unorm, w / 2, h / 2, [.shaderRead, .shaderWrite])
-        shadeB = target(.r8Unorm, w / 2, h / 2, [.shaderRead, .shaderWrite])
-        glow = (1...6).map { target(hdr, w >> $0, h >> $0, [.shaderRead, .shaderWrite]) }
+        shadeA = target(.r8Unorm, w / Quality.contactShade, h / Quality.contactShade, [.shaderRead, .shaderWrite])
+        shadeB = target(.r8Unorm, w / Quality.contactShade, h / Quality.contactShade, [.shaderRead, .shaderWrite])
+        glow = (Quality.firstGlow...6).map { target(Self.hdr, w >> $0, h >> $0, [.shaderRead, .shaderWrite]) }
     }
 
     // MARK: Light
@@ -261,14 +308,34 @@ final class Renderer {
         return (m, (high.z - low.z) * 0.055 / texel)
     }
 
+    /// The same around the board, but with points that keep their places on it while the light turns. Otherwise the points of the map run
+    /// across everything that stands still, and with as few looks at them as a phone or tablet takes, the edges of shadows flicker.
+    /// It looks along the light and is laid out on the plane of the board, turned a little, so that long level edges cross its rows.
+    private static let nearAxes = (across: SIMD2<Float>(cos(.pi / 12), sin(.pi / 12)), down: SIMD2<Float>(sin(.pi / 12), -cos(.pi / 12)))
+    private static func onBoard(_ axis: SIMD2<Float>, _ light: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3(axis, -(axis.x * light.x + axis.y * light.y) / light.z)
+    }
+    /// How large it is: enough for every hour, since it may not change with the light. Between two hours it never takes more than at them.
+    private static let nearSize: SIMD2<Float> = Hour.all.reduce(SIMD2(repeating: 0)) { most, h in
+        func wide(_ axis: SIMD2<Float>) -> Float {
+            let places = nearBounds.map { simd_dot($0, onBoard(axis, h.direction)) }
+            return (places.max()! - places.min()! + 0.2) * (1 + 2 / Float(shadowSize))
+        }
+        return simd_max(most, SIMD2(wide(nearAxes.across), wide(nearAxes.down)))
+    }
+    private static func steady(_ view: simd_float4x4, _ light: SIMD3<Float>) -> simd_float4x4 {
+        func row(_ axis: SIMD2<Float>, _ size: Float) -> SIMD4<Float> {
+            let a = onBoard(axis, light), point = size / Float(shadowSize), low = nearBounds.map { simd_dot($0, a) }.min()! - 0.1
+            return SIMD4(a, -(low / point).rounded(.down) * point) / size
+        }
+        let old = view.transpose
+        return simd_float4x4(rows: [row(nearAxes.across, nearSize.x), row(nearAxes.down, nearSize.y), old.columns.2, old.columns.3])
+    }
+
     private func uniforms(_ scene: Scene, _ hour: (hour: Hour, from: Int, to: Int, mix: Float), sun: SIMD3<Float>, moon: SIMD3<Float>, in country: Country?) -> FrameUniforms {
-        let h = hour.hour, cam = scene.camera
+        let h = hour.hour
         var u = FrameUniforms()
-        u.view = cam.view
-        u.projection = cam.projection
-        u.viewProjection = cam.projection * cam.view
-        u.inverseViewProjection = u.viewProjection.inverse
-        u.camera = cam.position
+        Self.look(&u, through: scene.camera)
         u.time = scene.time
         u.lightDirection = simd_normalize(h.direction)
         u.lightIntensity = h.keyStrength
@@ -289,10 +356,9 @@ final class Renderer {
         u.ripples = country?.ripples ?? 1
         u.meadow = country?.meadow ?? .zero
         u.viewport = SIMD2(Float(size.x), Float(size.y))
-        u.near = cam.near
-        u.far = cam.far
         let near = Self.shadowView(u.lightDirection, Self.nearBounds), far = Self.shadowView(u.lightDirection, Self.farBounds + scene.reach)
-        u.shadow = (near.matrix, far.matrix)
+        u.shadow = (Quality.isLight ? Self.steady(near.matrix, u.lightDirection) : near.matrix, far.matrix)
+        (u.nearAcross, u.nearDown) = (near.matrix.transpose.columns.0, near.matrix.transpose.columns.1)
         u.shadowSoftness = SIMD2(near.softness, far.softness)
         u.shadowTexel = 1 / Float(Self.shadowSize)
         var lights = [SIMD4<Float>](repeating: .zero, count: 4)
@@ -302,6 +368,74 @@ final class Renderer {
         setFlares(scene.flares, h, &u)
         u.skinLight = h.skin
         return u
+    }
+
+    /// On a phone the shadows of the whole site are drawn in every other frame, and lie as they were in between. So do those around
+    /// the board, in the frames between, but only while nothing on it moves: a rune that comes down would stand in its own old shadow.
+    /// While the light turns, both are drawn every time.
+    private func turnShadows(_ u: inout FrameUniforms, _ scene: Scene) -> (near: Bool, far: Bool) {
+        isTurning = kept.light.map { simd_distance($0, u.lightDirection) > 1e-5 } ?? false
+        kept.light = u.lightDirection
+        guard Quality.isLight else { return (true, true) }
+        var draws = (near: true, far: true)
+        if let old = kept.shadows[1], old.place == scene.place, turn % 2 == 1, !isTurning {
+            (u.shadow.1, u.shadowSoftness.y) = (old.matrix, old.softness)
+            draws.far = false
+        } else {
+            kept.shadows[1] = (u.shadow.1, u.shadowSoftness.y, scene.place)
+        }
+        if let old = kept.shadows[0], old.place == scene.place, turn % 2 == 0, !isTurning, rests(scene) {
+            (u.shadow.0, u.shadowSoftness.x) = (old.matrix, old.softness)
+            draws.near = false
+        } else {
+            kept.shadows[0] = (u.shadow.0, u.shadowSoftness.x, scene.place)
+            kept.board.removeAll(keepingCapacity: true)
+            for list in scene.runes { for i in list { kept.board.append(Self.pose(i)) } }
+            for list in scene.slabs { for i in list { kept.board.append(Self.pose(i)) } }
+        }
+        return draws
+    }
+    private static func pose(_ i: InstanceData) -> SIMD4<Float> { i.model.columns.3 + SIMD4(0, 0, 0, i.model.columns.0.x + i.model.columns.2.x + i.model.columns.2.y) }
+    /// Whether everything on the board lies as it did when its shadows were drawn.
+    private func rests(_ scene: Scene) -> Bool {
+        guard scene.shards.isEmpty, scene.blocks.isEmpty, scene.chips.isEmpty else { return false }
+        var k = 0
+        func isSame(_ list: [InstanceData]) -> Bool {
+            for i in list {
+                guard k < kept.board.count, simd_length_squared(Self.pose(i) - kept.board[k]) < 1e-4 else { return false }
+                k += 1
+            }
+            return true
+        }
+        return scene.runes.allSatisfy(isSame) && scene.slabs.allSatisfy(isSame) && k == kept.board.count
+    }
+
+    /// On a phone the distance is drawn in every other frame as well, as long as the light stays and no camera has moved by more than a pixel of it.
+    private func keepsDistance(_ panes: [Pane]) -> Bool {
+        guard Quality.isLight else { return false }
+        if turn % 2 == 0, !isTurning, panes.count == kept.distance.count, zip(panes, kept.distance).allSatisfy({ isSeenAlike($0, $1) }) { return true }
+        kept.distance = panes.map { Kept.Seen(view: $0.scene.camera.projection * $0.scene.camera.view, frame: $0.frame, shown: $0.shown, isWalled: $0.isWalled, place: $0.scene.place) }
+        return false
+    }
+
+    private func isSeenAlike(_ new: Pane, _ old: Kept.Seen) -> Bool {
+        guard new.frame == old.frame, new.shown == old.shown, new.isWalled == old.isWalled, new.scene.place == old.place else { return false }
+        let moved: simd_float4x4 = old.view * (new.scene.camera.projection * new.scene.camera.view).inverse
+        for i in 0..<4 {  // the corners of the picture, far away
+            let corner = SIMD4<Float>(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? -1 : 1, 0.9995, 1), p = moved * corner
+            if max(abs(p.x / p.w - corner.x), abs(p.y / p.w - corner.y)) > 2 / Float(sky.width) { return false }
+        }
+        return true
+    }
+
+    private static func look(_ u: inout FrameUniforms, through cam: Camera) {
+        u.view = cam.view
+        u.projection = cam.projection
+        u.viewProjection = cam.projection * cam.view
+        u.inverseViewProjection = u.viewProjection.inverse
+        u.camera = cam.position
+        u.near = cam.near
+        u.far = cam.far
     }
 
     private func setFlares(_ flares: [Flare], _ h: Hour, _ u: inout FrameUniforms) {
@@ -355,6 +489,7 @@ final class Renderer {
         m.domain = c.domain
         m.base = base
         m.displacementLod = c.displacementLod
+        m.dropped = Float(c.dropped)
         m.coat = coat
         m.coatRoughness = 0.05
         m.environment = environment
@@ -374,13 +509,15 @@ final class Renderer {
 
     /// Draws one frame. The drawable is presented when the GPU is done with it.
     func draw(_ scene: Scene, to drawable: CAMetalDrawable) {
+        let began = CACurrentMediaTime()
         ready.wait()
+        waited = CACurrentMediaTime() - began
         let c = queue.makeCommandBuffer()!
-        encode(scene, into: c, output: drawable.texture, pipelines: (grade, flat), headroom: headroom)
+        encode(scene, into: c, output: drawable.texture, ending: drawable.texture.pixelFormat == .bgra8Unorm_srgb ? toFile : toScreen, headroom: headroom)
         c.present(drawable)
         c.addCompletedHandler { [ready, clock, frameIndex, weak self] c in
             self?.record(c.gpuEndTime - c.gpuStartTime)
-            clock?.collect(frameIndex)
+            clock?.collect(frameIndex, from: c.gpuStartTime, to: c.gpuEndTime)
             ready.signal()
         }
         c.commit()
@@ -388,7 +525,7 @@ final class Renderer {
 
     /// Draws the same frame again and again as fast as the GPU can, and returns the seconds each one took.
     func pace(_ scene: Scene, width: Int, height: Int, frames: Int) -> Double {
-        resize(width, height)
+        fit(width, height)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget]
         d.storageMode = .private
@@ -397,7 +534,7 @@ final class Renderer {
         for i in 0..<frames + 30 {  // the first ones get the GPU up to speed
             ready.wait()
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
+            encode(scene, into: c, output: t, ending: toScreen, headroom: 2)
             c.addCompletedHandler { [ready] _ in ready.signal() }
             c.commit()
             if i == 29 {
@@ -411,30 +548,33 @@ final class Renderer {
     }
     /// Draws one frame after the other, each alone, so that the clock can tell the passes apart.
     func timePasses(_ scene: Scene, width: Int, height: Int, frames: Int) {
-        resize(width, height)
+        fit(width, height)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget]
         d.storageMode = .private
         let t = device.makeTexture(descriptor: d)!
         for _ in 0..<frames {
             let c = queue.makeCommandBuffer()!
-            encode(scene, into: c, output: t, pipelines: (grade, flat), headroom: 2)
+            encode(scene, into: c, output: t, ending: toScreen, headroom: 2)
             c.commit()
             c.waitUntilCompleted()
             clock?.collect(frameIndex)
         }
     }
 
-    /// Draws one frame into memory, for pictures and tests.
-    func picture(_ scene: Scene, width: Int, height: Int) -> CGImage {
-        resize(width, height)
+    /// Draws one frame into memory, for pictures and tests. One that follows the last may use what is left of that, as in a window.
+    func picture(_ scene: Scene, width: Int, height: Int, follows: Bool = false) -> CGImage {
+        fit(width, height)
         ready.wait()
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget]
         d.storageMode = .shared
         let t = device.makeTexture(descriptor: d)!, c = queue.makeCommandBuffer()!
-        cloudsReady = false
-        encode(scene, into: c, output: t, pipelines: (gradeForFile, flatForFile), headroom: 1)
+        if !follows {
+            cloudsReady = false
+            kept = Kept()
+        }
+        encode(scene, into: c, output: t, ending: toFile, headroom: 1)
         c.addCompletedHandler { [ready] _ in ready.signal() }
         c.commit()
         c.waitUntilCompleted()
@@ -459,34 +599,55 @@ final class Renderer {
         return gpuTime
     }
 
-    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), headroom: Float) {
+    private func encode(_ scene: Scene, into c: MTLCommandBuffer, output: MTLTexture, ending: Ending, headroom: Float) {
         frameIndex = (frameIndex + 1) % Self.framesInFlight
         let arena = arenas[frameIndex], memory = arena.buffer
         arena.reset()
         clock?.begin(frameIndex)
-        if scene.isHidden { return finish(scene, c, output, pipelines, nil, arena) }
+        drewWorld = false
+        if scene.isHidden { return finish(scene, c, output, ending, nil, arena) }
+        if var s = still, s.moment == scene.moment {  // nothing has moved behind the menu, so only the menu is drawn
+            (s.grade.fade, s.grade.headroom) = (scene.fade, headroom)
+            return finish(scene, c, output, ending, s.grade, arena)
+        }
 
+        drewWorld = true
+        turn += 1
         var scene = scene
         if !leftOut.isEmpty { strip(&scene) }
         let hour = Hour.at(scene.hour), h = hour.hour, places = heavens(scene.hour)
         let sun = scene.steadyCamera.ray(places.sun), moon = scene.moon ?? scene.steadyCamera.ray(places.moon)
         let country = shapes.country(scene.place)
-        let frameUniforms = uniforms(scene, hour, sun: sun, moon: moon, in: country), skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
+        var frameUniforms = uniforms(scene, hour, sun: sun, moon: moon, in: country)
+        let draws = turnShadows(&frameUniforms, scene)
+        var skyLook = skyUniforms(h, time: scene.time, sun: sun, moon: moon)
         let frameAt = arena.push(frameUniforms)
 
         updateReflections(c, hour)
-        updateSky(c, skyLook)
-        let farUniforms = Landscape.uniforms(h, towards: h.moon > 0.6 ? moon : sun, in: country)
+        updateSky(c, &skyLook, hour: scene.hour)
+        // out there the moon takes over little by little, or all shadows would jump at once
+        let farUniforms = Landscape.uniforms(h, towards: simd_normalize(mix(sun, moon, smooth(0.5, 0.7, h.moon))), in: country)
         landscape.shadows(c, farUniforms, arena, depth: solid, in: country)
         let list = drawList(scene, h, arena)
-        for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) { shadows(c, list, memory, frameAt, which, in: country) }
+        clock?.note("\(scene.shards.count) shards, \(scene.chips.count) chips, \(scene.particles.count) sparks, \(scene.flares.count) flares, \(scene.people.count) people, at \(Int(governor.scale * 100)) %")
+        var panes = [Pane(scene: scene, list: list, frameAt: frameAt)]
+        if let above = scene.above {  // the wonder has the top of the picture, the board the rest
+            let share = clamp(above.share), beyond = scene.beyondTemple(above.camera)
+            var u = frameUniforms
+            Self.look(&u, through: above.camera)
+            panes[0].shown.x = share
+            if scene.camera.halfWidth < Place.wall { wallOff(&panes[0], h, arena) }
+            panes.insert(Pane(scene: beyond, list: drawList(beyond, h, arena, tall: Int(Float(size.y) * share), like: list), frameAt: arena.push(u), frame: [0, share], shown: [0, share]), at: 0)
+            panes.removeAll { $0.rows(of: size.y / 4).isEmpty }
+        }
+        for which in 0..<2 where !leftOut.contains(which == 0 ? .nearShadows : .farShadows) && (which == 0 ? draws.near : draws.far) { shadows(c, list, memory, frameAt, which, in: country) }
 
         var g = GradeUniforms()
-        let lamp = h.moon > 0.6 ? moon : sun, at = scene.camera.project(scene.camera.position + lamp * 330)
-        g.sunOnScreen = SIMD2(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5)
+        let lamp = h.moon > 0.6 ? moon : sun, sky = panes[0], at = sky.scene.camera.project(sky.scene.camera.position + lamp * 330)
+        g.sunOnScreen = SIMD2(at.x * 0.5 + 0.5, mix(sky.frame.x, sky.frame.y, 0.5 - at.y * 0.5))
         g.lift = h.grade.lift
         g.gain = h.grade.gain
-        g.bloom = h.grade.bloom
+        g.bloom = h.grade.bloom * (6 / Float(glow.count))  // as bright with one glow fewer
         g.threshold = h.grade.threshold
         g.rays = h.grade.rays
         g.rayColour = h.grade.rayColour
@@ -499,7 +660,7 @@ final class Renderer {
         g.fade = scene.fade
         g.headroom = headroom
         g.soften = scene.soften
-        if !leftOut.contains(.distance) { background(c, skyLook, farUniforms, &g, arena, frameAt, in: country, hidesMiddle: scene.showsTemple) }
+        if !leftOut.contains(.distance), !keepsDistance(panes) { background(c, skyLook, farUniforms, &g, arena, panes, in: country) }
 
         // ---- the main picture ----
         let pass = MTLRenderPassDescriptor()
@@ -517,19 +678,45 @@ final class Renderer {
         let e = c.makeRenderCommandEncoder(descriptor: pass)!
         e.label = "Main"
         e.setFrontFacing(.counterClockwise)
-        e.setVertexBuffer(memory, offset: frameAt, index: 2)
-        e.setFragmentBuffer(memory, offset: frameAt, index: 2)
         e.setFragmentTexture(grain.stone, index: 3)
         e.setFragmentTexture(grain.metal, index: 4)
         e.setFragmentTexture(reflectionsNow, index: 5)
         e.setFragmentTexture(shadowMap, index: 6)
         e.setDepthStencilState(solid)
+        for pane in panes {
+            pane.open(e, memory, size)
+            drawSolids(pane, e, memory, in: country)
+        }
+
+        // the sky fills what is left, then the ground fades into it
+        Pane.openAll(e, size)
+        e.setDepthStencilState(readOnly)
+        e.setRenderPipelineState(backgroundPipeline)
+        e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
+        e.setFragmentTexture(self.sky, index: 0)
+        e.setFragmentTexture(shafts, index: 1)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        for pane in panes {
+            pane.open(e, memory, size)
+            drawGroundAndAir(pane, e, memory, arena, in: country)
+        }
+        e.endEncoding()
+
+        if !leftOut.contains(.lens) { lens(c, g, memory, panes) }
+        if scene.soften > 0 { soften(c) }
+        still = leftOut.isEmpty ? scene.moment.map { ($0, g) } : nil
+        finish(scene, c, output, ending, g, arena)
+    }
+
+    /// Everything that hides what is behind it.
+    private func drawSolids(_ pane: Pane, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, in country: Country?) {
+        let scene = pane.scene, list = pane.list
         e.setRenderPipelineState(carvedPipeline)
         for item in list.carved where !(leftOut.contains(.temple) && item.mesh.vertices === templeMesh.vertices) { draw(item, e, memory, shading: true) }
         crowd.draw(list.crowd, e, memory)
 
         e.setRenderPipelineState(tubePipeline)
-        var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, 0), lit = scene.gems
+        var state = SIMD4<Float>(scene.patience, scene.alarm, Place.tubeLength / 2 + Place.tubeRadius, Quality.sand), lit = scene.gems
         e.setFragmentBytes(&state, length: 16, index: 3)
         if list.gemCount > 0 { e.draw(rod, memory, at: list.tube) }
         e.setRenderPipelineState(gemPipeline)
@@ -547,14 +734,10 @@ final class Renderer {
         }
         e.setRenderPipelineState(chipPipeline)
         for (i, run) in list.chips.enumerated() { e.draw(chipShapes[i], memory, at: run.at, count: run.count) }
-
-        // the sky fills what is left, then the ground fades into it
-        e.setDepthStencilState(readOnly)
-        e.setRenderPipelineState(backgroundPipeline)
-        e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-        e.setFragmentTexture(skyBlurB, index: 0)
-        e.setFragmentTexture(shafts, index: 1)
-        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+    /// The ground, which fades into the distance, and everything one can see through.
+    private func drawGroundAndAir(_ pane: Pane, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, _ arena: Arena, in country: Country?) {
+        let scene = pane.scene, list = pane.list
         e.setDepthStencilState(solid)
         e.setRenderPipelineState(groundPipeline)
         e.setFragmentTexture(drifts, index: 7)
@@ -578,17 +761,43 @@ final class Renderer {
             e.setVertexBuffer(memory, offset: arena.push(scene.particles), index: 0)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: scene.particles.count)
         }
-        e.endEncoding()
+    }
 
-        if !leftOut.contains(.lens) { lens(c, g, memory, frameAt) }
-        if scene.soften > 0 { soften(c) }
-        finish(scene, c, output, pipelines, g, arena)
+    /// Grades the picture at the size it was drawn and makes it larger. False where that cannot be done; then the last pass does both.
+    private func enlarge(_ g: inout GradeUniforms, _ c: MTLCommandBuffer, to full: SIMD2<Int>) -> Bool {
+        guard Quality.isLight, size.x < full.x else { return false }
+        if upscaler?.fits(from: size, to: full) != true {
+            upscaler = Upscaler(device, from: size, to: full)
+            clock?.note("new upscaler")
+        }
+        guard let upscaler else { return false }
+        g.span = g.headroom
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture = upscaler.small
+        p.colorAttachments[0].loadAction = .dontCare
+        p.colorAttachments[0].storeAction = .store
+        clock?.time(p, "Small grade")
+        let e = c.makeRenderCommandEncoder(descriptor: p)!
+        e.label = "Small grade"
+        e.setRenderPipelineState(gradeSmall)
+        e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
+        for (i, t) in [colour, glow[0], shadeB, softB].enumerated() { e.setFragmentTexture(t, index: i) }
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+        upscaler.run(c)
+        return true
     }
 
     /// The last pass: the picture through the lens, if there is one, and the interface over it.
     private func finish(
-        _ scene: Scene, _ c: MTLCommandBuffer, _ output: MTLTexture, _ pipelines: (grade: MTLRenderPipelineState, flat: MTLRenderPipelineState), _ g: GradeUniforms?, _ arena: Arena
+        _ scene: Scene, _ c: MTLCommandBuffer, _ output: MTLTexture, _ ending: Ending, _ g: GradeUniforms?, _ arena: Arena
     ) {
+        var g = g
+        var isEnlarged = false
+        if var graded = g {
+            isEnlarged = enlarge(&graded, c, to: SIMD2(output.width, output.height))
+            g = graded
+        }
         let last = MTLRenderPassDescriptor()
         last.colorAttachments[0].texture = output
         last.colorAttachments[0].loadAction = g == nil ? .clear : .dontCare
@@ -598,14 +807,15 @@ final class Renderer {
         let f = c.makeRenderCommandEncoder(descriptor: last)!
         f.label = "Grade"
         if var g {
-            f.setRenderPipelineState(pipelines.grade)
+            f.setRenderPipelineState(isEnlarged ? ending.show : ending.grade)
             f.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
-            for (i, t) in [colour, glow[0], shadeB, softB].enumerated() { f.setFragmentTexture(t, index: i) }
+            let pictures: [MTLTexture?] = isEnlarged ? [upscaler?.large] : [colour, glow[0], shadeB, softB]
+            for (i, t) in pictures.enumerated() { f.setFragmentTexture(t, index: i) }
             f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         if !scene.flats.isEmpty {
             var viewport = SIMD2(Float(output.width), Float(output.height))
-            f.setRenderPipelineState(pipelines.flat)
+            f.setRenderPipelineState(ending.flat)
             f.setVertexBuffer(arena.buffer, offset: arena.push(scene.flats.map(\.data)), index: 0)
             f.setVertexBytes(&viewport, length: 8, index: 1)
             var from = 0
@@ -654,13 +864,15 @@ final class Renderer {
 
     // MARK: What to draw
 
+    /// Which of the shadow maps something is in: the one around the board, the one of the whole site.
+    private enum Casts { case everywhere, near, far, nowhere }
     private struct Item {
         var mesh: Mesh
         var look: Carving
         var material: Int
         var instances: Int
         var count: Int
-        var castsShadow = true
+        var casts = Casts.everywhere
         var shadowMesh: Mesh?  // a plainer shape will do
     }
     private struct DrawList {
@@ -672,13 +884,60 @@ final class Renderer {
         var wonder = WonderDrawing.Load()
     }
 
-    private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena) -> DrawList {
-        var out = DrawList()
-        out.crowd = crowd.load(scene, arena, tall: size.y)
+    /// The picture, or the part of it that one camera has.
+    private struct Pane {
+        var scene: Scene
+        var list: DrawList
+        /// Where the numbers about its camera lie.
+        var frameAt: Int
+        /// Where the camera's view begins and ends, and where what shows of it does, from the top of the picture (0...1).
+        var frame = SIMD2<Float>(0, 1), shown = SIMD2<Float>(0, 1)
+        /// The temple reaches from side to side, so nothing of what lies behind it can be seen here, neither the wonder nor the land.
+        var isWalled = false
+
+        func rows(of height: Int) -> Range<Int> {
+            let from = Int((shown.x * Float(height)).rounded())
+            return from..<max(from, Int((shown.y * Float(height)).rounded()))
+        }
+        /// From here on, everything is drawn through this camera and only where it shows.
+        func open(_ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, _ size: SIMD2<Int>) {
+            let tall = Double(size.y), rows = self.rows(of: size.y)
+            e.setViewport(MTLViewport(originX: 0, originY: Double(frame.x) * tall, width: Double(size.x), height: Double(frame.y - frame.x) * tall, znear: 0, zfar: 1))
+            e.setScissorRect(MTLScissorRect(x: 0, y: rows.lowerBound, width: size.x, height: rows.count))
+            e.setVertexBuffer(memory, offset: frameAt, index: 2)
+            e.setFragmentBuffer(memory, offset: frameAt, index: 2)
+        }
+        static func openAll(_ e: MTLRenderCommandEncoder, _ size: SIMD2<Int>) {
+            e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(size.x), height: Double(size.y), znear: 0, zfar: 1))
+            e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: size.x, height: size.y))
+        }
+    }
+
+    /// Leaves out what the temple hides. The shadows still need all of it, so they have a list of their own.
+    private func wallOff(_ pane: inout Pane, _ h: Hour, _ arena: Arena) {
+        pane.isWalled = true
+        pane.list.wonder = WonderDrawing.Load()
+        var carried = SiteScene()
+        carried.capstones = pane.scene.site.capstones
+        pane.list.yard = loadYard(pane.scene, carried, h, arena)
+        for i in pane.scene.people.indices where pane.scene.people[i].at.z < Place.behind { pane.list.crowd.levels[i] = nil }
+    }
+
+    private func loadYard(_ scene: Scene, _ site: SiteScene, _ h: Hour, _ arena: Arena) -> SiteDrawing.Load {
         let low = clamp(1 - abs(h.sunElevation - 0.06) / 0.2)  // gold catches fire when the sun is low
-        if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
-        out.yard = yard.load(scene.site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.42 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
+        return yard.load(site, bowls: scene.bowls.enumerated().filter { !scene.hiddenBowls.contains($0.offset) }.map(\.element).map { ($0.at, $0.size, $0.burning * (1.6 + 1.0 * h.fire)) }, goldGlow: 0.06 + 0.42 * h.night + 0.25 * low, forecourt: scene.showsTemple, arena)
+    }
+
+    /// `other` has the same people and the same wonder, seen by another camera; `tall` is the height of that camera's picture in pixels.
+    private func drawList(_ scene: Scene, _ h: Hour, _ arena: Arena, tall: Int? = nil, like other: DrawList? = nil) -> DrawList {
+        var out = DrawList()
+        out.crowd = other.map { crowd.load($0.crowd, seenIn: scene, tall: tall ?? size.y) } ?? crowd.load(scene, arena, tall: tall ?? size.y)
+        if let other { out.wonder = other.wonder } else if let w = scene.wonder { out.wonder = wonders.load(w, arena) }
+        out.yard = loadYard(scene, scene.site, h, arena)
         let gemFine = SIMD4<Float>(1.5, 1, 0.2, 0), stoneFine = SIMD4<Float>(1, 0.8, 0.6, 0.95)
+        // The floor of the board lets no light through. On a phone it says so in both maps, since the ground right behind the temple is still
+        // in the near one, or dotted lines of light would lie there: the gaps between the runes are narrower than the points of the maps.
+        let inFront = Quality.isLight && scene.showsTemple ? Casts.near : .everywhere
         // front to back, so hidden pixels cost nothing
         for i in 0..<8 where !scene.runes[i].isEmpty {
             let look = tiles[i]
@@ -686,7 +945,7 @@ final class Renderer {
                 ? Self.material(look, environment: 0.85, fine: stoneFine, polish: 0.28, patina: 1, glow: 3)
                 : Self.material(look, coat: 1, environment: 1.35, fine: gemFine, polish: 0.20, patina: 0.42, depth: 0.10, glow: i == 6 ? 2 : 1)
             out.carved.append(Item(mesh: i == 7 ? keystonePlate : plate, look: look, material: arena.push(m), instances: arena.push(scene.runes[i]), count: scene.runes[i].count,
-                shadowMesh: i == 7 ? keystoneShadow : plateShadow))
+                casts: i < 7 ? inFront : .everywhere, shadowMesh: i == 7 ? keystoneShadow : plateShadow))
         }
         let glazeFine = SIMD4<Float>(1, 0.8, 0.12, 0.22)
         let slabMaterials = slabs.map { arena.push(Self.material($0, coat: 1, environment: 1.1, fine: glazeFine, polish: 0.28, patina: 0.5, glow: 4)) }
@@ -697,12 +956,12 @@ final class Renderer {
             mesh: templeMesh, look: frame, material: arena.push(Self.material(frame, base: -1.1, environment: 1.05, fine: stoneFine, polish: 0.24, patina: 0.7)),
             instances: arena.push(InstanceData(matrix_identity_float4x4)), count: 1, shadowMesh: templeShadow)) }
         for i in 0..<3 where !scene.slabs[i].isEmpty {
-            out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count))
+            out.carved.append(Item(mesh: slabPlate, look: slabs[i], material: slabMaterials[i], instances: arena.push(scene.slabs[i]), count: scene.slabs[i].count, casts: inFront))
         }
         let cells = (0..<64).map { InstanceData(.translation([Float($0 % 8) - Place.half, Float($0 / 8) - Place.half, Place.floor])) }
         if scene.showsTemple { out.carved.append(Item(
             mesh: floorPlate, look: floor, material: arena.push(Self.material(floor, base: -0.02, coat: 0.6, environment: 1.2, fine: SIMD4(1, 1, 0.2, 0), polish: 0.26, patina: 0.5)),
-            instances: arena.push(cells), count: 64, castsShadow: false)) }
+            instances: arena.push(cells), count: 64, casts: Quality.isLight ? .everywhere : .nowhere)) }
 
         out.tube = arena.push(InstanceData(.translation(Place.tube)))
         out.gemCount = scene.showsTemple ? 4 : 0
@@ -741,8 +1000,6 @@ final class Renderer {
 
     // MARK: Passes
 
-    private static let cloudBands = 20
-
     private func compute(_ c: MTLCommandBuffer, _ name: String) -> MTLComputeCommandEncoder {
         let d = MTLComputePassDescriptor()
         clock?.time(d, name)
@@ -753,7 +1010,7 @@ final class Renderer {
 
     private func updateReflections(_ c: MTLCommandBuffer, _ hour: (hour: Hour, from: Int, to: Int, mix: Float)) {
         let want = SIMD3(Float(hour.from), Float(hour.to), hour.mix)
-        if want.x == mixedFor.x, want.y == mixedFor.y, abs(want.z - mixedFor.z) < 0.002 { return }
+        if want.x == mixedFor.x, want.y == mixedFor.y, abs(want.z - mixedFor.z) < Quality.reflectionStep { return }
         mixedFor = want
         let e = compute(c, "Reflections")
         e.setComputePipelineState(mixHours)
@@ -767,7 +1024,13 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func updateSky(_ c: MTLCommandBuffer, _ look: SkyUniforms) {
+    private func updateSky(_ c: MTLCommandBuffer, _ look: inout SkyUniforms, hour: Float) {
+        defer { look.cloudShare = Float(cloudBand) / Float(Quality.cloudBands) }
+        // A level begins at dawn, wherever the menu was. Then what was begun for another hour is of no use.
+        if abs(hour - lastHour) > 0.02 { cloudBand = 0 }
+        lastHour = hour
+        let isLate = abs(hour - older.hour) > 0.001 || abs(hour - newer.hour) > 0.001
+        if Quality.isLight, cloudsReady, !isLate, turn % 2 == 1, abs(look.sunElevation - scattered) <= Quality.airStep { return }  // nobody sees a cloud move
         var u = look
         let e = compute(c, "Sky")
         func run(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ w: Int, _ h: Int) {
@@ -777,17 +1040,30 @@ final class Renderer {
             let tw = p.threadExecutionWidth
             e.dispatchThreads(MTLSize(width: w, height: h, depth: 1), threadsPerThreadgroup: MTLSize(width: tw, height: p.maxTotalThreadsPerThreadgroup / tw, depth: 1))
         }
-        if abs(u.sunElevation - scattered) > 0.0008 {
+        if abs(u.sunElevation - scattered) > Quality.airStep {
             scattered = u.sunElevation
             run(scatter, [air, haze], air.width, air.height)
         }
-        // clouds drift slowly, so each frame renews one band of them
-        let bands = cloudsReady ? Self.cloudBands : 1, rows = cloudsRaw.height / bands
+        // Clouds drift slowly, so each frame makes one band of the next set of them, and more while the light turns.
+        // All bands of a set are made for the same moment.
         if !cloudsReady { cloudBand = 0 }
-        u.firstRow = UInt32(cloudBand * rows)
-        run(march, [clouds, cloudsRaw], cloudsRaw.width, rows)
-        run(smoothClouds, [cloudsRaw, cloudsSmooth], cloudsRaw.width, rows)
-        cloudBand = (cloudBand + 1) % Self.cloudBands
+        if cloudBand == 0 { (cloudLook, cloudHour) = (look, hour) }
+        u = cloudLook
+        let height = cloudsRaw.height / Quality.cloudBands, left = Quality.cloudBands - cloudBand
+        let bands = !cloudsReady ? left : min(isLate ? Quality.cloudRush : 1, left), making = (0..<3).first { $0 != older.set && $0 != newer.set }!
+        let first = cloudBand * height, end = first + bands * height
+        u.firstRow = UInt32(first)
+        run(march, [clouds, cloudsRaw], cloudsRaw.width, bands * height)
+        // smoothing looks two rows ahead, so it stays two rows behind
+        let from = max(first - 2, 0), to = bands == left ? cloudsRaw.height : end - 2
+        u.firstRow = UInt32(from)
+        run(smoothClouds, [cloudsRaw, cloudSets[making]], cloudsRaw.width, to - from)
+        cloudBand += bands
+        if cloudBand == Quality.cloudBands {
+            cloudBand = 0
+            older = cloudsReady ? newer : (making, cloudHour)
+            newer = (making, cloudHour)
+        }
         cloudsReady = true
         e.endEncoding()
     }
@@ -809,7 +1085,7 @@ final class Renderer {
         e.setDepthBias(2, slopeScale: 1.6, clamp: 0.01)
         e.setVertexBuffer(memory, offset: frameAt, index: 2)
         e.setRenderPipelineState(carvedShadow)
-        for item in list.carved where item.castsShadow {
+        for item in list.carved where item.casts == .everywhere || item.casts == (which == 0 ? .near : .far) {
             var i = item
             i.mesh = item.shadowMesh ?? item.mesh
             draw(i, e, memory, shading: false)
@@ -829,11 +1105,13 @@ final class Renderer {
         e.endEncoding()
     }
 
-    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ frameAt: Int, in country: Country?, hidesMiddle: Bool) {
+    private func background(_ c: MTLCommandBuffer, _ look: SkyUniforms, _ far: FarUniforms, _ g: inout GradeUniforms, _ arena: Arena, _ panes: [Pane], in country: Country?) {
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = skyMS
         p.colorAttachments[0].resolveTexture = sky
-        p.colorAttachments[0].loadAction = .dontCare
+        let isWalled = panes.contains { $0.isWalled }
+        p.colorAttachments[0].loadAction = isWalled ? .clear : .dontCare
+        p.colorAttachments[0].clearColor = MTLClearColor(red: Double(look.horizon.x), green: Double(look.horizon.y), blue: Double(look.horizon.z), alpha: 1)
         p.colorAttachments[0].storeAction = .multisampleResolve
         p.depthAttachment.texture = skyDepthMS
         p.depthAttachment.loadAction = .clear
@@ -843,34 +1121,40 @@ final class Renderer {
         let e = c.makeRenderCommandEncoder(descriptor: p)!
         e.label = "Distance"
         var u = look
-        e.setVertexBuffer(arena.buffer, offset: frameAt, index: 2)
-        e.setFragmentBuffer(arena.buffer, offset: frameAt, index: 2)
-        e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
         e.setFragmentTexture(reflectionsNow, index: 5)
-        e.setDepthStencilState(solid)
-        if hidesMiddle {
-            e.setRenderPipelineState(boardPipeline)
-            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        }
         let tipGlow = 0.10 + 0.6 * clamp(1 - abs(look.sunElevation - 0.06) / 0.25) * (1 - look.night)
-        if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena, in: country) }
-        e.setDepthStencilState(readOnly)
-        e.setRenderPipelineState(domePipeline)
-        e.setFragmentTexture(air, index: 0)
-        e.setFragmentTexture(haze, index: 1)
-        e.setFragmentTexture(cloudsSmooth, index: 2)
-        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        landscape.drawLamps(e, far, in: country)
+        for pane in panes where !pane.isWalled {
+            pane.open(e, arena.buffer, [sky.width, sky.height])
+            e.setFragmentBytes(&u, length: MemoryLayout<SkyUniforms>.stride, index: 0)
+            e.setDepthStencilState(solid)
+            if pane.scene.showsTemple {
+                e.setRenderPipelineState(boardPipeline)
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+            if !leftOut.contains(.land) { landscape.draw(e, far, time: look.time, tipGlow: tipGlow, quarry: quarry, air: air, haze: haze, arena, in: country) }
+            e.setDepthStencilState(readOnly)
+            e.setRenderPipelineState(domePipeline)
+            e.setFragmentTexture(air, index: 0)
+            e.setFragmentTexture(haze, index: 1)
+            e.setFragmentTexture(cloudSets[older.set], index: 2)
+            e.setFragmentTexture(cloudSets[newer.set], index: 3)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            landscape.drawLamps(e, far, in: country)
+        }
         e.endEncoding()
 
         func pass(_ target: MTLTexture, _ label: String, _ body: (MTLRenderCommandEncoder) -> Void) {
             let p = MTLRenderPassDescriptor()
             p.colorAttachments[0].texture = target
-            p.colorAttachments[0].loadAction = .dontCare
+            p.colorAttachments[0].loadAction = isWalled ? .clear : .dontCare
             p.colorAttachments[0].storeAction = .store
             clock?.time(p, label)
             let e = c.makeRenderCommandEncoder(descriptor: p)!
             e.label = label
+            if isWalled, let open = panes.first(where: { !$0.isWalled }) {  // and two rows more, for what looks a little further
+                let rows = open.rows(of: target.height).clamped(to: 0..<target.height), from = max(rows.lowerBound - 2, 0)
+                e.setScissorRect(MTLScissorRect(x: 0, y: from, width: target.width, height: min(rows.upperBound + 2, target.height) - from))
+            }
             body(e)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
@@ -880,9 +1164,9 @@ final class Renderer {
             e.setFragmentBytes(&g, length: MemoryLayout<GradeUniforms>.stride, index: 0)
             e.setFragmentTexture(sky, index: 0)
         }
-        // a touch of depth of field: the distance is a little softer than the board
+        // a touch of depth of field: the distance is a little softer than the board. Across, and then down on the way back
         let k = 0.45 * Float(sky.height) / 700
-        for (from, to, d) in [(sky!, skyBlurA!, SIMD2(k / Float(sky.width), 0)), (skyBlurA!, skyBlurB!, SIMD2(0, k / Float(sky.height)))] {
+        for (from, to, d) in [(sky!, skyBlur!, SIMD2(k / Float(sky.width), 0)), (skyBlur!, sky!, SIMD2(0, k / Float(sky.height)))] {
             pass(to, "Soften") { e in
                 var d = d
                 e.setRenderPipelineState(blurPipeline)
@@ -892,13 +1176,13 @@ final class Renderer {
         }
     }
 
-    private func lens(_ c: MTLCommandBuffer, _ g: GradeUniforms, _ memory: MTLBuffer, _ frameAt: Int) {
+    private func lens(_ c: MTLCommandBuffer, _ g: GradeUniforms, _ memory: MTLBuffer, _ panes: [Pane]) {
         let e = compute(c, "Lens")
-        func run(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ out: MTLTexture) {
+        func run(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ out: MTLTexture, rows: Int? = nil) {
             e.setComputePipelineState(p)
             for (i, t) in textures.enumerated() { e.setTexture(t, index: i) }
             let tw = p.threadExecutionWidth
-            e.dispatchThreads(MTLSize(width: out.width, height: out.height, depth: 1), threadsPerThreadgroup: MTLSize(width: tw, height: p.maxTotalThreadsPerThreadgroup / tw, depth: 1))
+            e.dispatchThreads(MTLSize(width: out.width, height: rows ?? out.height, depth: 1), threadsPerThreadgroup: MTLSize(width: tw, height: p.maxTotalThreadsPerThreadgroup / tw, depth: 1))
         }
         var from = colour!
         for (i, t) in glow.enumerated() {
@@ -908,9 +1192,18 @@ final class Renderer {
             from = t
         }
         for i in stride(from: glow.count - 1, to: 0, by: -1) { run(bloomUp, [glow[i], glow[i - 1]], glow[i - 1]) }
-        e.setBuffer(memory, offset: frameAt, index: 0)
-        run(shadeFind, [depth, shadeA], shadeA)
-        run(shadeSmooth, [shadeA, depth, shadeB], shadeB)
+        func shade(_ p: MTLComputePipelineState, _ textures: [MTLTexture], _ out: MTLTexture) {
+            for pane in panes {
+                let rows = pane.rows(of: out.height)
+                var part = SIMD4(lowHalf: pane.frame, highHalf: pane.shown), first = UInt32(rows.lowerBound)
+                e.setBuffer(memory, offset: pane.frameAt, index: 0)
+                e.setBytes(&part, length: 16, index: 1)
+                e.setBytes(&first, length: 4, index: 2)
+                run(p, textures, out, rows: rows.count)
+            }
+        }
+        shade(shadeFind, [depth, shadeA], shadeA)
+        shade(shadeSmooth, [shadeA, depth, shadeB], shadeB)
         e.endEncoding()
     }
 }

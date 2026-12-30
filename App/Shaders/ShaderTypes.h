@@ -82,6 +82,8 @@ struct FrameUniforms {
     vector_float3 skinLight;      // the light that glows through skin
     float pad4;
     vector_float4 meadow;         // the grass on the far side of the forecourt, and how much of it there is
+    vector_float4 nearAcross;     // where the shadow map around the board counts, the light way: from 0 to 1 in both
+    vector_float4 nearDown;
     // lights that burn for a moment, where a rune bursts or a beam runs along the board
     vector_float4 flareCount;     // x: how many there are
     vector_float4 flarePlaces[8]; // their middle, and how far they reach
@@ -145,6 +147,7 @@ struct CarvedMaterial {
     float depth;            // inner clouding of the gems
     int32_t glow;           // 0 none, 1 rune, 2 star rune, 3 keystone, 4 slab
     int32_t displaced;
+    float dropped;          // how many of the finest levels its textures do without
 };
 
 struct ParticleData {
@@ -170,7 +173,7 @@ struct GradeUniforms {
     float fade;
     float headroom;         // how far past white the display can go right now
     float soften;           // 1 when the picture lies out of focus behind a menu
-    float pad0;
+    float span;             // when it still has to be made larger: the brightest light in it, and it is kept as square roots of shares of that
 };
 
 struct SkyUniforms {
@@ -198,6 +201,10 @@ struct SkyUniforms {
     float squeeze;
     vector_float3 cloudLow;
     uint32_t firstRow;
+    float cloudShare;        // how far the older clouds have given way to the newer ones, 0...1
+    float pad0;
+    float pad1;
+    float pad2;
 };
 
 // Limestone on any shape: one baked quarry face, projected from three sides.
@@ -226,7 +233,6 @@ struct BodyData {
     vector_float3 dye;
     float lidWidth;              // half of it
     vector_float3 linen;
-    int32_t first;               // the first of this person's points
     int32_t head;                // slices of the pictures
     int32_t body;
     int32_t wear;

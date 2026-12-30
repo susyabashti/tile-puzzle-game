@@ -7,6 +7,10 @@
 static inline float farSunlight(constant FarUniforms& u, depth2d<float> map, float3 world, float3 n) {
     float4 s = u.shadow * float4(world + n * .15, 1.);
     if (any(abs(s.xy - .5) > .495) || s.z > 1.) return 1.;
+    if (kLight) {
+        const float o = u.shadowTexel * .6, z = s.z - .0012;
+        return .5 * (map.sample_compare(kShadow, s.xy + o, z) + map.sample_compare(kShadow, s.xy - o, z));
+    }
     float lit = 0.;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++) lit += map.sample_compare(kShadow, s.xy + float2(x, y) * u.shadowTexel * .8, s.z - .0012);
@@ -20,7 +24,7 @@ static inline float3 throughFarAir(constant FrameUniforms& frame, constant FarUn
 static inline float3 farShade(constant FrameUniforms& frame, constant FarUniforms& u, thread const Finish& f, float3 world, float3 n, depth2d<float> map,
                               texturecube<float> environment) {
     float3 view = normalize(frame.camera - world);
-    float lit = farSunlight(u, map, world, n), nl = saturate(dot(n, u.light)), nv = clamp(dot(n, view), 1e-3, 1.);
+    float nl = saturate(dot(n, u.light)), lit = nl > 0. ? farSunlight(u, map, world, n) : 1., nv = clamp(dot(n, view), 1e-3, 1.);
     float3 diffuse = f.albedo * (1. - f.metallic), f0 = mix(float3(.04), f.albedo, f.metallic);
     float mips = float(environment.get_num_mip_levels() - 1);
     float3 around = mix(u.ground, u.sky, .5 * n.y + .5) / M_PI_F + environment.sample(kCube, n, level(mips)).rgb * u.environment;
@@ -79,13 +83,13 @@ fragment float4 landFragment(LandOut in [[stage_in]], constant FrameUniforms& fr
                              texturecube<float> environment [[texture(5)]], depth2d<float> shadowMap [[texture(6)]]) {
     float3 w = in.world;
     float bank = abs(w.z - u.river);
-    float3 c = frame.dustColour * (.52 + .62 * fbm(w.xz * .30)) * (.94 + .12 * fbm(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
+    float3 c = frame.dustColour * (.52 + .62 * soft(w.xz * .30)) * (.94 + .12 * soft(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
     // fields along the river, dark mud at its edge
-    float green = sstep(23., 15., bank + 7. * fbm(w.xz * .13)) * step(12., bank + 3.);
-    c = mix(c, mix(float3(.040, .16, .022), float3(.17, .34, .045), fbm(w.xz * float2(.5, 1.4))) * (.6 + .7 * vn(w.xz * float2(2.2, 5.))), green * .95);
+    float green = sstep(23., 15., bank + 7. * soft(w.xz * .13)) * step(12., bank + 3.);
+    c = mix(c, mix(float3(.040, .16, .022), float3(.17, .34, .045), soft(w.xz * float2(.5, 1.4))) * (.6 + .7 * vn(w.xz * float2(2.2, 5.))), green * .95);
     c = mix(c, float3(.12, .075, .04), sstep(14., 11.5, bank) * .8);
     float3 n = normalize(in.normal);
-    float phase = (w.z * 1.5 + w.x * .5) * 2.6 + 9. * fbm(w.xz * .22), ripple = sin(phase) * sstep(3., .8, fwidth(phase));
+    float phase = (w.z * 1.5 + w.x * .5) * 2.6 + 9. * soft(w.xz * .22), ripple = sin(phase) * sstep(3., .8, fwidth(phase));
     n = normalize(n + float3(.10, 0., .30) * ripple * exp(-abs(w.z) * .010) * (1. - green) + float3(1.6, 0., 1.1) * n * float3(1., 0., 1.));
     Finish f = {c, 1., 0., 0., .1, 1., 1., 0., float3(0.)};
     return float4(farShade(frame, u, f, w, n, shadowMap, environment), 1.);
@@ -117,21 +121,21 @@ fragment float4 countryFragment(CountryOut in [[stage_in]], constant SkyUniforms
                                 depth2d<float> shadowMap [[texture(6)]]) {
     float3 w = in.world;
     float2 q = w.xz;
-    float above = w.y - m.level, broad = fbm(q * .30), fine = vn(q * float2(2.2, 4.)), steep = 1. - normalize(in.normal).y;
-    float3 c = m.soil * (.52 + .62 * broad) * (.94 + .12 * fbm(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
+    float above = w.y - m.level, broad = soft(q * .30), fine = vn(q * float2(2.2, 4.)), steep = 1. - normalize(in.normal).y;
+    float3 c = m.soil * (.52 + .62 * broad) * (.94 + .12 * soft(float2(w.x * .12, w.y * 1.7 + w.z * .05)));
     // sand by the water, wet where the waves have been
     float grass = in.cover.x;
-    c = mix(c, m.sand * (.74 + .5 * fbm(q * .4)), sstep(1.15, .35, above) * (1. - grass));
+    c = mix(c, m.sand * (.74 + .5 * soft(q * .4)), sstep(1.15, .35, above) * (1. - grass));
     // grass: broad patches, tufts, and worn places where the soil shows
-    float3 green = mix(m.darkGrass, m.lightGrass, saturate(.62 * fbm(q * .21 + 3.) + .5 * vn(q * float2(1.3, 2.4)) - .06)) * (.55 + .75 * fine);
+    float3 green = mix(m.darkGrass, m.lightGrass, saturate(.62 * soft(q * .21 + 3.) + .5 * vn(q * float2(1.3, 2.4)) - .06)) * (.55 + .75 * fine);
     c = mix(c, green, grass * sstep(.18, .42, broad * .7 + .35 * fine + .35 * grass));
     // fields in strips, some of them ripe, away from the building site
     float strip = patches(float2(w.x * .17 + w.z * .05, w.z * .30) + .35 * vn(q * .35));
     c = mix(c, mix(m.darkGrass * 1.2, float3(.40, .33, .10), strip) * (.6 + .7 * vn(q * float2(2.2, 5.))) * (.8 + .4 * sstep(.0, .2, abs(fract(w.z * 1.1) - .5))), in.cover.z * sstep(-33., -45., w.z));
     // bare rock on the heights and wherever it is steep
-    float layers = fbm(float2(w.x * .10 + w.z * .06, w.y * .9)), bare = sstep(.30, .72, in.cover.y * .75 + broad * .55 + steep * .9 - .30) * step(.01, in.cover.y);
+    float layers = soft(float2(w.x * .10 + w.z * .06, w.y * .9)), bare = sstep(.30, .72, in.cover.y * .75 + broad * .55 + steep * .9 - .30) * step(.01, in.cover.y);
     c = mix(c, m.rock * (.50 + .55 * layers + .35 * vn(q * 1.7)), bare);
-    c = mix(c, mix(m.darkGrass, m.lightGrass, .35) * .8, bare * .7 * sstep(.52, .66, fbm(q * .55 + 7.)) * sstep(.55, .25, steep));  // scrub in the clefts
+    c = mix(c, mix(m.darkGrass, m.lightGrass, .35) * .8, bare * .7 * sstep(.52, .66, soft(q * .55 + 7.)) * sstep(.55, .25, steep));  // scrub in the clefts
     // the edge of the water
     float wet = sstep(.34, .08, above), edge = above - .02 - .17 * vn(q * .75 + sky.time * .02) - .03 * sin(sky.time * .55 + 5. * vn(q * .22));
     c *= 1. - .48 * wet;

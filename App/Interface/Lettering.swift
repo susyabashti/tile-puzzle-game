@@ -62,8 +62,12 @@ final class Lettering {
     /// Once a frame.
     func tidy() {
         clock += 1
-        guard clock % 600 == 0 else { return }
-        words = words.filter { clock - $0.value.used < 1200 }
+        guard clock % 60 == 0 else { return }
+        words = words.filter { key, word in
+            var frames = 1200
+            if case .words(_, .number, _) = key { frames = 120 }  // a running score shows another number in every frame, and none of them twice
+            return clock - word.used < frames
+        }
         if wrapped.count > 200 { wrapped.removeAll() }
     }
 

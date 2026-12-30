@@ -218,7 +218,7 @@ public final class Craneyard: Site {
         return true
     }
     override func takeArrivals() -> [(body: Body, at: Vec3)] {
-        defer { arrivals.removeAll(keepingCapacity: true) }
+        defer { arrivals = [] }
         return arrivals
     }
 

@@ -13,6 +13,10 @@ on:
         description: The kind of machine. macos-26 has an older Xcode, and is for when GitHub has no other free.
         type: choice
         options: [xcode-27, macos-26]
+      release:
+        description: A version such as v0.1, to write a draft of its release. Its tag is made only when somebody publishes the draft.
+      tested:
+        description: Only with a version. The number of an earlier run, whose Mac app then goes into the draft instead of a new one.
 
 # A new push stops the run before it, because an account gets five Macs at once for all its repositories. Runs started by hand never stop each other.
 concurrency:
@@ -28,6 +32,7 @@ env:
 jobs:
   mac:
     name: Mac
+    if: ${{ !inputs.tested }}
     runs-on: ${{ inputs.machine || 'xcode-27' }}  # free for public repositories; labels that end in -large or -xlarge cost money
     timeout-minutes: 40
     steps:
@@ -63,6 +68,7 @@ jobs:
 
   touch:
     name: iPad and iPhone
+    if: ${{ !inputs.tested }}
     runs-on: ${{ inputs.machine || 'xcode-27' }}
     timeout-minutes: 30
     steps:
@@ -81,18 +87,34 @@ jobs:
 
   release:
     name: Draft of a release
-    if: github.ref_type == 'tag'
-    needs: [mac, touch]
+    needs: mac  # GitHub publishes only the Mac app, so a release doesn't wait for the one for iPhone and iPad
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || inputs.release) && (needs.mac.result == 'success' || inputs.tested) }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.release || github.ref_name }}
+      RUN: ${{ inputs.tested || github.run_id }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look at the run that the app comes from
+        run: |
+          [[ $VERSION =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::$VERSION is not a version such as v0.1"; exit 1; }
+          [[ $RUN =~ ^[0-9]+$ ]] || { echo "::error::$RUN is not the number of a run"; exit 1; }
+          run=repos/$GITHUB_REPOSITORY/actions/runs/$RUN
+          test "$(gh api "$run/jobs" --jq '.jobs[] | select(.name == "Mac").conclusion')" = success || { echo "::error::The Mac app of run $RUN has not passed"; exit 1; }
+          echo "COMMIT=$(gh api "$run" --jq .head_sha)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
           name: mac
+          path: app
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
       - name: Write the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          mv SevenWonders-mac.zip Wonders-Reborn-mac.zip
-          gh release create "$GITHUB_REF_NAME" Wonders-Reborn-mac.zip --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Wonders Reborn ${GITHUB_REF_NAME#v}"
+          mv app/SevenWonders-mac.zip Wonders-Reborn-mac.zip
+          gh release create "$VERSION" Wonders-Reborn-mac.zip --draft --target "$COMMIT" --title "Wonders Reborn ${VERSION#v}" --notes-file Tools/github/release-notes.md

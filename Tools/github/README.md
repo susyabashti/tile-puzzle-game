@@ -44,4 +44,15 @@ phone --phone --size 1284x2778 --screen play,strike'
 
 ## Make a release
 
-Push a tag such as `v0.1`. When the apps are built and all levels play to their end, GitHub writes a draft of a release with the Mac app. It is public only after somebody presses Publish.
+1. Write what is new into `Tools/github/release-notes.md`.
+2. Start a run by hand. It plays all 49 levels.
+3. If its Mac job passed, make a draft from exactly that app, with the number of the run:
+
+```
+gh api -X POST repos/susyabashti/tile-puzzle-game/actions/workflows/build.yml/dispatches -f ref=BRANCH \
+  -f 'inputs[release]=v0.1' -f 'inputs[tested]=RUN'
+```
+
+Without `tested`, it builds and tests a new app first. Pushing a tag such as `v0.1` does the same. The draft is seen only by people who may write to this repository, until somebody presses Publish. That is also when GitHub makes the tag.
+
+The app is not notarised by Apple, which needs a paid developer account, so macOS warns whoever downloads it. The notes say how to open it.

@@ -73,13 +73,13 @@ def build(H, seed=4):
         out[k] = (H.out(np.concatenate(V)), np.concatenate(F), np.concatenate(C))
     return out
 def wreath(H, rng=np.random.default_rng(8)):
-    """Laurel: two branches from behind that end over the temples, leaves in pairs."""
+    """Laurel: two branches from behind that meet over the forehead, clear of the curls, leaves in pairs."""
     ey = (H.eye['l'] + H.eye['r']) / 2; V, F, k = [], [], 0; stem = []
     for s in (-1, 1):
-        a = np.linspace(2.9, .50, 40); rx, rz = .098, .118; c = A(0, ey[1] + .060, ey[2] - .078); p = np.stack([s * rx * np.sin(a), .012 * np.sin(a * 1.1) + .016 * np.cos(a), rz * np.cos(a)], 1) + c; p = H.keep(p, .024); p = H.keep(p, .024); stem.append(H.out(p))
+        a = np.linspace(2.9, .17, 52); rx, rz = .112, .139; c = A(0, ey[1] + .060, ey[2] - .078); p = np.stack([s * rx * np.sin(a), .012 * np.sin(a * 1.1) + .016 * np.cos(a), rz * np.cos(a)], 1) + c; p = H.keep(p, .034); p = H.keep(p, .034); stem.append(H.out(p))
         t = unit(np.gradient(p, axis=0)); n = unit((p - c) * A(1, .0, 1))
-        for i in range(3, 39, 2):
+        for i in range(3, 51, 2):
             for side in (-1, 1, 0):
-                up_ = np.cross(t[i], n[i]); d = unit(t[i] * .9 + up_ * side * .62 + n[i] * (.22 + .25 * rng.random() + .25 * (side == 0)) + rng.normal(0, .05, 3)); ln = rng.uniform(.036, .046) * (1 if i > 4 else .7); w = ln * .25; u = unit(np.cross(d, n[i])); m = np.cross(u, d); m = m if m @ n[i] > 0 else -m; q = np.linspace(0, 1, 12); wd = w * np.sin(np.pi * q ** .75) ** .85; bend = -.22 * ln * q ** 2; r5 = np.linspace(-1, 1, 7)
+                up_ = np.cross(t[i], n[i]); d = unit(t[i] * .9 + up_ * side * .62 + n[i] * (.22 + .25 * rng.random() + .25 * (side == 0)) + rng.normal(0, .05, 3)); ln = rng.uniform(.040, .050) * (1 if 4 < i < 45 else .75); w = ln * .25; u = unit(np.cross(d, n[i])); m = np.cross(u, d); m = m if m @ n[i] > 0 else -m; q = np.linspace(0, 1, 12); wd = w * np.sin(np.pi * q ** .75) ** .85; bend = -.22 * ln * q ** 2; r5 = np.linspace(-1, 1, 7)
                 P = np.concatenate([p[i] + np.outer(q * ln, d) + np.outer(bend, m) + np.outer(wd * e, u) + np.outer(wd * (.30 * abs(e) - .16 * (e == 0)) + .0009, m) for e in r5]); V.append(P); F += [[k + a_ * 12 + j, k + a_ * 12 + j + 1, k + a_ * 12 + j + 13, k + a_ * 12 + j + 12] for a_ in range(6) for j in range(11)]; k += 84
     return H.out(np.concatenate(V)), np.array(F), stem

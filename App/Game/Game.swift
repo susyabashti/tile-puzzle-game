@@ -1327,10 +1327,10 @@ final class Game {
         steadyFlares(&s.flares)
         Flares.keepBrightest(&s.flares)
     }
-    /// Where a keystone shows its face, once it is set.
+    /// Where a keystone shows its face, once it is set. The casing of the pyramid closes over those in the steps.
     private func honour(_ slot: Int) -> SIMD3<Float>? {
         switch model {
-        case .pyramid(let pyramid, _): pyramid.world(pyramid.slots[slot].at + [0, 0, Worksite.stone(pyramid.slots[slot].course) / 2 - 0.01])
+        case .pyramid(let pyramid, let drawing): pyramid.slots[slot].course >= drawing.courses(pyramid) ? nil : pyramid.world(pyramid.slots[slot].at + [0, 0, Worksite.stone(pyramid.slots[slot].course) / 2 - 0.01])
         case .wonder(let yard, _): yard.honours.first { $0.slot == slot }.map { yard.world($0.at + [0, 0.29, 0.15]) }
         }
     }

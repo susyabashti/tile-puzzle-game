@@ -141,7 +141,7 @@ final class SiteModel {
     }
 
     /// How many courses, from the ground, the casing has not closed over yet.
-    private func courses(_ site: Worksite) -> Int {
+    func courses(_ site: Worksite) -> Int {
         guard site.casing > 0, let p = parts?.pieces.first(where: { $0.stage == 3 }) else { return Worksite.courses }
         let edge = Self.edge(of: shapes[p.shape], site.casing)
         return (0..<Worksite.courses).count { Worksite.floor($0) < edge }

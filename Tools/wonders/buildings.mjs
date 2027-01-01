@@ -9,8 +9,8 @@ import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url
 const here = path.dirname(fileURLToPath(import.meta.url)), from = process.argv[2] || path.join(here, 'models/out'), target = process.argv[3] || path.join(here, '../../App/Resources/Buildings.pack'), only = process.argv.slice(4);
 await S.ready; await E.ready; const V = (p, k) => [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]], clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 
-/// How far a surface may move, in cells of the board, for a Mac, a tablet, and a phone: about a third of a pixel each.
-const ERRORS = [.0022, .0045, .012];
+/// How far a surface may move, in cells of the board, for a Mac, a tablet, and a phone: about a third of a pixel each, before the finished wonder.
+const ERRORS = [.0022, .0045, .007];
 /// What the shader has to know about a surface beyond its colour, roughness and metal. The same numbers stand in Built.metal.
 const KIND = { plain: 0, brick: 1, glow: 2, water: 3, leaf: 4, marble: 5, rough: 6 };
 const kind = m => {
@@ -22,14 +22,15 @@ const kind = m => {
 
 /// For each building: its scale in the game, how far it reaches, and which level a mesh belongs to. Most carry the number of their level in their
 /// name. `split`: a mesh that several levels build, by height: [level, up to this height] one after the other. `copies`: the same for the copies of a
-/// mesh that stand on several floors, each of which goes up as a whole.
+/// mesh that stand on several floors, each of which goes up as a whole. `even`: large flat walls of blocks, on which the phone's plainest version would
+/// show as dark corners, so phones draw the tablet's.
 const words = (...l) => n => l.findIndex(r => r.test(n));
 const numbered = n => +n[0] - 1;
 const BUILDINGS = {
   // The pyramid itself is laid stone by stone (Worksite.swift). Here is what comes with it: 0 the platform, 1 the obelisks, 2 what appears at the
   // very end: the casing first (it comes down from the top), then the gate and its statues.
   giza: {
-    scale: .94, shift: [0, 0, .80], skip: /^(core|people)/, whole: true,
+    scale: .94, shift: [0, 0, .80], skip: /^(core|people)/, whole: true, even: /^casing/,
     level: words(/^podium/, /^obelisk/, /^(stair|temple|lotus|door|flags|king|throne|sphinx|brazier|flame)/, /^casing/, /^(frieze|capstone)/),
   },
   babylon: { scale: .82, level: numbered, skip: /mist/, copies: [[/^2 (merlon|small lion)/, [[1, 4.5], [3, 9], [4, 99]]]] },
@@ -87,22 +88,23 @@ function weld({ p, n, look, i }) {
   const P = new Float32Array(keep.length * 3), N = new Float32Array(keep.length * 3), L = new Uint8Array(keep.length * 7), I = []; keep.forEach((v, w) => { P.set(V(p, v), w * 3); N.set(V(n, v), w * 3); L.set(look.subarray(v * 7, v * 7 + 7), w * 7); });
   for (let t = 0; t < i.length; t += 3) { const [a, b, c] = [to[i[t]], to[i[t + 1]], to[i[t + 2]]]; if (a !== b && b !== c && c !== a) I.push(a, b, c); } return { p: P, n: N, look: L, i: new Uint32Array(I) };
 }
-/// Leaves are too small to be made plainer one by one. Tablets and phones draw every second or fourth of them, and those larger.
+/// Leaves are too small to be made plainer one by one. Tablets and phones draw every second or third of them, and those larger. What they grow on (the
+/// trunk, or the dark heart of a bush) is no leaf: it stays as it is.
 function thin(g, leaves, step, grow) {
   const n = g.p.length / 3, up = Int32Array.from({ length: n }, (_, v) => v), root = v => { while (up[v] !== v) v = up[v] = up[up[v]]; return v; }, places = new Map(), same = v => { const k = V(g.p, v).map(x => x.toFixed(4)).join(); if (!places.has(k)) places.set(k, v); return places.get(k); };
   for (const v of new Set(leaves)) up[root(v)] = root(same(v)); for (let t = 0; t < leaves.length; t += 3) { up[root(leaves[t])] = root(leaves[t + 1]); up[root(leaves[t + 1])] = root(leaves[t + 2]); }
   const whole = new Map(); for (const v of new Set(leaves)) { const r = root(v); if (!whole.has(r)) whole.set(r, []); whole.get(r).push(v); }
-  const moved = new Map(), P = [...g.p], N = [...g.n], L = [...g.look]; let k = 0;
-  for (const [, list] of whole) { if (k++ % step) continue; const c = [0, 1, 2].map(a => list.reduce((s, v) => s + g.p[v * 3 + a], 0) / list.length); for (const v of list) { moved.set(v, P.length / 3); P.push(...V(g.p, v).map((x, a) => c[a] + (x - c[a]) * grow)); N.push(...V(g.n, v)); L.push(...g.look.subarray(v * 7, v * 7 + 7)); } }
+  const span = l => Math.hypot(...[0, 1, 2].map(a => { let lo = 9e9, hi = -9e9; for (const v of l) { lo = Math.min(lo, g.p[v * 3 + a]); hi = Math.max(hi, g.p[v * 3 + a]); } return hi - lo; })), large = span(leaves) * .3, moved = new Map(), P = [...g.p], N = [...g.n], L = [...g.look]; let k = 0;
+  for (const [, list] of whole) { if (span(list) > large) { for (const v of list) moved.set(v, v); continue; } if (k++ % step) continue; const c = [0, 1, 2].map(a => list.reduce((s, v) => s + g.p[v * 3 + a], 0) / list.length); for (const v of list) { moved.set(v, P.length / 3); P.push(...V(g.p, v).map((x, a) => c[a] + (x - c[a]) * grow)); N.push(...V(g.n, v)); L.push(...g.look.subarray(v * 7, v * 7 + 7)); } }
   g.p = new Float32Array(P); g.n = new Float32Array(N); g.look = new Uint8Array(L); const out = []; for (let t = 0; t < leaves.length; t += 3) { const c = [0, 1, 2].map(j => moved.get(leaves[t + j])); if (c.every(v => v !== undefined)) out.push(...c); } return out;
 }
 /// Three ever plainer versions of a shape, whose points are sorted so that each uses the first ones of the list. `size`: how large it stands at most.
-function plainer(g, size) {
+function plainer(g, size, isEven) {
   const isLeaf = t => g.look[g.i[t] * 7 + 6] === KIND.leaf, leaves = [], rest = []; for (let t = 0; t < g.i.length; t += 3) (isLeaf(t) ? leaves : rest).push(g.i[t], g.i[t + 1], g.i[t + 2]);
-  const green = [leaves, [], []]; if (leaves.length) { green[1] = thin(g, leaves, 2, 1.35); green[2] = thin(g, leaves, 4, 1.8); }
+  const green = [leaves, [], []]; if (leaves.length) { green[1] = thin(g, leaves, 2, 1.35); green[2] = thin(g, leaves, 3, 1.6); }
   const n = g.p.length / 3, traits = new Float32Array(n * 7); for (let v = 0; v < n; v++) { traits.set(V(g.n, v), v * 7); for (let k = 0; k < 3; k++) traits[v * 7 + 3 + k] = g.look[v * 7 + k] / 255; traits[v * 7 + 6] = g.look[v * 7 + 6]; }
   const levels = []; let last = new Uint32Array(rest);
-  for (const [k, e] of ERRORS.entries()) { const err = e / size, w = [err, err, err, err * 5, err * 5, err * 5, 1]; if (last.length) [last] = S.simplifyWithAttributes(last, g.p, 3, traits, 7, w, null, 0, err, ['ErrorAbsolute', 'Prune', 'Permissive']); levels.push(new Uint32Array([...last, ...green[k]])); }
+  for (const [k, e] of ERRORS.entries()) { const err = (isEven ? Math.min(e, ERRORS[1]) : e) / size, w = [err, err, err, err * 5, err * 5, err * 5, 1]; if (last.length) [last] = S.simplifyWithAttributes(last, g.p, 3, traits, 7, w, null, 0, err, ['ErrorAbsolute', 'Prune', 'Permissive']); levels.push(new Uint32Array([...last, ...green[k]])); }
   const order = new Int32Array(n).fill(-1), old = []; const out = [];
   for (const l of levels.toReversed()) { const i = l.length ? tidy(l, n) : l, j = new Uint32Array(i.length); for (let t = 0; t < i.length; t++) { const v = i[t]; if (order[v] < 0) { order[v] = old.length; old.push(v); } j[t] = order[v]; } out.unshift({ i: j, points: old.length }); }
   return { levels: out, old };
@@ -130,7 +132,7 @@ function build(name, b) {
     // what stands in one place only is stored where it stands; copies are stored once, in the space of the model
     const joined = join(g.list.map(mesh => ({ mesh, m: g.single ? mesh.at[0] : null }))), places = g.single ? [{ at: [0, 0, 0], size: [1, 1, 1], turn: [0, 0, 0] }] : g.at.map(undo);
     if (places.some(p => !p)) throw new Error(`${name}: "${g.name}" stands askew`);
-    const size = Math.max(...places.flatMap(p => p.size.map(Math.abs))), { levels, old } = plainer(joined, size), lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; if (!levels[0].i.length) { console.log('   nothing left of', g.name); continue; }
+    const size = Math.max(...places.flatMap(p => p.size.map(Math.abs))), { levels, old } = plainer(joined, size, b.even?.test(g.list[0].name)), lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; if (!levels[0].i.length) { console.log('   nothing left of', g.name); continue; }
     for (const v of old) V(joined.p, v).forEach((x, k) => { lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); });
     let id = g.name.replace(/\.\d+$/, ''); while (used.has(id)) id += '+'; used.add(id); levels.forEach((l, k) => tell[k] += l.i.length / 3 * places.length);
     const shape = shapes.push({ name: id, joined, levels, old, lo, hi }) - 1, high = hi[1] - lo[1];

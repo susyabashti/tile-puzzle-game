@@ -15,13 +15,13 @@ play() {
         "$game" "$@"
     fi
 }
-play --frames "$out/giza" --size 3456x2234 --level 1 --play --at 2,12 --day 0.05,0.55,1
-play --frames "$out/rhodes" --size 1728x1117 --level 38 --play --at 6,14 --day 0.3,0.75
+for w in 1 2 3 4 5 6 7; do  # every wonder when it is finished, as Macs, tablets and phones draw it
+    play --frames "$out/mac$w" --size 3456x2234 --wonder $w --screen wonder-done --hour 0.3
+    play --frames "$out/tablet$w" --tablet --size 2048x2732 --wonder $w --screen wonder-done --hour 0.3
+    play --frames "$out/phone$w" --phone --size 1284x2778 --wonder $w --screen wonder-done --hour 0.3
+done
+play --frames "$out/level21" --size 3456x2234 --level 21 --play --at 2,12 --day 0.3
+play --frames "$out/level38" --size 1728x1117 --level 38 --play --at 6,14 --day 0.3,0.75
 play --frames "$out/crew" --size 1728x1117 --level 10 --play --view crew --at 5,12 --day 0.55
 play --frames "$out/screens" --size 1728x1117 --screen all
-play --frames "$out/olympia" --size 3456x2234 --wonder 4 --screen stages,wonder-done
 play --record-sound "$out/level10.wav" 60 --level 10 | tail -2
-play --frames "$out/upright" --size 1206x2622 --screen play,strike,wonder-done
-# as on a phone, by the light way of drawing, which the build before does not know
-play --frames "$out/phone1" --phone --size 1284x2778 --level 1 --play --at 2,12 --day 0.05,0.55,1
-play --frames "$out/phone38" --phone --size 1284x2778 --level 38 --play --at 14 --day 0.3

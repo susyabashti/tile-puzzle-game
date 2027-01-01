@@ -15,7 +15,7 @@ struct BuiltBox {
     packed_float3 size;
 };
 // What a surface is made of, beyond its colour. The same numbers stand in buildings.mjs.
-constant int kBrick = 1, kGlow = 2, kWater = 3, kLeaf = 4, kMarble = 5, kRough = 6;
+enum : int { kBrick = 1, kGlow, kWater, kLeaf, kMarble, kRough };
 
 struct BuiltOut {
     float4 position [[position]];

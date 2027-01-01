@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  BEFORE: f4eb5fd9004fbda591e9a3f3a5341a6845614712
+  BEFORE: 803d9d18171bb09395f65f5a0967c2b7057340b4
 
 jobs:
   compare:
@@ -37,7 +37,7 @@ jobs:
           if [ ! -d before.app ]; then
             git worktree add before $BEFORE
             build before
-            cp -R before/build/Build/Products/Release/SevenWonders.app before.app
+            cp -R "before/build/Build/Products/Release/Wonders Reborn.app" before.app
           fi
           build .
       - name: Draw

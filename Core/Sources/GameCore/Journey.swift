@@ -23,12 +23,12 @@ public enum Wonder: Int, CaseIterable, Codable, Sendable {
     public var stages: [Stage] {
         let s: [String] = [
             ["The foundation", "The first courses+", "The queen\u{2019}s chamber", "The grand gallery", "The king\u{2019}s chamber", "The upper courses+", "The golden capstone"],
-            ["The vaults+", "The first terrace", "The great stairs+", "The second terrace", "The water screws+", "The upper gardens+", "The crown of palms"],
-            ["The marble steps+", "The first columns+", "The inner court", "The carved drums+", "The long beams+", "The pediment", "The goddess Artemis"],
-            ["The temple floor", "The cedar throne", "The golden robe", "The ivory arms+", "The sceptre", "The face of Zeus", "The olive crown"],
-            ["The podium", "The stone lions+", "The colonnade", "The battle frieze", "The stepped roof", "The great statues+", "The marble chariot"],
-            ["The marble base", "The iron frame", "The bronze legs+", "The bronze body", "The mighty arms+", "The face of Helios", "The crown of rays"],
-            ["The harbour rock", "The square tower", "The long ramp", "The octagon", "The round tower", "The mirror", "The great fire"],
+            ["The lower vaults+", "The first terrace", "The great gate", "The second terrace", "The golden roof", "The waterfalls+", "The hanging gardens+"],
+            ["The marble steps+", "The front columns+", "The goddess Artemis", "The side columns+", "The long beams+", "The pediment", "The golden ornaments+"],
+            ["The temple floor", "The marble columns+", "The temple walls+", "The cedar throne", "The golden backrest", "The ivory Zeus", "The thunderbolt"],
+            ["The marble court", "The golden gate", "The battle frieze", "The colonnade", "The stepped roof", "The great statues+", "The golden chariot"],
+            ["The harbour mole", "The marble drum", "The beacons+", "The bronze legs+", "The golden body", "The mighty arms+", "The crown of rays"],
+            ["The harbour rock", "The fortress", "The long ramp", "The square tower", "The octagon", "The great fire", "The golden dome"],
         ][rawValue]
         return s.map { $0.hasSuffix("+") ? Stage(name: String($0.dropLast()), isPlural: true) : Stage(name: $0, isPlural: false) }
     }

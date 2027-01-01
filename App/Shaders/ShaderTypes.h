@@ -217,7 +217,7 @@ struct StoneMaterial {
     float tone;
     float pits;
     int32_t worn;            // 1 for unit blocks with worn edges
-    float cut;               // casing: everything below this height is still missing
+    float pad3;
     float pad0;
     float pad1;
     float pad2;

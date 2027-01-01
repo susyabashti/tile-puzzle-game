@@ -1,6 +1,7 @@
 import Foundation
 
-/// The shapes and the plans of the six wonders after the pyramid, as Tools/wonders packed them.
+/// The wonders and their landscapes, as Tools/wonders packed them: one file holds the land around each and the yard with its crane,
+/// the other the finished buildings, piece by piece.
 public struct WonderBook: Sendable {
     /// How a kind of stone is cut and worn, and its colour while the wonder is still being built.
     public struct Stuff: Sendable {
@@ -17,8 +18,18 @@ public struct WonderBook: Sendable {
         /// Where in the file the places, normals, colours and corners begin.
         public let places, normals, paint, indices: Int
         public var hasWideIndices: Bool { points > 65_535 }
+        /// Only for what belongs to a building, which lies in the other file: three ever plainer versions, for Macs, tablets and phones.
+        /// Each uses the first points of the list, 16 bytes to a point from `places` on, as the shader reads them.
+        public let levels: [Level]
+        public var isBuilt: Bool { !levels.isEmpty }
     }
-    public let data: Data
+    public struct Level: Sendable {
+        public let points, corners, indices: Int
+        public var hasWideIndices: Bool { points > 65_536 }
+    }
+    public static let pointSize = 16
+    /// The file with the land, and the one with the buildings.
+    public let data, buildings: Data
     public let stuffs: [Stuff]
     public let shapes: [Shape]
     private let plans: [String: WonderPlan]
@@ -28,27 +39,30 @@ public struct WonderBook: Sendable {
     /// The land the wonder stands in.
     public func region(_ w: Wonder) -> WonderRegion? { regions[w.place.lowercased()] }
 
-    public init?(_ data: Data) {
-        var r = Reader(data: data)
-        guard data.count > 16, r.whole() == 0x3144_4E57 else { return nil }
-        let kinds = r.whole(), forms = r.whole(), wonders = r.whole()
+    public init?(land data: Data, buildings: Data) {
+        var r = Reader(data: data), b = Reader(data: buildings)
+        guard data.count > 16, buildings.count > 16, r.whole() == 0x3344_4E57, b.whole() == 0x3244_4E57 else { return nil }
+        let kinds = r.whole(), forms = r.whole()
         stuffs = (0..<kinds).map { _ in Stuff(scale: r.real(), bump: r.real(), dust: r.real(), roughness: r.real(), tone: r.real(), pits: r.real(), raw: r.point()) }
         var shapes: [Shape] = []
         for _ in 0..<forms {
             let name = r.text(), isPainted = r.whole() == 1, n = r.whole(), corners = r.whole(), low = r.point(), high = r.point()
             let places = r.skip(n * 6), normals = r.skip(n * 3), paint = isPainted ? r.skip(n * 5) : 0, indices = r.skip(corners * (n > 65_535 ? 4 : 2))
-            shapes.append(Shape(name: name, isPainted: isPainted, low: low, high: high, points: n, corners: corners, places: places, normals: normals, paint: paint, indices: indices))
+            shapes.append(Shape(name: name, isPainted: isPainted, low: low, high: high, points: n, corners: corners, places: places, normals: normals, paint: paint, indices: indices, levels: []))
+        }
+        let own = b.whole(), wonders = b.whole()
+        for _ in 0..<own {
+            let name = b.text(), low = b.point(), high = b.point(), sizes = (0..<3).map { _ in (b.whole(), b.whole()) }, places = b.skip(sizes[0].0 * Self.pointSize)
+            let levels = sizes.map { n, corners in Level(points: n, corners: corners, indices: b.skip(corners * (n > 65_536 ? 4 : 2))) }
+            shapes.append(Shape(name: name, isPainted: true, low: low, high: high, points: sizes[0].0, corners: sizes[0].1, places: places, normals: 0, paint: 0, indices: 0, levels: levels))
         }
         var plans: [String: WonderPlan] = [:]
         for _ in 0..<wonders {
-            let name = r.text(), top = r.real(), half = r.real(), front = r.real(), count = r.whole(), flames = r.whole()
-            let fires = (0..<flames).map { _ in WonderPlan.Fire(stage: r.whole(), at: r.point(), size: r.real()) }
+            let name = b.text(), top = b.real(), half = b.real(), front = b.real(), count = b.whole(), flames = b.whole()
+            let fires = (0..<flames).map { _ in WonderPlan.Fire(stage: b.whole(), at: b.point(), size: b.real()) }
             let pieces = (0..<count).map { _ -> WonderPlan.Piece in
-                let head = r.whole(), shape = shapes[head >> 8 & 255], stuff = head >> 16 & 255, at = r.point(), size = r.point(), turn = r.point(), tint = r.point(), vary = r.real()
-                let from = r.real(), to = r.real()
-                return WonderPlan.Piece(
-                    stage: head & 255, shape: head >> 8 & 255, stuff: stuff == 255 ? nil : stuff, at: at, size: size, turn: turn, tint: tint, vary: vary,
-                    part: head >> 24 & 1 == 1 ? (from, to) : nil, isLast: head >> 25 & 1 == 1, of: shape)
+                let head = b.whole(), number = forms + b.whole(), at = b.point(), size = b.point(), turn = b.point(), from = b.real(), to = b.real()
+                return WonderPlan.Piece(stage: head & 255, shape: number, at: at, size: size, turn: turn, part: head >> 8 & 1 == 1 ? (from, to) : nil, isLast: head >> 9 & 1 == 1, of: shapes[min(number, shapes.count - 1)])
             }
             plans[name] = WonderPlan(top: top, half: half, front: front, fires: fires, pieces: pieces)
         }
@@ -57,9 +71,9 @@ public struct WonderBook: Sendable {
             let name = r.text()
             regions[name] = WonderRegion(&r)
         }
-        guard r.isGood else { return nil }
+        guard r.isGood, b.isGood else { return nil }
         self.regions = regions
-        self.data = data
+        (self.data, self.buildings) = (data, buildings)
         self.shapes = shapes
         self.plans = plans
     }
@@ -164,28 +178,24 @@ extension WonderRegion.Ship {
     }
 }
 
-/// One wonder as a list of pieces, in the order in which they are put up.
+/// One wonder as a list of pieces, in the order in which they are put up. The pyramid's are only what comes with it: its stones are laid by hand.
 public struct WonderPlan: Sendable {
     public struct Piece: Sendable {
         /// The level that brings it.
         public let stage: Int
         public let shape: Int
-        /// Which stone it is made of; nothing when the shape has its own colours.
-        public let stuff: Int?
         public let at, size: Vec3
         /// Around x, y and z: first z, then x, then y.
         public let turn: Vec3
-        public let tint: Vec3
-        public let vary: Float
-        /// For a statue that rises in courses: this one goes from one share of its height to another.
+        /// For something that rises in courses: this one goes from one share of its height to another.
         public let part: (from: Float, to: Float)?
         /// The one that completes the wonder.
         public let isLast: Bool
         /// The room it takes up, in the site's own space.
         public let low, high: Vec3
 
-        init(stage: Int, shape: Int, stuff: Int?, at: Vec3, size: Vec3, turn: Vec3, tint: Vec3, vary: Float, part: (Float, Float)?, isLast: Bool, of s: WonderBook.Shape) {
-            (self.stage, self.shape, self.stuff, self.at, self.size, self.turn, self.tint, self.vary, self.part, self.isLast) = (stage, shape, stuff, at, size, turn, tint, vary, part, isLast)
+        init(stage: Int, shape: Int, at: Vec3, size: Vec3, turn: Vec3, part: (Float, Float)?, isLast: Bool, of s: WonderBook.Shape) {
+            (self.stage, self.shape, self.at, self.size, self.turn, self.part, self.isLast) = (stage, shape, at, size, turn, part, isLast)
             let t = Self.turned(turn)
             var a = Vec3(repeating: .infinity), b = -a
             for i in 0..<8 {

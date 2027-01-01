@@ -56,7 +56,9 @@ extension Crew {
         w.sideways += clamp(sideways - w.sideways, -2.4 * dt, 2.4 * dt)
         if want > 0.05 || length(w.velocity) > 0.2 { w.facing = atan2(way.x, way.z) }
         w.velocity = ahead * w.forward + left * w.sideways
-        let stride = w.velocity * dt, gain = clamp(dot(stride, direct), 0, l), rise = (goal.y - w.at.y) / max(l, 0.001)
+        // the ramp may have risen since the way was laid out
+        let floor = site.height(at: goal) ?? goal.y
+        let stride = w.velocity * dt, gain = clamp(dot(stride, direct), 0, l), rise = (floor - w.at.y) / max(l, 0.001)
         let slope = l > 0.3 ? rise : w.slope * 0.9
         w.slope += (slope - w.slope) * (1 - exp(-9 * dt))
         w.at += stride

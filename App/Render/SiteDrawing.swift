@@ -27,7 +27,7 @@ final class SiteDrawing {
         fileprivate var stones: [Run] = []
         fileprivate var ramp = 0, rampCount = 0, rampPlace = 0
         fileprivate var painted: [Thing] = []
-        fileprivate var casing: Run?
+        fileprivate var capstones: Thing?
         /// What the next level brings.
         fileprivate var nextStones, nextCapstone: Thing?
         fileprivate var fixed: [Run] = []
@@ -37,15 +37,17 @@ final class SiteDrawing {
             stones.removeAll(keepingCapacity: true)
             painted.removeAll(keepingCapacity: true)
             fixed.removeAll(keepingCapacity: true)
-            (ramp, rampCount, rampPlace, casing, nextStones, nextCapstone) = (0, 0, 0, nil, nil, nil)
+            (ramp, rampCount, rampPlace, capstones, nextStones, nextCapstone) = (0, 0, 0, nil, nil, nil)
         }
     }
 
     private let device: MTLDevice
-    private let stone, paintedStone, casing, painted: MTLRenderPipelineState
-    private let ghostStone, ghostPainted, ghostStoneDepth, ghostPaintedDepth: MTLRenderPipelineState
-    private let stoneShadow, paintedShadow: MTLRenderPipelineState
-    private let block, bed, casingShape, capstone, sleeper, crane, line, bowl, coals: Mesh
+    private let stone, paintedStone, painted, built: MTLRenderPipelineState
+    private let ghostStone, ghostBuilt, ghostStoneDepth, ghostBuiltDepth: MTLRenderPipelineState
+    private let stoneShadow, paintedShadow, builtShadow: MTLRenderPipelineState
+    /// The golden top, and a plainer one for its shadow.
+    private let capstone: (mesh: Mesh, plain: Mesh)?
+    private let block, bed, sleeper, crane, line, bowl, coals: Mesh
     private var fixed: [Run] = []
     private var fixedPainted: [Thing] = []
     /// The last frame's list, whose memory is filled again.
@@ -55,22 +57,28 @@ final class SiteDrawing {
         device = kit.device
         stone = try kit.scene("stoneVertex", "stoneFragment")
         paintedStone = try kit.scene("paintedStoneVertex", "stoneFragment")
-        casing = try kit.scene("stoneVertex", "casingFragment")
         painted = try kit.scene("paintedVertex", "paintedFragment")
+        built = try kit.scene("builtVertex", "builtFragment")
         ghostStone = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .over)
-        ghostPainted = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .over)
+        ghostBuilt = try kit.scene("ghostBuiltVertex", "ghostFragment", blend: .over)
         ghostStoneDepth = try kit.scene("ghostStoneVertex", "ghostFragment", blend: .hidden)
-        ghostPaintedDepth = try kit.scene("ghostPaintedVertex", "ghostFragment", blend: .hidden)
+        ghostBuiltDepth = try kit.scene("ghostBuiltVertex", "ghostFragment", blend: .hidden)
         stoneShadow = try kit.shadow("stoneShadow")
         paintedShadow = try kit.shadow("paintedShadow")
+        builtShadow = try kit.shadow("builtShadow")
         block = Solid.block(worn: 0.045).mesh(device)
         bed = Solid.block(worn: 0.01).mesh(device)
-        // the casing is a shell a little larger than the steps
-        casingShape = Solid.pyramid(half: 7 * Worksite.stone + 0.144, height: Worksite.apex + 0.2).mesh(device)
-        capstone = Props.capstone(half: Worksite.stone + 0.035, height: Worksite.apex - Float(Worksite.courses) * Worksite.courseHeight + 0.02).mesh(device)
+        // stored where it stands on the pyramid, but it is carried there first: its foot goes to the ground
+        capstone = Wonders.book.flatMap { book in
+            book[.giza]?.pieces.first { $0.stage == 4 }.map { p in
+                let s = book.shapes[p.shape], pair = WonderShapes.built(s, in: book, kit.device), low = SIMD3((s.low.x + s.high.x) / 2, s.low.y, (s.low.z + s.high.z) / 2)
+                func grounded(_ m: Mesh) -> Mesh { var m = m; for k in 0..<3 { m.box[k] -= low[k] }; return m }
+                return (grounded(pair.mesh), grounded(pair.plain))
+            }
+        }
         sleeper = Props.sleeper().mesh(device)
         crane = Props.crane().mesh(device)
-        line = Props.surveyLine(Worksite.half(0) + 0.30).mesh(device)
+        line = Props.surveyLine(Worksite.platformHalf + 0.25).mesh(device)
         bowl = Props.bowl().mesh(device)
         coals = Props.coals().mesh(device)
         furnish()
@@ -123,11 +131,14 @@ final class SiteDrawing {
         paint(coals, bowls.lazy.map { InstanceData(.place($0.at, size: SIMD3(repeating: $0.size)), glow: $0.heat) }, near: true)
         for r in fixed where r.isEgyptian ? s.isThere : forecourt { out.fixed.append(r) }
         if forecourt { out.painted += fixedPainted }
-        paint(capstone, s.capstones.lazy.map { InstanceData($0, glow: goldGlow) }, near: true)
+        if let capstone, !s.capstones.isEmpty {
+            let list = s.capstones.map { InstanceData($0, glow: goldGlow) }
+            out.capstones = Thing(mesh: capstone.mesh, memory: memory, offset: arena.push(list), count: list.count)
+        }
         guard s.isThere else { return }
 
         let limestone = SIMD3<Float>(0.88, 0.69, 0.47), wide = 2 * Worksite.half(0) + 0.9
-        if s.casing < 1 { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
+        if !s.isCased { run(block, StoneMaterial.cut(scale: 2.3, bump: 1.1, dust: 0.35, tone: 0.65, worn: true), s.stones) }
         let ground = InstanceData(s.base * .scale([wide, 0.10, wide]), vary: 0.37, tint: limestone * 0.92)
         run(bed, StoneMaterial.cut(scale: 1.1, bump: 1, dust: 0.8), (0...s.sand.count).lazy.map { $0 == 0 ? ground : InstanceData(s.sand[$0 - 1], vary: 0.61, tint: [0.62, 0.45, 0.28]) })
         run(block, StoneMaterial.cut(scale: 3, bump: 1, dust: 0.35, worn: true), s.kerb.lazy.map { var k = $0; k.model.columns.3.y -= s.rampDrop; return k })
@@ -140,12 +151,7 @@ final class SiteDrawing {
         if s.showsCrane { paint(crane, CollectionOfOne(InstanceData(s.base * .translation([5.2, 0, -6.2])))) }
         if s.showsSurveyLine { paint(line, CollectionOfOne(InstanceData(s.base))) }
         if !s.nextStones.isEmpty { out.nextStones = Thing(mesh: block, memory: memory, offset: arena.push(s.nextStones), count: s.nextStones.count) }
-        if let c = s.nextCapstone { out.nextCapstone = Thing(mesh: capstone, memory: memory, offset: arena.push(c)) }
-        if s.casing > 0 {
-            var m = StoneMaterial.cut(scale: 1.2, bump: 0.13, dust: 0, rough: 0.62, tone: 0.16, pits: 0.30)
-            m.cut = mix(Worksite.apex - 0.9, -0.01, s.casing)
-            out.casing = Run(mesh: casingShape, material: m, memory: memory, offset: arena.push(InstanceData(s.base, vary: 0.37, tint: [0.80, 0.74, 0.62])))
-        }
+        if let c = s.nextCapstone, let capstone { out.nextCapstone = Thing(mesh: capstone.plain, memory: memory, offset: arena.push(c)) }
     }
 
     func draw(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, quarry: Carving) {
@@ -168,10 +174,9 @@ final class SiteDrawing {
             set(r.material)
             e.draw(r.mesh, r.memory, at: r.offset, count: r.count)
         }
-        if let c = load.casing {
-            e.setRenderPipelineState(casing)
-            set(c.material)
-            e.draw(c.mesh, c.memory, at: c.offset)
+        if let c = load.capstones {
+            e.setRenderPipelineState(built)
+            e.draw(c.mesh, c.memory, at: c.offset, count: c.count)
         }
         e.setRenderPipelineState(painted)
         for p in load.painted { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
@@ -180,9 +185,9 @@ final class SiteDrawing {
     /// The next level's work in golden light, its depth first, as at the other wonders.
     func drawGhosts(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer, solid: MTLDepthStencilState, readOnly: MTLDepthStencilState) {
         guard load.nextStones != nil || load.nextCapstone != nil else { return }
-        for (depth, stone, painted) in [(solid, ghostStoneDepth, ghostPaintedDepth), (readOnly, ghostStone, ghostPainted)] {
+        for (depth, stone, built) in [(solid, ghostStoneDepth, ghostBuiltDepth), (readOnly, ghostStone, ghostBuilt)] {
             e.setDepthStencilState(depth)
-            for (pipeline, thing) in [(stone, load.nextStones), (painted, load.nextCapstone)] {
+            for (pipeline, thing) in [(stone, load.nextStones), (built, load.nextCapstone)] {
                 guard let t = thing else { continue }
                 e.setRenderPipelineState(pipeline)
                 e.draw(t.mesh, t.memory, at: t.offset, count: t.count)
@@ -198,6 +203,10 @@ final class SiteDrawing {
         e.setRenderPipelineState(paintedShadow)
         if !nearOnly { for r in load.fixed where r.isPainted { e.draw(r.mesh, r.memory, at: r.offset, count: r.count) } }
         for p in load.painted where p.isNear || !nearOnly { e.draw(p.mesh, p.memory, at: p.offset, count: p.count) }
+        if let c = load.capstones, let capstone {
+            e.setRenderPipelineState(builtShadow)
+            e.draw(capstone.plain, c.memory, at: c.offset, count: c.count)
+        }
     }
 
     private func drawRamp(_ load: Load, _ e: MTLRenderCommandEncoder, _ memory: MTLBuffer) {
@@ -209,6 +218,6 @@ final class SiteDrawing {
 
 extension StoneMaterial {
     static func cut(scale: Float, bump: Float, dust: Float, rough: Float = 1, tone: Float = 1, pits: Float = 1, worn: Bool = false) -> StoneMaterial {
-        StoneMaterial(scale: scale, bump: bump, roughness: rough, environment: 1, dust: dust, tone: tone, pits: pits, worn: worn ? 1 : 0, cut: 0, pad0: 0, pad1: 0, pad2: 0)
+        StoneMaterial(scale: scale, bump: bump, roughness: rough, environment: 1, dust: dust, tone: tone, pits: pits, worn: worn ? 1 : 0, pad3: 0, pad0: 0, pad1: 0, pad2: 0)
     }
 }

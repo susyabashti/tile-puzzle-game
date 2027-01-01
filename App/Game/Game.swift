@@ -172,11 +172,12 @@ final class Game {
     }
     private static func model(for number: Int) -> Model {
         let layer = number % Wonder.levels
-        if let book = Wonders.book, let plan = book[Journey.wonder(of: number)] {
+        let wonder = Journey.wonder(of: number)
+        if wonder != .giza, let book = Wonders.book, let plan = book[wonder] {
             return .wonder(Craneyard(plan, layer: layer), WonderModel(book, plan))
         }
         let pyramid = Worksite(layer: layer)
-        return .pyramid(pyramid, SiteModel(pyramid))
+        return .pyramid(pyramid, SiteModel(pyramid, Wonders.book))
     }
     /// The crew moves on to another wonder.
     private func moveOn() {
@@ -202,7 +203,7 @@ final class Game {
         halfWidth = half
         switch model {
         case .pyramid:
-            let spread = (distance + 19) / distance, x = clamp(half * spread - 5.3, 5.45 * spread + 2.0, 5.45 * spread + 5.6)
+            let spread = (distance + 19) / distance, x = clamp(half * spread - 5.6, 5.45 * spread + 2.3, 5.45 * spread + 5.8)
             site.place(centre: [x, Place.ground, -19], turn: 0.25, foot: [min(half * 1.22, x - 1.4), Place.ground, -6.6])
         case .wonder:  // straight on, with room for the crane before it
             let spread = (distance + 21.5) / distance, x = clamp(half * spread - 6.0, 5.45 * spread + 1.9, 5.45 * spread + 5.2)
@@ -896,7 +897,7 @@ final class Game {
     /// The four bowls of fire: two by the temple, and two at the wonder that burn up when night falls.
     private func lightBowls(_ out: inout [Fire]) {
         let fire = Hour.at(heldHour ?? hour).hour.fire, finished: Float = site.casing > 0.3 ? 2.0 : 1.43
-        let r: Float = if case .pyramid = model { Worksite.half(0) + 1.8 } else { site.extent.half + 1.0 }
+        let r = site.extent.half + 1.0
         let late = clamp((fire - 1.6) / 2) * finished
         func light(_ at: SIMD3<Float>, _ size: Float, _ burning: Float) { out.append((at, size, burning * flicker(at.x))) }
         light([-6.45, Place.ground, 0.55], 1, 1)
@@ -908,10 +909,13 @@ final class Game {
 
     /// The flames of the wonder itself, on its altars and in the hands of its statues, once what holds them is up. A great fire burns by day as well.
     private func eachTorch(_ use: (Fire) -> Void) {
-        guard case .wonder(let yard, _) = model else { return }
-        let fire = Hour.at(heldHour ?? hour).hour.fire
-        for f in yard.plan.fires where f.stage < yard.layer || (f.stage == yard.layer && yard.isBuilt) {
-            let byDay: Float = f.size > 0.8 ? 0.6 : 0, finished: Float = yard.casing > 0.3 ? 1.2 : 1, at = yard.world(f.at)
+        let fires: [WonderPlan.Fire], fire = Hour.at(heldHour ?? hour).hour.fire
+        switch model {
+        case .wonder(let yard, _): fires = yard.plan.fires.filter { $0.stage < yard.layer || ($0.stage == yard.layer && yard.isBuilt) }
+        case .pyramid: fires = site.casing > 0.9 ? Wonders.book?[.giza]?.fires ?? [] : []
+        }
+        for f in fires {
+            let byDay: Float = f.size > 0.8 ? 0.6 : 0, finished: Float = site.casing > 0.3 ? 1.2 : 1, at = site.world(f.at)
             let burning = max(clamp((fire - 1.6) / 2), byDay) * finished * flicker(at.x + at.z)
             if burning > 0 { use((at, f.size, burning)) }
         }
@@ -1086,7 +1090,7 @@ final class Game {
             return (site.world([-h, y, h]), site.world([h, y, h]), site.world([-h, y, -h]))
         }
         let isTip = i >= Worksite.layers.count, course = isTip ? 0 : Worksite.layers[i].lowerBound
-        let y = isTip ? Worksite.apex : Float(course) * Worksite.courseHeight, h = isTip ? 0 : Worksite.half(course)
+        let y = isTip ? Worksite.apex : Worksite.floor(course), h = isTip ? 0 : Worksite.half(course)
         return (site.world([-h, y, h]), site.world([h, y, h]), site.world([-h, y, -h]))
     }
     /// Every rune that lies still, for the marks that tell them apart without colour.
@@ -1150,14 +1154,9 @@ final class Game {
         case .finished:
             // from the left, so that the moon stands beside it at night
             let a = -0.13 + (sway.x * 0.012 + 0.010 * sin(time * 0.12)) * calm, c = site.centre
-            guard case .pyramid = model else {
-                // its tip right under the name, its foot high enough to leave room for the buttons
-                let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
-                return Camera(
-                    position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: 9, aspect: aspect)
-            }
-            let k = max(1, (site.tall + 1.8) / 13), far = max(37, 20 / (0.425 * aspect)) * k
-            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * 0.089, 0), near: 9, aspect: aspect)
+            // its tip right under the name, its foot high enough to leave room for the buttons
+            let tip = site.tall + 1.5, high = max(tip / 0.565, 15.7, 20 / aspect), far = high / 0.425, up = (tip + 0.235 * high - 2.6) / far - 0.2126
+            return Camera(position: c + SIMD3(sin(a) * far, 2.6 + sway.y * 0.5 * calm, cos(a) * far), target: c + SIMD3(0, 2.6 + far * up, 0), near: 9, aspect: aspect)
         }
     }
 
@@ -1244,6 +1243,7 @@ final class Game {
         case .pyramid(let pyramid, let m):
             m.update(pyramid, showsNext: showsNext)
             s.site = m.scene
+            s.wonder = m.finery
         case .wonder(let yard, let m):
             m.update(yard, showsNext: showsNext)
             s.wonder = m.scene
@@ -1322,7 +1322,7 @@ final class Game {
     /// Where a keystone shows its face, once it is set.
     private func honour(_ slot: Int) -> SIMD3<Float>? {
         switch model {
-        case .pyramid(let pyramid, _): pyramid.world(pyramid.slots[slot].at + [0, 0, Worksite.stone / 2 - 0.01])
+        case .pyramid(let pyramid, _): pyramid.world(pyramid.slots[slot].at + [0, 0, Worksite.stone(pyramid.slots[slot].course) / 2 - 0.01])
         case .wonder(let yard, _): yard.honours.first { $0.slot == slot }.map { yard.world($0.at + [0, 0.29, 0.15]) }
         }
     }

@@ -84,7 +84,7 @@ import Testing
     @Test func nobodyWalksThroughTheGroundOrFlies() {
         let (stones, site, crew) = makeSite(2)
         for i in 0..<30 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }
-        let top = Float(Worksite.layers[2].upperBound) * Worksite.courseHeight + site.centre.y + 0.01
+        let top = Worksite.floor(Worksite.layers[2].upperBound) + site.centre.y + 0.01
         var worst: Float = 0, highest: Float = -100
         run(stones, crew, 60) {
             for i in 0..<crew.count { worst = min(worst, crew.place(i).y - site.centre.y); highest = max(highest, crew.place(i).y) }

@@ -83,6 +83,9 @@ enum Quality {
     /// out of focus. A phone shows 33 pixels to a cell there, and 7. Macs draw every point there is.
     /// On an iPad Pro, 0.012 on the wonder already bent the meander at the feet of the statue of Helios.
     static let nearCell: Float = isPhone ? 0.025 : 0.007, awayCell: Float = isPhone ? 0.16 : 0.06
+    /// Which of the three versions of a building is drawn, the finest first: each moves its surfaces by no more than about a third of a pixel.
+    /// Shadows and the golden outlines of what comes next do with the one after it.
+    static let building = isPhone ? 2 : isHeld ? 1 : 0, buildingShadow = min(building + 1, 2)
     /// Ropes reach at least this far to each side of their middle. An upright phone draws a cell at the wonder with about 28 pixels, and
     /// a line of one pixel falls apart into dashes when it is made larger; one and a half hold together.
     static let thinnestRope: Float = isPhone ? 0.03 : isLight ? 0.018 : 0

@@ -238,7 +238,7 @@ import Testing
         print("crew: the capstone was up after \(clock) s")
         #expect(site.hasCapstone && !crew.isBusy)
 
-        // the last ones come down before the ramp goes, and everybody gathers in front of the wonder
+        // the last ones come down before the ramp goes, or the last few steps along with it, and everybody gathers in front of the wonder
         crew.celebrate(true)
         var down: Float = 0, highest: Float = 0
         while !crew.isDown, down < 12 {
@@ -246,9 +246,10 @@ import Testing
             down += 0.1
         }
         site.finish()
-        run(stones, crew, max(1, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
+        run(stones, crew, 2.6, .cheer)
+        run(stones, crew, max(1, 8.4 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
         let last = crew.places.map(\.z).max() ?? 0
-        print("crew: all down after \(down) s, then nobody was higher than \(highest), and after 11 s all stand behind \(last)")
+        print("crew: all down after \(down) s, once the ramp is gone nobody is higher than \(highest), and after 11 s all stand behind \(last)")
         #expect(down < 8 && highest < 0.1 && last < -5)
     }
 

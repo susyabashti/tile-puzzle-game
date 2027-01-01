@@ -62,7 +62,7 @@ struct FrameUniforms {
     vector_float3 rimDirection;
     float ripples;                // how much the wind has combed the sand of the forecourt
     vector_float3 rimColour;      // already scaled
-    float pad1;
+    float fogStart;               // how far one sees before the air begins to show
     vector_float2 shadowSoftness;
     vector_float2 pad2;
     vector_float3 fogColour;

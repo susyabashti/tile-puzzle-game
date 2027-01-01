@@ -61,10 +61,11 @@ final class SiteModel {
         scene.isThere = true
         scene.base = .translation(site.centre) * .yawed(site.turn)
 
-        let settling = site.plan.contains { site.slots[$0].isLaid && site.slots[$0].age < 0.4 }, standing = site.plan.lowerBound * 1000 + site.laid
+        let settling = site.plan.contains { site.slots[$0].isLaid && site.slots[$0].age < 0.4 }, uncovered = courses(site)
+        let standing = (site.plan.lowerBound * 1000 + site.laid) * 100 + uncovered
         if moved || settling || standing != shownStones {
             shownStones = settling ? -1 : standing
-            scene.stones = stones(site)
+            scene.stones = stones(site, upTo: uncovered)
         }
         let height = Worksite.height(after: site.rampLevel)
         if height < 0.05 || site.rampSunk >= 1 {  // no ramp yet, or no more
@@ -126,7 +127,7 @@ final class SiteModel {
                 guard site.casing < 1 else { break }
                 isRising = true
                 if p.stage == 3 {
-                    one.tint.w = mix(shape.high.y + 0.1, shape.low.y - 0.1, smooth(0, 1, site.casing))
+                    one.tint.w = Self.edge(of: shape, site.casing)
                     (one.effect.y, one.effect.z) = (1, 2.2)
                 } else {
                     let up = smooth(0.35, 1, site.casing)
@@ -139,19 +140,28 @@ final class SiteModel {
         }
     }
 
+    /// How many courses, from the ground, the casing has not closed over yet.
+    private func courses(_ site: Worksite) -> Int {
+        guard site.casing > 0, let p = parts?.pieces.first(where: { $0.stage == 3 }) else { return Worksite.courses }
+        let edge = Self.edge(of: shapes[p.shape], site.casing)
+        return (0..<Worksite.courses).count { Worksite.floor($0) < edge }
+    }
+    /// How low the casing has come.
+    private static func edge(of shape: WonderBook.Shape, _ casing: Float) -> Float { mix(shape.high.y + 0.1, shape.low.y - 0.1, smooth(0, 1, casing)) }
+
     /// The capstone is small in the arms of whoever brings it, and grows into its place.
     static let carriedCapstone: Float = 0.20
 
     /// Overshoots a little before it settles.
     private static func spring(_ u: Float) -> Float { 1 + 2.4 * powf(u - 1, 3) + 1.4 * powf(u - 1, 2) }
 
-    private func stones(_ site: Worksite) -> [InstanceData] {
+    private func stones(_ site: Worksite, upTo uncovered: Int) -> [InstanceData] {
         // a stone deep inside is never seen
         var isFull = [Bool](repeating: true, count: Worksite.courses + 1)
         isFull[Worksite.courses] = false
         for s in site.slots where !s.isLaid { isFull[s.course] = false }
         var out: [InstanceData] = []
-        for (i, s) in site.slots.enumerated() where s.isLaid && (s.isFront || s.column == 0 || !isFull[s.course + 1]) {
+        for (i, s) in site.slots.enumerated() where s.isLaid && s.course < uncovered && (s.isFront || s.column == 0 || !isFull[s.course + 1]) {
             let l = looks[i], grow = mix(0.70, 1, Self.spring(clamp(s.age / 0.30)))
             let size = Self.size(s.course, gap: 0.016) * grow, at = s.at + l.shift - SIMD3(0, (Worksite.height(s.course) - 0.012) * (1 - grow) / 2, 0)
             out.append(InstanceData(scene.base * .place(at, size: size), vary: l.vary, tint: l.tint))

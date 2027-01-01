@@ -24,6 +24,8 @@ struct Scene {
     var moon: SIMD3<Float>?
     var hour: Float = 0
     var time: Float = 0
+    /// How far one sees before the air begins to show.
+    var clearAir: Float = 26
     var runes: [[InstanceData]] = Array(repeating: [], count: 8)
     var slabs: [[InstanceData]] = Array(repeating: [], count: 3)
     var shards: [Shard] = []

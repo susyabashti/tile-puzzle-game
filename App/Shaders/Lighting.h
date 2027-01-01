@@ -182,7 +182,7 @@ static inline float3 shade(thread const LightContext& c, thread const Finish& f,
 // Air between the eye and far things: thicker low down, glowing towards the sun.
 static inline float3 throughAir(constant FrameUniforms& f, float3 colour, float3 world) {
     float3 d = world - f.camera;
-    float far_ = length(d), k = 1. - exp(-pow(max(0., far_ - 26.) * f.fogDensity, 1.35));
+    float far_ = length(d), k = 1. - exp(-pow(max(0., far_ - f.fogStart) * f.fogDensity, 1.35));
     float3 dir = d / max(far_, 1e-3);
     float s = pow(saturate(dot(dir, f.sunDirection)), 6.);
     return mix(colour, mix(f.fogColour, f.fogSunColour, s), k);

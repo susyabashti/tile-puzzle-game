@@ -349,6 +349,7 @@ final class Renderer {
         u.fogColour = h.fog
         u.fogSunColour = h.fogSun
         u.fogDensity = h.fogDensity * 2.2
+        u.fogStart = scene.clearAir
         u.sunDirection = h.moon > 0.6 ? moon : sun
         u.dust = h.dust
         u.groundHeight = Place.ground

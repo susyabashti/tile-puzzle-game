@@ -21,7 +21,8 @@ const kind = m => {
 };
 
 /// For each building: its scale in the game, how far it reaches, and which level a mesh belongs to. Most carry the number of their level in their
-/// name. `split`: a mesh that several levels build, by height: [level, up to this height] one after the other.
+/// name. `split`: a mesh that several levels build, by height: [level, up to this height] one after the other. `copies`: the same for the copies of a
+/// mesh that stand on several floors, each of which goes up as a whole.
 const words = (...l) => n => l.findIndex(r => r.test(n));
 const numbered = n => +n[0] - 1;
 const BUILDINGS = {
@@ -31,8 +32,8 @@ const BUILDINGS = {
     scale: .94, shift: [0, 0, .80], skip: /^(core|people)/, whole: true,
     level: words(/^podium/, /^obelisk/, /^(stair|temple|lotus|door|flags|king|throne|sphinx|brazier|flame)/, /^casing/, /^(frieze|capstone)/),
   },
-  babylon: { scale: .82, level: numbered, skip: /mist/ },
-  ephesus: { scale: .86, level: numbered },
+  babylon: { scale: .82, level: numbered, skip: /mist/, copies: [[/^2 (merlon|small lion)/, [[1, 4.5], [3, 9], [4, 99]]]] },
+  ephesus: { scale: .86, level: numbered, copies: [[/^6 gable stag/, [[6, 4], [5, 99]]]] },
   olympia: {
     scale: .90,
     level: words(/^pool/, /^column/, /^nothing/, /^(throne|lion_head)/, /^nothing/, /^(zeus|hair|beard|brow|eye|skirt|sash|belt|brooch|bracers|sandals|key)/, /^(sceptre|thunderbolt|laurel|stem|tripods|fire)/),
@@ -112,8 +113,12 @@ function tidy(i, n) { const copy = new Uint32Array(i), [map] = E.reorderMesh(cop
 function build(name, b) {
   const meshes = read(path.join(from, name + '.glb')), s = b.scale, shift = b.shift || [0, 0, 0], shapes = [], pieces = [], fires = [], groups = new Map();
   const into = m => { const o = m.map((v, i) => i % 4 < 3 ? v * s : v); for (let k = 0; k < 3; k++) o[12 + k] = (m[12 + k] + shift[k]) * s; return o; };
-  for (const m of meshes) {
-    if (b.skip?.test(m.name)) continue; const split = b.split?.find(([r]) => r.test(m.name))?.[1], level = split ? null : b.level(m.name); if (!split && !(level >= 0 && level < 7)) throw new Error(`${name}: which level does "${m.name}" belong to?`); m.at = m.at.map(into);
+  const floors = meshes.flatMap(m => {
+    const f = b.copies?.find(([r]) => r.test(m.name))?.[1]; if (!f) return [m];
+    return f.map(([level, to], k) => ({ ...m, floor: level, at: m.at.filter(t => t[13] <= to && t[13] > (f[k - 1]?.[1] ?? -99)) })).filter(q => q.at.length);
+  });
+  for (const m of floors) {
+    if (b.skip?.test(m.name)) continue; const split = b.split?.find(([r]) => r.test(m.name))?.[1], level = split ? null : m.floor ?? b.level(m.name); if (!split && !(level >= 0 && level < 7)) throw new Error(`${name}: which level does "${m.name}" belong to?`); m.at = m.at.map(into);
     if (m.parts.every(q => q.m.extras?.fire || /^(fire|flame)$/.test(q.m.name))) { // the game lights its own fires
       for (const t of m.at) { const lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9]; for (const q of m.parts) for (let v = 0; v < q.p.length / 3; v++) move(t, V(q.p, v)).forEach((x, k) => { lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); }); fires.push({ stage: level, at: [(lo[0] + hi[0]) / 2, lo[1] + .02, (lo[2] + hi[2]) / 2], size: (hi[1] - lo[1]) / 1.25 }); } continue;
     }

@@ -22,8 +22,8 @@ const kind = m => {
 
 /// For each building: its scale in the game, how far it reaches, and which level a mesh belongs to. Most carry the number of their level in their
 /// name. `split`: a mesh that several levels build, by height: [level, up to this height] one after the other. `copies`: the same for the copies of a
-/// mesh that stand on several floors, each of which goes up as a whole. `even`: large flat walls of blocks, on which the phone's plainest version would
-/// show as dark corners, so phones draw the tablet's.
+/// mesh that stand on several floors, each of which goes up as a whole. `even`: large flat walls of blocks, on which a plainer version would
+/// show as dark corners, so every device draws the Mac's.
 const words = (...l) => n => l.findIndex(r => r.test(n));
 const numbered = n => +n[0] - 1;
 const BUILDINGS = {
@@ -104,7 +104,7 @@ function plainer(g, size, isEven) {
   const green = [leaves, [], []]; if (leaves.length) { green[1] = thin(g, leaves, 2, 1.35); green[2] = thin(g, leaves, 3, 1.6); }
   const n = g.p.length / 3, traits = new Float32Array(n * 7); for (let v = 0; v < n; v++) { traits.set(V(g.n, v), v * 7); for (let k = 0; k < 3; k++) traits[v * 7 + 3 + k] = g.look[v * 7 + k] / 255; traits[v * 7 + 6] = g.look[v * 7 + 6]; }
   const levels = []; let last = new Uint32Array(rest);
-  for (const [k, e] of ERRORS.entries()) { const err = (isEven ? Math.min(e, ERRORS[1]) : e) / size, w = [err, err, err, err * 5, err * 5, err * 5, 1]; if (last.length) [last] = S.simplifyWithAttributes(last, g.p, 3, traits, 7, w, null, 0, err, ['ErrorAbsolute', 'Prune', 'Permissive']); levels.push(new Uint32Array([...last, ...green[k]])); }
+  for (const [k, e] of ERRORS.entries()) { const err = (isEven ? ERRORS[0] : e) / size, w = [err, err, err, err * 5, err * 5, err * 5, 1]; if (last.length) [last] = S.simplifyWithAttributes(last, g.p, 3, traits, 7, w, null, 0, err, ['ErrorAbsolute', 'Prune', 'Permissive']); levels.push(new Uint32Array([...last, ...green[k]])); }
   const order = new Int32Array(n).fill(-1), old = []; const out = [];
   for (const l of levels.toReversed()) { const i = l.length ? tidy(l, n) : l, j = new Uint32Array(i.length); for (let t = 0; t < i.length; t++) { const v = i[t]; if (order[v] < 0) { order[v] = old.length; old.push(v); } j[t] = order[v]; } out.unshift({ i: j, points: old.length }); }
   return { levels: out, old };

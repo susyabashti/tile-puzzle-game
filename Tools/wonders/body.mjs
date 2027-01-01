@@ -1,6 +1,6 @@
 // The anatomy of the game's people as distance fields, limb by limb, so that a statue can take any pose.
 // Rest pose: metres, facing +z, the left side at +x; every function takes the folded (left) side.
-import { abs, add, ball, clamp, cone, cross as X3, dot, ell, hypot, into, frame, max, min, mix, oell, sign, sin, cos, atan2, smax, smin, sqrt, ss, STILL, sub, turned, unit as N3 } from './math.mjs';
+import { abs, add, ball, clamp, cone, cross as X3, dot, ell, hypot, into, frame, max, min, mix, oell, sin, cos, smax, smin, sqrt, ss, sub, turned, unit as N3 } from './math.mjs';
 const sph = ball;
 export const J = { pelvis: [0, .90, 0], spine: [0, 1.01, 0], chest: [0, 1.16, -.005], neck: [0, 1.395, -.02], head: [0, 1.475, -.002], shoulder: [.194, 1.352, -.022], elbow: [.354, 1.142, -.028], wrist: [.494, .957, .010], hip: [.098, .865, 0], knee: [.116, .475, .012], ankle: [.126, .082, -.025], toe: [.146, .026, .100] };
 const U = N3(sub(J.elbow, J.shoulder)), F = N3(sub(J.wrist, J.elbow));

@@ -1,8 +1,8 @@
 // What stands on the land around the wonders: houses, walls, trees and ships. Seen from afar and a little out of focus, so they are kept plain.
 // One unit is about the height of a worker's shoulder; everything stands on y = 0.
-import { abs, add, clamp, cos, dice, fbm, floor, max, min, mix, mix3, noise, PI, pow, scale, sign, sin, sqrt, ss, TAU, unit } from './math.mjs';
+import { abs, add, clamp, cos, dice, floor, max, min, mix, mix3, noise, PI, pow, scale, sin, sqrt, ss, TAU, unit } from './math.mjs';
 import { bar, crisp, globe, lathe, plate, Shape, sheet } from './mesh.mjs';
-import { AZURE, GOLD, LAPIS, POMPEII, RED, SAFFRON, TEAL, TERRA, TURQ, WHITE } from './paint.mjs';
+import { AZURE, GOLD, LAPIS, POMPEII, RED, SAFFRON, TEAL, TURQ, WHITE } from './paint.mjs';
 
 const painted = (f, slow = false) => ({ make: () => f(new Shape()), slow, source: f.toString() });
 const MUD = [.68, .425, .215], LIME = [.80, .745, .635], ROOF = [.62, .180, .055], BLUE = [.025, .16, .52], WOOD = [.36, .18, .070], CLOTH = [.84, .77, .61], DARK = [.055, .032, .028], STONE = [.70, .565, .375];
@@ -124,4 +124,3 @@ export const SCENERY = {
   grass: painted(s => tuft(s, 4, [[.045, .17, .030], [.30, .47, .075]], [[.88, .070, .030], [.96, .62, .050], [.95, .90, .82]])), reeds: painted(s => tuft(s, 9, [[.060, .19, .050], [.42, .52, .12]], [[.50, .20, .80], [.96, .70, .12]], 5)),
   trireme: painted(s => trireme(s, RED, emblemSun)), triremeBlue: painted(s => trireme(s, AZURE, bands(AZURE, CLOTH))), merchant: painted(s => merchant(s, RED, CLOTH, LAPIS)), merchantPlain: painted(s => merchant(s, null, SAFFRON, TEAL)), coracle: painted(s => coracle(s)), lateen: painted(s => lateen(s)),
 };
-void [sign, fbm, TERRA];

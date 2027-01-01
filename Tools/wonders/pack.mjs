@@ -1,7 +1,7 @@
 // Models the land around each wonder and the yard with its crane, and writes them into one file for the game. The buildings have their own: buildings.mjs.
 // Run: node pack.mjs [out file] [only these wonders...]
 import { spawn } from 'child_process'; import crypto from 'crypto'; import fs from 'fs'; import os from 'os'; import path from 'path'; import { fileURLToPath } from 'url';
-import { Shape } from './mesh.mjs'; import { SHAPES, YARD } from './shapes.mjs'; import { STUFF, STUFFS } from './plan.mjs'; import { GRID } from './region.mjs'; import { REGIONS } from './regions.mjs';
+import { SHAPES, YARD } from './shapes.mjs'; import { STUFF, STUFFS } from './stone.mjs'; import { GRID } from './region.mjs'; import { REGIONS } from './regions.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), target = process.argv[2] || path.join(here, '../../App/Resources/Wonders.pack'), only = process.argv.slice(3);
 const cache = path.join(here, '.cache'); fs.mkdirSync(cache, { recursive: true });
@@ -51,4 +51,4 @@ for (const r of regions) {
   console.log(r.name.padEnd(14), 'close by', r.close.length, ' far away', r.away.length, ' ships', r.ships.length, ' lamps', r.lamps.length, ` land from ${lo.toFixed(1)} to ${hi.toFixed(1)}`);
 }
 fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, Buffer.concat(out));
-console.log('shapes', shapes.length, ' file', (size / 1e6).toFixed(2), 'MB'); void Shape;
+console.log('shapes', shapes.length, ' file', (size / 1e6).toFixed(2), 'MB');

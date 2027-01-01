@@ -26,9 +26,7 @@ export const fbm = (x, y, z = 0) => .5 * noise(x, y, z) + .25 * noise(x * 2.03 +
 
 // ---------- frames: rigid moves as three axes and a place ----------
 export const frame = (o, x, y, z) => ({ o, x, y, z });
-export const STILL = frame([0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
 export const into = (f, p) => { const d = sub(p, f.o); return [dot(d, f.x), dot(d, f.y), dot(d, f.z)]; };
-export const out = (f, p) => add(add(add(f.o, f.x, p[0]), f.y, p[1]), f.z, p[2]);
 export const turned = (v, axis, a) => { const c = cos(a), s = sin(a), k = dot(axis, v) * (1 - c), w = cross(axis, v); return [v[0] * c + w[0] * s + axis[0] * k, v[1] * c + w[1] * s + axis[1] * k, v[2] * c + w[2] * s + axis[2] * k]; };
 /// Turned about the point `o` (given in the outer space) by yaw, pitch, roll.
 export const euler = (rx, ry, rz) => { const t = v => turned(turned(turned(v, [0, 0, 1], rz), [1, 0, 0], rx), [0, 1, 0], ry); return [t([1, 0, 0]), t([0, 1, 0]), t([0, 0, 1])]; };
@@ -38,7 +36,6 @@ export const smin = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return 
 export const ell = (x, y, z, cx, cy, cz, a, b, c) => { const X = x - cx, Y = y - cy, Z = z - cz, k0 = hypot(X / a, Y / b, Z / c), k1 = hypot(X / a / a, Y / b / b, Z / c / c); return k1 < 1e-9 ? -min(a, b, c) : k0 * (k0 - 1) / k1; };
 export const ball = (x, y, z, cx, cy, cz, r) => hypot(x - cx, y - cy, z - cz) - r;
 export const cone = (x, y, z, A, B, r1, r2) => { const bx = B[0] - A[0], by = B[1] - A[1], bz = B[2] - A[2], px = x - A[0], py = y - A[1], pz = z - A[2], h = clamp((px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz)); return hypot(px - bx * h, py - by * h, pz - bz * h) - mix(r1, r2, h); };
-export const slab = (x, y, z, cx, cy, cz, a, b, c, r = 0) => { const X = abs(x - cx) - a + r, Y = abs(y - cy) - b + r, Z = abs(z - cz) - c + r; return hypot(max(X, 0), max(Y, 0), max(Z, 0)) + min(max(X, Y, Z), 0) - r; };
 /// An ellipsoid along a bone: u along it, f forwards, s sideways.
 export const oell = (x, y, z, C, u, f, s, a, b, c) => { const p = [x - C[0], y - C[1], z - C[2]]; return ell(dot(p, u), dot(p, f), dot(p, s), 0, 0, 0, a, b, c); };
 /// A tube through points, each with its own radius.

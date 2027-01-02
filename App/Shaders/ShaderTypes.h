@@ -62,7 +62,7 @@ struct FrameUniforms {
     vector_float3 rimDirection;
     float ripples;                // how much the wind has combed the sand of the forecourt
     vector_float3 rimColour;      // already scaled
-    float pad1;
+    float fogStart;               // how far one sees before the air begins to show
     vector_float2 shadowSoftness;
     vector_float2 pad2;
     vector_float3 fogColour;
@@ -217,7 +217,7 @@ struct StoneMaterial {
     float tone;
     float pits;
     int32_t worn;            // 1 for unit blocks with worn edges
-    float cut;               // casing: everything below this height is still missing
+    float pad3;
     float pad0;
     float pad1;
     float pad2;

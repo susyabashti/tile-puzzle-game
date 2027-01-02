@@ -84,7 +84,7 @@ import Testing
     @Test func nobodyWalksThroughTheGroundOrFlies() {
         let (stones, site, crew) = makeSite(2)
         for i in 0..<30 { stones.add(.block, at: Vec3(Float(i % 7) - 3, Float(i % 5) - 2, 0.42), half: Vec3(0.24, 0.20, 0.22), velocity: Vec3(0, 1, 3.8)) }
-        let top = Float(Worksite.layers[2].upperBound) * Worksite.courseHeight + site.centre.y + 0.01
+        let top = Worksite.floor(Worksite.layers[2].upperBound) + site.centre.y + 0.01
         var worst: Float = 0, highest: Float = -100
         run(stones, crew, 60) {
             for i in 0..<crew.count { worst = min(worst, crew.place(i).y - site.centre.y); highest = max(highest, crew.place(i).y) }
@@ -238,7 +238,7 @@ import Testing
         print("crew: the capstone was up after \(clock) s")
         #expect(site.hasCapstone && !crew.isBusy)
 
-        // the last ones come down before the ramp goes, and everybody gathers in front of the wonder
+        // the last ones come down before the ramp goes, or the last few steps along with it, and everybody gathers in front of the wonder
         crew.celebrate(true)
         var down: Float = 0, highest: Float = 0
         while !crew.isDown, down < 12 {
@@ -246,9 +246,10 @@ import Testing
             down += 0.1
         }
         site.finish()
-        run(stones, crew, max(1, 11 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
+        run(stones, crew, 2.6, .cheer)
+        run(stones, crew, max(1, 8.4 - down), .cheer) { highest = max(highest, (crew.places.map(\.y).max() ?? 0) + 5.55) }
         let last = crew.places.map(\.z).max() ?? 0
-        print("crew: all down after \(down) s, then nobody was higher than \(highest), and after 11 s all stand behind \(last)")
+        print("crew: all down after \(down) s, once the ramp is gone nobody is higher than \(highest), and after 11 s all stand behind \(last)")
         #expect(down < 8 && highest < 0.1 && last < -5)
     }
 

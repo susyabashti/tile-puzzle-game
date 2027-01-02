@@ -40,32 +40,6 @@ vertex PaintedOut paintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]]
                                 const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
     return placePainted(v[vid], instances[iid], frame);
 }
-// A statue that is still rising ends at the height in the fourth value of its tint.
-struct RisingPaintedOut {
-    float4 position [[position]];
-    float cut [[clip_distance]];
-    float3 world;
-    float3 local;
-    float3 normal;
-    float3 colour [[centroid_perspective]];
-    float2 finish [[centroid_perspective]];
-    float glow [[flat]];
-};
-vertex RisingPaintedOut risingPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
-                                            const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
-    PaintedOut p = placePainted(v[vid], instances[iid], frame);
-    return {p.position, instances[iid].tint.w - p.local.y, p.world, p.local, p.normal, p.colour, p.finish, p.glow};
-}
-struct RisingPaintedShadowOut {
-    float4 position [[position]];
-    float cut [[clip_distance]];
-};
-vertex RisingPaintedShadowOut risingPaintedShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
-                                                  const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
-                                                  constant uint& which [[buffer(4)]]) {
-    float4 s = frame.shadow[which] * (instances[iid].model * float4(float3(v[vid].position), 1.));
-    return {float4(s.x * 2. - 1., 1. - s.y * 2., s.z, 1.), instances[iid].tint.w - v[vid].position.y};
-}
 vertex float4 paintedShadow(uint vid [[vertex_id]], uint iid [[instance_id]], const device PaintedVertex* v [[buffer(0)]],
                             const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]],
                             constant uint& which [[buffer(4)]]) {

@@ -2,9 +2,13 @@ import Foundation
 import GameCore
 import simd
 
-/// The shapes and plans of the six wonders after the pyramid. Reading them takes a moment, so it begins as soon as the app does.
+/// The shapes and plans of the wonders. Reading them takes a moment, so it begins as soon as the app does.
 enum Wonders {
-    static let book: WonderBook? = Bundle.main.url(forResource: "Wonders", withExtension: "pack").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(WonderBook.init)
+    static let book: WonderBook? = {
+        func file(_ name: String) -> Data? { Bundle.main.url(forResource: name, withExtension: "pack").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } }
+        guard let land = file("Wonders"), let buildings = file("Buildings") else { return nil }
+        return WonderBook(land: land, buildings: buildings)
+    }()
 }
 
 /// One of those six and the yard in front of it, as things to draw.
@@ -14,6 +18,7 @@ struct WonderScene {
         var shape: Int
         /// Which stone; nothing when the shape has its own colours.
         var stuff: Int?
+        /// Not all of it is there yet.
         var isRising = false
         var instances: [InstanceData]
     }
@@ -27,10 +32,9 @@ struct WonderScene {
 final class WonderModel {
     private let book: WonderBook, plan: WonderPlan
     private(set) var scene = WonderScene()
-    /// Pieces that share a shape and a stone, or that are one and the same statue.
+    /// Pieces that share a shape, or that are courses of one and the same thing.
     private struct Group {
         let shape: Int
-        let stuff: Int?
         let isRising: Bool
         var pieces: [Int] = []
     }
@@ -50,14 +54,14 @@ final class WonderModel {
         parts = Self.partNames.map { name in
             WonderScene.Run(shape: book.shapes.firstIndex { $0.name == name } ?? -1, stuff: name == "block" ? Self.limestone : nil, instances: [])
         }
-        struct Key: Hashable { let shape, stuff: Int; let at: SIMD3<Float>? }
+        struct Key: Hashable { let shape: Int; let at: SIMD3<Float>? }
         var known: [Key: Int] = [:]
         for (i, p) in plan.pieces.enumerated() {
-            let k = Key(shape: p.shape, stuff: p.stuff ?? -1, at: p.part == nil ? nil : p.at)
+            let k = Key(shape: p.shape, at: p.part == nil ? nil : p.at)
             let g = known[k] ?? groups.count
             if g == groups.count {
                 known[k] = g
-                groups.append(Group(shape: p.shape, stuff: p.stuff, isRising: p.part != nil))
+                groups.append(Group(shape: p.shape, isRising: p.part != nil))
             }
             groups[g].pieces.append(i)
         }
@@ -88,7 +92,7 @@ final class WonderModel {
                 }
                 list.append(InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size), tint: [l, h, 0]))
             }
-            if !list.isEmpty { out.append(WonderScene.Run(shape: g.shape, stuff: g.stuff, isRising: g.isRising, instances: list)) }
+            if !list.isEmpty { out.append(WonderScene.Run(shape: g.shape, isRising: g.isRising, instances: list)) }
         }
         return out
     }
@@ -103,12 +107,12 @@ final class WonderModel {
         let sweep = mix(plan.top + 1.6, -1.4, smooth(0, 1, site.casing)), isSweeping = site.casing > 0 && site.casing < 1
         func look(_ i: Int) -> (tint: SIMD3<Float>, glow: Float) {
             let p = plan.pieces[i], height = (p.low.y + p.high.y) / 2, done = site.casing >= 1 ? 1 : clamp((height - sweep) / 1.2)
-            let raw = p.stuff.map { book.stuffs[$0].raw } ?? p.tint * SIMD3(0.80, 0.77, 0.72), near = (height - sweep - 0.4) / 0.6
-            return (mix(raw, p.tint, done), isSweeping ? 0.40 * exp(-near * near) : 0)
+            let near = (height - sweep - 0.4) / 0.6
+            return (mix(SIMD3(0.80, 0.77, 0.72), .one, done), isSweeping ? 0.40 * exp(-near * near) : 0)
         }
         var out: [WonderScene.Run] = []
         for g in groups {
-            var list: [InstanceData] = []
+            var list: [InstanceData] = [], isShort = false
             let shape = book.shapes[g.shape]
             if g.isRising {
                 var top: Float = 0
@@ -118,17 +122,18 @@ final class WonderModel {
                 }
                 guard top > 0, let i = g.pieces.last else { continue }
                 let p = plan.pieces[i], l = look(i)
-                var statue = InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size), glow: l.glow, vary: p.vary, tint: l.tint)
-                statue.tint.w = top >= 0.999 ? 1e6 : mix(shape.low.y, shape.high.y, top)
+                var statue = InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size), glow: l.glow, tint: l.tint)
+                isShort = top < 0.999
+                statue.tint.w = isShort ? mix(shape.low.y, shape.high.y, top) : 1e6
                 list = [statue]
             } else {
                 list.reserveCapacity(g.pieces.count)
                 for i in g.pieces where site.ages[i] >= 0 {
                     let p = plan.pieces[i], l = look(i), age = site.ages[i], grow = age < 0.3 ? mix(0.70, 1, Self.spring(age / 0.3)) : 1
-                    list.append(InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size * grow), glow: l.glow, vary: p.vary, tint: l.tint))
+                    list.append(InstanceData(base * .translation(p.at) * .rotation(turns[i]) * .scale(p.size * grow), glow: l.glow, tint: l.tint))
                 }
             }
-            if !list.isEmpty { out.append(WonderScene.Run(shape: g.shape, stuff: g.stuff, isRising: g.isRising, instances: list)) }
+            if !list.isEmpty { out.append(WonderScene.Run(shape: g.shape, isRising: isShort, instances: list)) }
         }
         return out
     }

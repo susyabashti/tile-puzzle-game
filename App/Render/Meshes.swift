@@ -7,6 +7,9 @@ struct Mesh {
     let indices: MTLBuffer
     let count: Int
     var first = 0
+    var hasNarrowIndices = false
+    /// For a building, whose points are shares of the box around it: its lowest corner and its size.
+    var box: [Float] = []
 }
 
 /// A flat outline, filled with triangles, with walls around it. Faces sit at z = 1 and the shader lifts them to

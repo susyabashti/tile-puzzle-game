@@ -248,8 +248,8 @@ public final class Crew {
     public var waiting: Int { stones.bodies.reduce(0) { $0 + ($1.role != .shard && !$1.isHeld ? 1 : 0) } }
     /// Where everybody is.
     public var places: [Vec3] { workers.map(\.at) }
-    /// Whether nobody is up on the ramp or on the wonder any more.
-    public var isDown: Bool { workers.allSatisfy { $0.isTreading || $0.at.y < ground + 0.1 } }
+    /// Whether nobody is high up on the ramp or on the wonder any more. Whoever is low on the ramp comes down with it when it goes.
+    public var isDown: Bool { workers.allSatisfy { $0.isTreading || $0.at.y < ground + 1.2 } }
     public var isBusy: Bool { site.isBusy || waiting > 0 || workers.contains { $0.load != nil } }
 
     /// When the last stone is up the crew gathers in front of the wonder; in the morning it goes back to the board.
@@ -746,6 +746,11 @@ public final class Crew {
                 go(w, .toStone, up + site.masonWay(s))
             }
         case .toStone:
+            if isGathered {  // the work is done: back down from wherever this is
+                let isUp = w.at.y > site.head.y - 0.15, before = isUp ? w.slot.map { [site.masonWay($0)[0]] } ?? [] : []
+                w.slot = nil
+                return go(w, .home, before + descent(w, fromHead: isUp))
+            }
             if walk(w, 1.28, dt) {
                 w.task = .dress
                 w.clock = 0
@@ -760,15 +765,18 @@ public final class Crew {
                 go(w, .toStone, [before] + site.masonWay(s))
             } else if w.clock > w.dressing + 2.5 || isGathered, let before {
                 w.slot = nil
-                let file = Self.downFile
-                var way = [before]
-                if site.isRampUp { way += [site.onTheWay(1, file), site.onTheWay(0, file)] + site.wayAround(from: site.foot, to: w.home) }
-                go(w, .home, way + [w.home])
+                go(w, .home, [before] + descent(w, fromHead: true))
             }
         case .home:
             if walk(w, isGathered ? 2.8 : 1.2, dt) { w.task = .rest; w.pause = 0.5; w.facing = w.homeTurn }
         default: w.task = .rest
         }
+    }
+    /// A mason's way home, down the ramp if there is one; `fromHead` when they are still up on a course.
+    private func descent(_ w: Worker, fromHead: Bool) -> [Vec3] {
+        guard site.isRampUp else { return [w.home] }
+        let file = Self.downFile
+        return (fromHead ? [site.onTheWay(1, file)] : []) + [site.onTheWay(0, file)] + site.wayAround(from: site.foot, to: w.home) + [w.home]
     }
 
     // MARK: Acting

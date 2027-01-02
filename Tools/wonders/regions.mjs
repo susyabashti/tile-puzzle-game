@@ -1,6 +1,15 @@
 // The six places after Giza, each with the land its wonder stood in.
-import { AZURE, column, LAPIS, MARBLE, POMPEII, ROSE, TERRA } from './plans/greek.mjs';
-import { abs, basin, calm, clamp, dug, exp, fbm, hill, mix, noise, PI, range, Region, sin, ss } from './region.mjs';
+import { AZURE, LAPIS, MARBLE, POMPEII, ROSE, TERRA } from './paint.mjs';
+import { abs, basin, calm, clamp, dug, fbm, hill, mix, noise, PI, range, Region, sin, ss } from './region.mjs';
+
+/// A column of drums, d thick and h high. Returns where its foot ends and its capital begins.
+function column(k, x, y, z, d, h, { kind = 'ionic', drums = 4, turn = 0, tint = MARBLE, from = 0, parts = 'bdc' } = {}) {
+  const s = { stuff: 'marble', tint, jitter: .06 }, base = kind === 'ionic' ? d * .42 : 0, top = kind === 'ionic' ? d * .60 : d * .56, y0 = y + base, l = h - base - top;
+  if (base && parts.includes('b')) k.put('base', [x, y, z], [d * 1.36, base, d * 1.36], { jitter: .06 });
+  if (parts.includes('d')) for (let i = from; i < drums; i++) { const t = d * (1 - .15 * (i + .35) / drums); k.put('flutes', [x, y0 + i * l / drums, z], [t, l / drums, t], { ...s, turn: 0 }); }
+  if (parts.includes('c')) k.put(kind, [x, y + h - top, z], kind === 'ionic' ? [d * 1.38, top / .485, d * 1.25] : [d * 1.36, top / .5, d * 1.36], { jitter: .06, turn });
+  return [y0, y + h - top];
+}
 
 const POSTS = [[-11.75, -6.5], [-13.0, -12.5], [-14.25, -18.5]], TREES = ['oak', 'oak2'], PINES = ['umbrella', 'umbrella2'], SPIRES = ['spire', 'spire2'], TILED = ['tileHouse', 'tileHouse2', 'tileHouse3'], MUDDY = ['mudHouse', 'mudHouse2', 'mudHouse3'];
 /// A row of columns beside the board, with beams from one to the next, running back into the distance.
@@ -75,7 +84,7 @@ function alexandria() {
   k.land = (x, z) => { const b = sea(x, z), c = city(x, z); return -.07 - 3.2 * ss(2, -6, b) + 3.7 * ss(3, -5, c) + ss(0, -14, c) * 1.6 * fbm(x * .05, z * .06) + ss(0, 10, b) * 0; };
   k.cover = (x, z, y) => [.10 + .55 * ss(-1, -7, city(x, z)) * ss(.45, .62, noise(x * .07, z * .08)), .1, 0];
   colonnade(k, 'ionic', 1.0, 7.6, { beam: LAPIS });
-  const y = () => .5; void y; k.far('farTemple', -30, -101, 1.15, { sink: .1, turn: .25 }); k.far('stoa', -45, -95.5, 1.0, { sink: .1 }); k.far('stoa', -22, -94.5, .75, { sink: .1, turn: .05 }); k.far('farTempleRed', -58, -103, 1.1, { sink: .1, turn: -.2 }); k.far('dome', -39, -106, [2.6, 2.6, 2.6], { up: 2.2 }); k.far('stoa', -39, -106, [.42, 1.1, 1.3], { sink: .1 });
+  k.far('farTemple', -30, -101, 1.15, { sink: .1, turn: .25 }); k.far('stoa', -45, -95.5, 1.0, { sink: .1 }); k.far('stoa', -22, -94.5, .75, { sink: .1, turn: .05 }); k.far('farTempleRed', -58, -103, 1.1, { sink: .1, turn: -.2 }); k.far('dome', -39, -106, [2.6, 2.6, 2.6], { up: 2.2 }); k.far('stoa', -39, -106, [.42, 1.1, 1.3], { sink: .1 });
   k.town([...TILED, 'mudHouse2'], 74, [-95, -15, -114, -94], (x, z, y) => y > .5 && Math.hypot(x + 30, z + 101) > 7.5 && Math.hypot(x + 39, z + 106) > 4.5 && Math.hypot(x + 58, z + 103) > 7 && (z < -98.5 || abs(x + 45) > 9) ? 1 : 0, { size: [1.0, 1.5], apart: 2.6 }); for (const x of [-34.6, -25.6]) { k.far('block', x, -92.8, [.8, 7.4, .8], { up: 3.7, stuff: 'limestone', tint: ROSE }); k.far('hip', x, -92.8, [.8, .8, .8], { up: 7.4, stuff: 'limestone', tint: [.84, .571, .168] }); }
   for (let i = 0; i < 22; i++) { const u = (i + .5) / 22, x = mix(-3, -15, u), z = mix(-38, -92, u), a = Math.atan2(54, -12); k.piece(k.away, 'block', [x, -.35, z], [2.5, 1.5, 2.2], { stuff: 'limestone', tint: [.79, .63, .386], jitter: .15, turn: a }); if (i % 4 === 2) k.piece(k.away, 'block', [x, .5, z], [2.6, .5, 2.5], { stuff: 'limestone', tint: ROSE, turn: a }); }
   k.strew(['palm', 'palm2'], 46, [-90, -14, -114, -92.5], (x, z, y) => y > .4 ? 1 : 0, [4.4, 6.4]); k.strew(['palm', 'palm2'], 16, [-34, 48, -40, -32], (x, z, y) => y > -.3 && (x < -18 || x > 22) ? 1 : 0, [4.6, 6.2]); k.strew(['reeds', 'grass'], 60, [-45, 45, -41, -32], (x, z, y) => y > -.5 ? 1 : 0, [.6, 1.2]); k.strew(['boulder', 'boulder2'], 90, [-60, 60, -46, -36], (x, z, y) => y > -1.1 && y < -.2 ? 1 : 0, [.7, 1.9], { stuff: 'rock', tint: [.706, .521, .336] });
@@ -83,4 +92,3 @@ function alexandria() {
   return k;
 }
 export const REGIONS = { babylon, ephesus, olympia, halicarnassus, rhodes, alexandria };
-void [exp, range];

@@ -4,14 +4,22 @@ import Testing
 
 @Suite struct CraneyardTests {
     private static let book: WonderBook? = {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return (try? Data(contentsOf: root.appendingPathComponent("App/Resources/Wonders.pack"))).flatMap(WonderBook.init)
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        func file(_ name: String) -> Data? { try? Data(contentsOf: root.appendingPathComponent("App/Resources/\(name).pack")) }
+        guard let land = file("Wonders"), let buildings = file("Buildings") else { return nil }
+        return WonderBook(land: land, buildings: buildings)
     }()
     private static let wonders = Wonder.allCases.filter { $0 != .giza }
 
     @Test func thePackHoldsSixWondersOfSevenLevels() throws {
         let book = try #require(Self.book)
-        #expect(book[.giza] == nil)
+        // the pyramid's stones are laid by hand; here is what comes with them, in the order SiteModel knows
+        let giza = try #require(book[.giza])
+        #expect(giza.stages[..<5].allSatisfy { !$0.isEmpty } && giza.pieces.allSatisfy { $0.stage < 5 && $0.part == nil })
+        #expect(abs(giza.top - Worksite.apex) < 0.02 && abs(giza.half - Worksite.platformHalf) < 0.02 && abs(giza.front - Worksite.platformFront) < 0.02)
+        // its steps stay inside the casing
+        for p in giza.pieces where p.stage == 3 { #expect(p.low.y > Worksite.floor(2) - 0.1 && p.high.x > Worksite.half(2)) }
         for w in Self.wonders {
             let plan = try #require(book[w])
             #expect(plan.stages.allSatisfy { !$0.isEmpty })
@@ -31,7 +39,7 @@ import Testing
             #expect(land.away.count > 100 && land.close.count > 10 && !land.lamps.isEmpty)
             #expect(land.low < land.level && land.high > 0 && land.across > 100 && land.down > 100)
             #expect(land.covers + (land.across + 1) * (land.down + 1) * 3 <= book.data.count)
-            for p in land.close + land.away { #expect(p.stuff != nil || book.shapes[p.shape].isPainted) }
+            for p in land.close + land.away { #expect((p.stuff != nil || book.shapes[p.shape].isPainted) && !book.shapes[p.shape].isBuilt) }
             for s in land.ships {
                 // it sails on without a jump and never leaves its water
                 var last = s.place(after: 0)
@@ -135,5 +143,28 @@ import Testing
         }
         print("crew: at the feast of \(wonder) the closest two stand \(closest) apart")
         #expect(closest > 0.5)
+    }
+
+    /// Each version of a building is plainer than the one before, and uses no point that a device does not load.
+    @Test func plainerVersionsUseFewerPoints() throws {
+        let book = try #require(Self.book)
+        for w in Wonder.allCases {
+            let plan = try #require(book[w])
+            #expect(plan.pieces.allSatisfy { book.shapes[$0.shape].isBuilt })
+        }
+        var all = [0, 0, 0]
+        for s in book.shapes where s.isBuilt {
+            #expect(s.levels.count == 3 && s.places + s.points * WonderBook.pointSize <= book.buildings.count)
+            for (i, l) in s.levels.enumerated() {
+                all[i] += l.corners / 3
+                #expect(l.corners % 3 == 0 && l.points <= (i == 0 ? s.points : s.levels[i - 1].points))
+                let most = book.buildings.withUnsafeBytes { file in
+                    (0..<l.corners).reduce(0) { max($0, l.hasWideIndices ? Int(file.loadUnaligned(fromByteOffset: l.indices + $1 * 4, as: UInt32.self)) : Int(file.loadUnaligned(fromByteOffset: l.indices + $1 * 2, as: UInt16.self))) }
+                }
+                #expect(most < max(l.points, 1))
+            }
+        }
+        print("buildings: \(all) different triangles for Mac, tablet, phone")
+        #expect(all[0] > all[1] && all[1] > all[2])
     }
 }

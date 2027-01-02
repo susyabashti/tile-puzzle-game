@@ -1,14 +1,14 @@
-// Models every shape and every plan and writes them into one file for the game. Run: node pack.mjs [out file] [only these wonders...]
+// Models the land around each wonder and the yard with its crane, and writes them into one file for the game. The buildings have their own: buildings.mjs.
+// Run: node pack.mjs [out file] [only these wonders...]
 import { spawn } from 'child_process'; import crypto from 'crypto'; import fs from 'fs'; import os from 'os'; import path from 'path'; import { fileURLToPath } from 'url';
-import { Shape } from './mesh.mjs'; import { SHAPES, YARD } from './shapes.mjs'; import { STUFF, STUFFS } from './plan.mjs'; import { PLANS } from './plans.mjs'; import { GRID } from './region.mjs'; import { REGIONS } from './regions.mjs';
+import { SHAPES, YARD } from './shapes.mjs'; import { STUFF, STUFFS } from './stone.mjs'; import { GRID } from './region.mjs'; import { REGIONS } from './regions.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), target = process.argv[2] || path.join(here, '../../App/Resources/Wonders.pack'), only = process.argv.slice(3);
 const cache = path.join(here, '.cache'); fs.mkdirSync(cache, { recursive: true });
 const clampTo = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const plans = Object.entries(PLANS).filter(([n]) => !only.length || only.includes(n)).map(([n, f]) => { const p = f(); p.name = n; return p; });
-const regions = plans.filter(p => REGIONS[p.name]).map(p => REGIONS[p.name]());
-const names = [...new Set([...plans.flatMap(p => p.pieces.map(q => q.shape)), ...YARD, ...regions.flatMap(r => [...r.close, ...r.away, ...r.ships].map(q => q.shape))])], shapes = []; if (names.length > 255) throw new Error('too many shapes');
+const regions = Object.entries(REGIONS).filter(([n]) => !only.length || only.includes(n)).map(([, f]) => f());
+const names = [...new Set([...YARD, ...regions.flatMap(r => [...r.close, ...r.away, ...r.ships].map(q => q.shape))])], shapes = []; if (names.length > 255) throw new Error('too many shapes');
 const base = ['math.mjs', 'mesh.mjs', 'body.mjs', 'statues.mjs'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('');
 const kept = n => { const s = SHAPES[n]; if (!s) throw new Error('no shape called ' + n); return path.join(cache, `${n}-${crypto.createHash('sha1').update(base + (s.source || '') + s.make.toString() + n).digest('hex').slice(0, 16)}.json`); };
 const made = n => { const g = SHAPES[n].make(); return { p: g.p, n: g.n, c: g.c, f: g.f, i: g.i }; };
@@ -23,7 +23,7 @@ function mend(s) { const at = i => [s.p[i * 3], s.p[i * 3 + 1], s.p[i * 3 + 2]],
 
 const out = []; let size = 0; const w = b => { out.push(b); size += b.length; }, pad = () => { while (size % 4) w(Buffer.from([0])); };
 const u32 = (...v) => w(Buffer.from(new Uint32Array(v).buffer)), f32 = (...v) => w(Buffer.from(new Float32Array(v).buffer)), text = t => { const b = Buffer.from(t); u32(b.length); w(b); pad(); };
-u32(0x31444E57, STUFFS.length, shapes.length, plans.length); // "WND1"
+u32(0x33444E57, STUFFS.length, shapes.length); // "WND3"
 for (const n of STUFFS) { const s = STUFF[n]; f32(s.scale, s.bump, s.dust, s.rough, s.tone, s.pits, ...s.raw); }
 const hasPaint = s => !!(s.c && s.c.length);
 for (const s of shapes) {
@@ -33,11 +33,6 @@ for (const s of shapes) {
   w(Buffer.from(pos.buffer)); pad(); w(Buffer.from(nor.buffer)); pad();
   if (hasPaint(s)) { const c = new Uint8Array(n * 5); for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) c[i * 5 + k] = Math.round(Math.sqrt(clampTo(s.c[i * 3 + k], 0, 1)) * 255); c[i * 5 + 3] = Math.round(clampTo(s.f[i * 2], 0, 1) * 255); c[i * 5 + 4] = Math.round(clampTo(s.f[i * 2 + 1], 0, 1) * 255); } w(Buffer.from(c.buffer)); pad(); }
   const wide = n > 65535; w(Buffer.from((wide ? new Uint32Array(s.i) : new Uint16Array(s.i)).buffer)); pad();
-}
-for (const p of plans) {
-  text(p.name); f32(p.top, p.half, p.front); u32(p.pieces.length, p.fires.length); for (const f of p.fires) { u32(f.stage); f32(...f.at, f.size); }
-  p.pieces.sort((a, b) => a.stage - b.stage); // stays in order inside a level
-  pieces(p.name, p.pieces);
 }
 function pieces(of, list) {
   for (const q of list) {
@@ -56,5 +51,4 @@ for (const r of regions) {
   console.log(r.name.padEnd(14), 'close by', r.close.length, ' far away', r.away.length, ' ships', r.ships.length, ' lamps', r.lamps.length, ` land from ${lo.toFixed(1)} to ${hi.toFixed(1)}`);
 }
 fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, Buffer.concat(out));
-for (const p of plans) { const c = [0, 0, 0, 0, 0, 0, 0], tri = Object.fromEntries(shapes.map(s => [s.name, s.i.length / 3])); let t = 0; for (const q of p.pieces) { c[q.stage]++; if (!q.part || q.part[0] === 0) t += tri[q.shape]; } console.log(p.name.padEnd(14), 'pieces per level', c.join(' '), ' triangles', Math.round(t)); }
-console.log('shapes', shapes.length, ' file', (size / 1e6).toFixed(2), 'MB'); void Shape;
+console.log('shapes', shapes.length, ' file', (size / 1e6).toFixed(2), 'MB');

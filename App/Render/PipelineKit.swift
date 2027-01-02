@@ -95,7 +95,8 @@ extension MTLRenderCommandEncoder {
         guard count > 0 else { return }
         setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         setVertexBuffer(memory, offset: offset, index: 1)
-        drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: count)
+        if !mesh.box.isEmpty { setVertexBytes(mesh.box, length: 24, index: 5) }
+        drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: mesh.hasNarrowIndices ? .uint16 : .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: count)
     }
     func set(_ surface: Carving) {
         setFragmentTexture(surface.relief, index: 0)

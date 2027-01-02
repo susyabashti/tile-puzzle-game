@@ -1,6 +1,6 @@
 // Meshes: plain lists of places, normals, colours and finishes, and the ways to make them.
 import { MeshoptSimplifier as MS } from 'meshoptimizer';
-import { abs, add, clamp, cos, cross, euler, hypot, max, min, mix, PI, sin, sub, TAU, unit } from './math.mjs';
+import { abs, clamp, cos, cross, euler, hypot, max, min, PI, sin, sub, TAU, unit } from './math.mjs';
 await MS.ready;
 
 export class Shape {
@@ -64,19 +64,6 @@ export function plate(ring, d, { r = 0, from = null } = {}) {
   for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n], m = unit([b[1] - a[1], a[0] - b[0], 0]), f = g.p.length / 3; for (const [q, z] of [[a, 0], [b, 0], [a, -d], [b, -d]]) { g.p.push(q[0], q[1], z); g.n.push(...m); } g.i.push(f, f + 2, f + 1, f + 1, f + 2, f + 3); }
   return g;
 }
-/// Four-sided strips between two outlines of the same number of points: used for arches and frames. `a` outer, `b` inner, front at z = 0.
-export function ribbon(a, b, d) {
-  const g = G(), n = a.length, quad = (P, m) => { const f = g.p.length / 3; for (const q of P) { g.p.push(...q); g.n.push(...m); } g.i.push(f, f + 1, f + 2, f, f + 2, f + 3); };
-  for (let i = 0; i < n - 1; i++) {
-    const A = a[i], B = a[i + 1], C = b[i + 1], D = b[i], z = q => [...q, 0], y = q => [...q, -d], nrm = (P, Q, s) => scaleN([Q[1] - P[1], P[0] - Q[0], 0], s);
-    const ccw = (B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]) > 0;
-    quad(ccw ? [z(A), z(B), z(C), z(D)] : [z(D), z(C), z(B), z(A)], [0, 0, 1]); quad(ccw ? [y(D), y(C), y(B), y(A)] : [y(A), y(B), y(C), y(D)], [0, 0, -1]);
-    const m = nrm(A, B, ccw ? 1 : -1), k = nrm(C, D, ccw ? 1 : -1);
-    quad(ccw ? [z(B), z(A), y(A), y(B)] : [z(A), z(B), y(B), y(A)], m); quad(ccw ? [z(D), z(C), y(C), y(D)] : [z(C), z(D), y(D), y(C)], k);
-  }
-  return g;
-}
-const scaleN = (v, s) => unit([v[0] * s, v[1] * s, v[2] * s]);
 export const rod = (r1, r2, h, sides = 12) => lathe(crisp([[0, 0, 0], [r1, 0], [r2, h], [0, h, 0]]), sides);
 /// A rod from one point to another.
 export function bar(a, b, r1, r2 = r1, sides = 10) {

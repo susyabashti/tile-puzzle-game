@@ -6,11 +6,18 @@ struct GhostStone {
     packed_float3 position;
     packed_float3 normal;
 };
-struct GhostPainted {
-    packed_float3 position;
-    packed_float3 normal;
-    packed_float3 colour;
-    packed_float2 finish;
+struct GhostBuilt {  // see Built.metal
+    packed_ushort3 place;
+    uchar kind;
+    uchar glaze;
+    packed_char3 normal;
+    uchar roughness;
+    packed_uchar3 colour;
+    uchar metal;
+};
+struct GhostBox {
+    packed_float3 low;
+    packed_float3 size;
 };
 struct GhostOut {
     float4 position [[position, invariant]];  // drawn twice: once for its depth, once for its light
@@ -41,9 +48,9 @@ vertex GhostOut ghostStoneVertex(uint vid [[vertex_id]], uint iid [[instance_id]
                                  const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
     return placeGhost(float3(v[vid].position), float3(v[vid].normal), instances[iid], frame);
 }
-vertex GhostOut ghostPaintedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device GhostPainted* v [[buffer(0)]],
-                                   const device InstanceData* instances [[buffer(1)]], constant FrameUniforms& frame [[buffer(2)]]) {
-    return placeGhost(float3(v[vid].position), float3(v[vid].normal), instances[iid], frame);
+vertex GhostOut ghostBuiltVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device GhostBuilt* v [[buffer(0)]], const device InstanceData* instances [[buffer(1)]],
+                                 constant FrameUniforms& frame [[buffer(2)]], constant GhostBox& box [[buffer(5)]]) {
+    return placeGhost(float3(box.low) + float3(box.size) * (float3(ushort3(v[vid].place)) / 65535.), float3(char3(v[vid].normal)) / 127., instances[iid], frame);
 }
 fragment float4 ghostFragment(GhostIn in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]]) {
     float3 view = normalize(frame.camera - in.world), n = dot(in.normal, in.normal) > 1e-6 ? normalize(in.normal) : view;

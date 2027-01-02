@@ -23,7 +23,7 @@ For an iPad or iPhone with iOS 18 or later, open the project in Xcode, choose yo
 | `App` | The app: the renderer and its shaders, the interface, the sound. `App/Mac` is only for Macs, `App/Touch` only for iPads and iPhones |
 | `Tools/github` | What GitHub runs to build, test and draw the game, and how to get the results |
 | `Tools/logo` | A script that packs the logo into `App/Resources/Pictures/logo.ktx` |
-| `Tools/wonders` | Scripts that model the wonders and their landscapes and write `App/Resources/Wonders.pack` |
+| `Tools/wonders` | `models` holds the seven buildings, modelled in Blender, and `buildings.mjs` packs them into `App/Resources/Buildings.pack`. `pack.mjs` models their landscapes and writes `App/Resources/Wonders.pack` |
 
 ## Tests
 
